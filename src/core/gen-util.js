@@ -27,6 +27,7 @@
     return {
       title: d.title, subject: d.subject, category: d.category, level: d.level, topicKey: d.topicKey || d.title, keywords: d.keywords || [],
       summary: d.summary || '', estimatedMin: 10, generator: d.generator || '', accuracyNote: d.accuracyNote || '',
+      track: d.track || '', unit: d.unit || '', unitTitle: d.unitTitle || '', glossary: d.glossary || [],
       steps: d.steps, recap: { points: d.recap || [] }, finalCheck: d.final
     };
   }

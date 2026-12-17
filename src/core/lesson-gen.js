@@ -6,11 +6,11 @@
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) {
-    module.exports = factory(require('./topic-library'), require('./gen-maths-a').concat(require('./gen-maths-b')), require('./gen-physics').concat(require('./gen-chem'), require('./gen-bio')), require('./lesson'), require('./gen-util'));
+    module.exports = factory(require('./topic-library'), require('./gen-maths-a').concat(require('./gen-maths-b')), require('./gen-physics').concat(require('./gen-chem'), require('./gen-bio')), require('./lesson'), require('./gen-util'), require('./olympiad-gen'));
   } else {
-    root.OnTaskLessonGen = factory(root.OnTaskTopicLibrary || {}, (root.OnTaskGenMathsA || []).concat(root.OnTaskGenMathsB || []), (root.OnTaskGenPhysics || []).concat(root.OnTaskGenChem || [], root.OnTaskGenBio || []), root.OnTaskLesson, root.OnTaskGenUtil);
+    root.OnTaskLessonGen = factory(root.OnTaskTopicLibrary || {}, (root.OnTaskGenMathsA || []).concat(root.OnTaskGenMathsB || []), (root.OnTaskGenPhysics || []).concat(root.OnTaskGenChem || [], root.OnTaskGenBio || []), root.OnTaskLesson, root.OnTaskGenUtil, root.OnTaskOlympiadGen);
   }
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (Library, Maths, Science, Lesson, U) {
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (Library, Maths, Science, Lesson, U, OlympiadGen) {
   'use strict';
   const SUBJECTS = (Library && Library.SUBJECTS) || {};
   const FRAMES = (Library && Library.STUDY_FRAMES) || {};
@@ -105,6 +105,14 @@
   function fallbackFrame(subjectKey) {
     return FRAMES[subjectKey] || FRAMES.general;
   }
+  function detectOlympiadTrack(query) {
+    const q = ' ' + normPhrase(query) + ' ';
+    if (!q.trim()) return '';
+    if (/\bicho\b/.test(q) || hasPhrase(q, 'chemistry olympiad')) return 'icho';
+    if (/\bimo\b/.test(q) || /\bbmo[12]?\b/.test(q) || hasPhrase(q, 'maths olympiad') || hasPhrase(q, 'math olympiad')) return 'imo';
+    if (hasPhrase(q, 'olympiad')) return /\bchem/.test(q) ? 'icho' : (/\bmath/.test(q) ? 'imo' : '');
+    return '';
+  }
 
   // Decide what a topic will produce. Pure apart from the random numbers inside a procedural build (not used here).
   function choose(topic, level) {
@@ -113,6 +121,13 @@
     const explicit = Lesson.levelFromQuery ? Lesson.levelFromQuery(text) : null;
     const chosenLevel = Lesson.normLevel(explicit || level);
     const topicLabel = cleanTopicLabel(text);
+    const olympiadTrack = detectOlympiadTrack(text);
+    if (olympiadTrack && OlympiadGen) {
+      const fam = OlympiadGen.matchFamily(olympiadTrack, text) || OlympiadGen.familiesFor(olympiadTrack)[0];
+      const okey = olympiadTrack === 'imo' ? 'maths' : 'chemistry';
+      const ometa = subjectMeta(okey);
+      return { ok: true, kind: 'olympiad', track: olympiadTrack, family: fam, subjectKey: okey, meta: ometa, level: chosenLevel, topicLabel: topicLabel, generator: 'olympiad-' + olympiadTrack + ':' + fam.key, generatorLabel: (olympiadTrack === 'imo' ? 'IMO' : 'IChO') + ' random problem generator', accuracyNote: OlympiadGen.NOTE, matching: true };
+    }
     const subjectKey = detectSubject(text) || 'general';
     const meta = subjectMeta(subjectKey);
     if (meta.procedural) {
@@ -140,7 +155,7 @@
       subjectKey: c.subjectKey, subject: c.meta.subject, category: c.meta.category, subjectLabel: c.meta.label,
       kind: c.kind, generator: c.generator, generatorLabel: c.generatorLabel, accuracyNote: c.accuracyNote,
       matching: c.matching, canGenerate: true,
-      matchLabel: c.kind === 'procedural' ? 'New random practice with worked steps and unit checks' : c.kind === 'card' ? 'Curated topic card from the offline library' : c.kind === 'generic' ? 'Core practice with new numbers (no dedicated generator for this topic yet)' : 'Study-frame lesson from the reliable subject library (no curated facts for this exact topic)'
+      matchLabel: c.kind === 'olympiad' ? (c.track === 'imo' ? 'IMO' : 'IChO') + ' random problem with worked steps, hints and checks' : c.kind === 'procedural' ? 'New random practice with worked steps and unit checks' : c.kind === 'card' ? 'Curated topic card from the offline library' : c.kind === 'generic' ? 'Core practice with new numbers (no dedicated generator for this topic yet)' : 'Study-frame lesson from the reliable subject library (no curated facts for this exact topic)'
     };
   }
 
@@ -158,7 +173,14 @@
     const seed = options.seed != null ? (Number(options.seed) >>> 0) || 1 : randomSeed();
     const rng = U.makeRng(seed);
     let raw = null, generator = c.generator, accuracyNote = c.accuracyNote, title = '', summary = '', steps = [], recap = [], final = null, keywords = [];
-    if (c.kind === 'procedural' || c.kind === 'generic') {
+    if (c.kind === 'olympiad') {
+      raw = OlympiadGen.generate(c.track, c.family.key, { seed: seed, topic: String(topic), topicLabel: c.topicLabel, level: c.level });
+      raw.source = 'generated';
+      raw.subject = c.meta.subject; raw.category = c.meta.category; raw.level = c.level;
+      raw.generator = generator; raw.accuracyNote = accuracyNote || raw.accuracyNote || '';
+      raw.title = (c.track === 'imo' ? 'IMO practice: ' : 'IChO practice: ') + c.family.title;
+      raw.summary = 'Generated ' + (c.track === 'imo' ? 'IMO maths' : 'IChO chemistry') + ' practice for "' + c.topicLabel + '" with fresh numbers, worked steps, hints and checks.';
+    } else if (c.kind === 'procedural' || c.kind === 'generic') {
       raw = c.family.build(rng, { topic: String(topic), topicLabel: c.topicLabel, level: c.level });
       raw.source = 'generated';
       raw.subject = c.meta.subject; raw.category = c.meta.category; raw.level = c.level;
@@ -186,7 +208,7 @@
       generator = 'study-frame:' + c.subjectKey; accuracyNote = frames.note;
       raw.generator = generator; raw.accuracyNote = accuracyNote;
     }
-    raw.id = ('gen-' + c.subjectKey + '-' + slug(c.topicLabel) + '-' + seed.toString(36)).slice(0, 80);
+    raw.id = ('gen-' + (c.kind === 'olympiad' ? c.track : c.subjectKey) + '-' + slug(c.topicLabel) + '-' + seed.toString(36)).slice(0, 80);
     raw.topicKey = normPhrase(c.topicLabel) || raw.topicKey || 'generated topic';
     raw.keywords = Array.from(new Set((raw.keywords || []).concat([c.topicLabel, c.meta.label, c.meta.subject]).map(function (k) { return String(k || '').toLowerCase(); }).filter(Boolean))).slice(0, 24);
     raw.source = 'generated';

@@ -114,6 +114,17 @@ const GROUPS = [
     ['78-lesson-history', 'History lesson: built-in lesson in Lesson Lock'],
     ['79-lesson-spanish', 'Spanish lesson: built-in lesson in Lesson Lock'],
     ['80-lesson-geography', 'Geography lesson: built-in lesson in Lesson Lock']
+  ]],
+  ['Olympiad hub, IMO/IChO/BIO lessons and Ask tutor', [
+    ['81-olympiad-hub', 'Olympiad hub: IMO, IChO and BIO tracks with progress, units, prerequisites and 36 ordered topics'],
+    ['82-olympiad-imo-lesson', 'IMO lesson in Lesson Lock with the Ask box open'],
+    ['83-ask-panel', 'Ask panel during an IMO lesson: local answer from the lesson glossary with a worked example'],
+    ['84-olympiad-icho-lesson', 'IChO chemistry lesson in Lesson Lock with Ask'],
+    ['85-olympiad-bio-lesson', 'BIO informatics lesson in Lesson Lock with Ask'],
+    ['86-olympiad-hub-320', 'Olympiad hub at 320 px'],
+    ['87-ask-320-light', 'Ask panel at 320 px, light mode'],
+    ['88-ask-320-dark', 'Ask panel at 320 px, dark mode'],
+    ['89-ask-1920', 'Ask panel at 1920 px, light mode']
   ]]
 ];
 // Lesson flow at every size and theme: 320, 390, 900 and 1920 px in light and dark.

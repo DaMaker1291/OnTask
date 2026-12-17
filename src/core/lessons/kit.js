@@ -40,7 +40,9 @@
       topicKey: s.topicKey || s.id, keywords: s.keywords || [], estimatedMin: s.estimatedMin || 10,
       summary: s.summary || '', steps: steps,
       recap: { points: Array.isArray(s.recap) ? s.recap : [] },
-      finalCheck: s.final || s.finalCheck
+      finalCheck: s.final || s.finalCheck,
+      track: s.track || '', unit: s.unit || '', unitTitle: s.unitTitle || '',
+      glossary: Array.isArray(s.glossary) ? s.glossary : []
     };
   }
   return { typed: typed, numeric: numeric, choice: choice, written: written, step: step, lesson: lesson };

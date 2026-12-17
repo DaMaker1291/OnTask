@@ -138,6 +138,13 @@
       source: source,
       generator: str(l.generator, 80),
       accuracyNote: str(l.accuracyNote, 600),
+      track: ['imo', 'icho', 'bio'].includes(String(l.track || '').toLowerCase()) ? String(l.track).toLowerCase() : '',
+      unit: str(l.unit, 60),
+      unitTitle: str(l.unitTitle, 120),
+      glossary: (Array.isArray(l.glossary) ? l.glossary : []).map(function (g) {
+        if (typeof g === 'string') return { term: str(g, 80), definition: '' };
+        return { term: str(g && g.term, 80), definition: str(g && g.definition, 400) };
+      }).filter(function (g) { return g.term; }).slice(0, 30),
       steps: steps,
       recap: { points: points.length ? points : ['Remember the key idea from each step.'] },
       finalCheck: normalizeQuestion(l.finalCheck || l.finalQuestion || (steps.length ? steps[steps.length - 1].question : null), 'final check'),
@@ -454,7 +461,7 @@
     const seconds = Math.max(0, Math.round((t - session.startedAt) / 1000));
     const totalQuestions = lesson.steps.length + 1;
     return {
-      lessonId: lesson.id, title: lesson.title, subject: lesson.subject, level: lesson.level,
+      lessonId: lesson.id, title: lesson.title, subject: lesson.subject, level: lesson.level, track: lesson.track || '',
       startedAt: session.startedAt, endedAt: t, seconds: seconds,
       stage: session.stage, completed: session.stage === 'done' || endReason === 'completed',
       endReason: endReason === 'early' ? 'early' : endReason === 'completed' ? 'completed' : 'unlocked',
@@ -469,7 +476,7 @@
   function cleanHistoryRecord(r) {
     const s = r || {};
     return {
-      id: s.id || uid('lsess'), lessonId: str(s.lessonId, 80), title: str(s.title, 160) || 'Lesson', subject: str(s.subject, 60), level: normLevel(s.level),
+      id: s.id || uid('lsess'), lessonId: str(s.lessonId, 80), title: str(s.title, 160) || 'Lesson', subject: str(s.subject, 60), level: normLevel(s.level), track: ['imo', 'icho', 'bio'].includes(String(s.track || '').toLowerCase()) ? String(s.track).toLowerCase() : '',
       studentName: str(s.studentName, 80) || 'Student', startedAt: Number(s.startedAt) || 0, endedAt: Number(s.endedAt) || 0, seconds: Math.max(0, Math.round(Number(s.seconds) || 0)),
       endReason: s.endReason === 'completed' ? 'completed' : 'unlocked', completed: !!s.completed, totalSteps: Math.max(1, Math.round(Number(s.totalSteps) || 1)),
       totalQuestions: Math.max(1, Math.round(Number(s.totalQuestions) || 1)), questionsCompleted: Math.max(0, Math.round(Number(s.questionsCompleted) || 0)),

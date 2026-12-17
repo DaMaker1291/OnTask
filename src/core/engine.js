@@ -1020,6 +1020,7 @@
       const s = active.lesson;
       return {
         sessionId: active.id, mode: 'lesson', lessonId: lesson.id, title: lesson.title, subject: lesson.subject, level: lesson.level, levelLabel: Lesson.levelLabel(lesson.level),
+        track: lesson.track || '', unit: lesson.unit || '', unitTitle: lesson.unitTitle || '', glossary: (lesson.glossary || []).slice(),
         stage: s.stage, stageLabel: Lesson.stepLabelFor(s), stepNumber: Lesson.currentStepNumber(s, lesson), totalSteps: Lesson.totalSteps(lesson),
         stepIndex: s.stepIndex, tries: s.tries, maxTries: Lesson.MAX_TRIES, lastFeedback: s.lastFeedback ? clone(s.lastFeedback) : null,
         reminder: s.lastReminder || '', levelNote: s.levelNote || '', lessonHash: lesson.contentHash || '',
@@ -1563,14 +1564,24 @@
         const a = this.state.assignments.find(function (x) { return x.id === h.assignmentId; });
         return Object.assign({}, h, { assignmentTitle: a ? a.title : 'Task' });
       }, this).sort(function (a, b) { return b.createdAt - a.createdAt; });
+      const lessonProgress = { imo: [], icho: [], bio: [] };
+      const seenLesson = {};
+      this.state.lessonSessions.forEach(function (r) {
+        if (r.studentName !== who || !r.completed || !lessonProgress[r.track]) return;
+        const key = r.track + '|' + r.lessonId;
+        if (seenLesson[key]) return;
+        seenLesson[key] = true;
+        lessonProgress[r.track].push(r.lessonId);
+      });
       return {
         now: t, tasks: tasks, cards: allCards, dueCards: dueCards, mistakes: mistakes, confusingCards: confusingCards, reteachCards: reteachCards, startHere: rec ? rec.task : null, startHereReason: rec ? rec.reason : '', interleave: interleave,
         plan: { dueToday: dueToday, overdue: overdue, revisionsToday: revisionsToday, openTasks: openTasks, noDueDate: noDueDate, todayLoad: todayLoad, dayLoad: dayLoadMap, nextUp: openTasks.filter(function (v) { return !rec || v.id !== rec.task.id; }).sort(function (a, b) { const ad = a.dueAt == null ? Infinity : a.dueAt; const bd = b.dueAt == null ? Infinity : b.dueAt; return ad - bd || (b.priority === 'high' ? 1 : 0) - (a.priority === 'high' ? 1 : 0); }), eveningReview: eveningReview },         weekly: { thisWeek: thisWeek, prevWeek: prevWeek, days: days, weekStart: weekStart, focusByDate: focusByDate, reviewsByDate: reviewsByDate, weekCheck: weeklyCheck },
         teacher: { assignments: teacherRows, students: students, helpRequests: helpRequests },
         lessons: this.availableLessons().map(function (l) {
-          return { id: l.id, title: l.title, subject: l.subject, category: l.category, level: l.level, levelLabel: Lesson.levelLabel(l.level), source: l.source, generator: l.generator || '', accuracyNote: l.accuracyNote || '', estimatedMin: l.estimatedMin, stepCount: l.steps.length, summary: l.summary };
+          return { id: l.id, title: l.title, subject: l.subject, category: l.category, level: l.level, levelLabel: Lesson.levelLabel(l.level), source: l.source, generator: l.generator || '', accuracyNote: l.accuracyNote || '', estimatedMin: l.estimatedMin, stepCount: l.steps.length, summary: l.summary, track: l.track || '', unit: l.unit || '', unitTitle: l.unitTitle || '', glossary: (l.glossary || []).slice() };
         }),
-        lessonHistory: this.state.lessonSessions.filter(function (r) { return r.studentName === who; }).sort(function (a, b) { return b.endedAt - a.endedAt; }).slice(0, 40)
+        lessonHistory: this.state.lessonSessions.filter(function (r) { return r.studentName === who; }).sort(function (a, b) { return b.endedAt - a.endedAt; }).slice(0, 40),
+        lessonProgress: lessonProgress
       };
     }
   }

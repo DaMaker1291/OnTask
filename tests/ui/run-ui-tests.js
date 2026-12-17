@@ -1034,6 +1034,183 @@ async function main() {
     } finally { await sApp.close(); }
   });
 
+  async function askLesson(pg, q) {
+    await fill(pg, '#lesson-ask', q);
+    await click(pg, 'form[data-form="lessonAsk"] button[type="submit"]');
+    await pg.waitForSelector('#ll-ask-result .ll-ask-card', { timeout: 5000 });
+    await pg.waitForTimeout(150);
+    return await pg.locator('#ll-ask-result').innerText();
+  }
+
+  await test('olympiad hub: three tracks, progress, ordered units and topics, general library excludes olympiad', async () => {
+    const { app, page, errors } = await launch({ seed: true });
+    try {
+      await page.waitForSelector('.app-shell');
+      await click(page, '[data-action="go"][data-view="olympiad"]');
+      await waitText(page, 'Olympiad hub');
+      assert.equal(await page.locator('.oly-track-card').count(), 3, 'hub should show three track cards');
+      const hubText = await text(page);
+      for (const s of ['IMO', 'IChO', 'BIO', 'Number theory', 'Prerequisite:', '0 / 36 lessons complete']) assert.ok(hubText.includes(s), 'hub missing: ' + s);
+      assert.equal(await page.locator('.oly-topic').count(), 36, 'IMO track should list 36 ordered topics');
+      await shot(page, '81-olympiad-hub');
+      await click(page, '.oly-track-card[data-track="icho"]');
+      await waitText(page, 'Stoichiometry and analytical calculations');
+      assert.equal(await page.locator('.oly-topic').count(), 36, 'IChO track should list 36 topics');
+      assert.match(await text(page), /Titration|titration/);
+      await click(page, '.oly-track-card[data-track="bio"]');
+      await waitText(page, 'Programming foundations');
+      assert.equal(await page.locator('.oly-topic').count(), 36, 'BIO track should list 36 topics');
+      assert.match(await text(page), /Python|C\+\+/);
+      await click(page, '[data-action="go"][data-view="lessons"]');
+      await waitText(page, 'Lesson library');
+      await waitText(page, '108 olympiad lessons');
+      const libCards = await page.locator('.lesson-card').count();
+      assert.ok(libCards >= 150 && libCards < 220, 'general library should exclude the 108 olympiad lessons, got ' + libCards);
+      await fill(page, '#lesson-topic', 'IMO modular arithmetic');
+      await page.waitForSelector('.lesson-results .lesson-card', { timeout: 8000 });
+      const resultBadges = await page.locator('.lesson-results .lesson-card-source.is-olympiad').allInnerTexts();
+      assert.ok(resultBadges.length >= 2, 'search results should include olympiad lessons with track badges');
+      assert.ok(resultBadges.includes('IMO'), 'search results should include an IMO track badge, got ' + resultBadges.join(', '));
+      const resultTitles = await page.locator('.lesson-results .lesson-card-title').allInnerTexts();
+      assert.ok(resultTitles.some(t => /Modular arithmetic/i.test(t)), 'search results should include the IMO modular arithmetic lesson');
+      assert.deepEqual(errors, []);
+    } finally { await app.close(); }
+  });
+
+  await test('olympiad IMO lesson: Ask answers, hints, refuses honestly, Freebuff stays allowed, finish updates progress', async () => {
+    const { app, page, errors } = await launch({ seed: true });
+    try {
+      await page.waitForSelector('.app-shell');
+      await click(page, '[data-action="go"][data-view="olympiad"]');
+      await waitText(page, 'Olympiad hub');
+      await click(page, '.oly-topic[data-lesson-id="imo-nt-modular"]');
+      await page.waitForSelector('.lesson-lock', { timeout: 10000 });
+      await waitText(page, 'IMO · Mathematics · Olympiad');
+      await waitText(page, 'Ask about this lesson');
+      await waitText(page, 'Worked example');
+      await shot(page, '82-olympiad-imo-lesson');
+      const answerText = await askLesson(page, 'What is modular arithmetic?');
+      assert.match(answerText, /modular arithmetic|remainder/i);
+      assert.ok(await page.locator('#ll-ask-result .ll-ask-example').count() > 0, 'Ask answer should show a worked example');
+      await shot(page, '83-ask-panel');
+      await click(page, '[data-action="lessonAdvance"]');
+      await page.waitForSelector('.ll-answer-form');
+      const cur = await lessonCurrent(page);
+      const hintText = await askLesson(page, 'Give me a hint');
+      assert.ok(await page.locator('#ll-ask-result .ll-ask-card.is-hint').count() === 1, 'hint request should show a hint card');
+      assert.ok(hintText.length > 20);
+      if (cur.q && cur.q.answer) {
+        const ans = String(cur.q.answer).trim();
+        const hintAnswer = await page.locator('#ll-ask-result .ll-ask-answer').innerText();
+        if (cur.q.type === 'numeric' || cur.q.type === 'typed') {
+          const re = new RegExp('(^|[^a-z0-9.])' + ans.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '([^a-z0-9.]|$)', 'i');
+          assert.ok(!re.test(hintAnswer), 'hint should not reveal the marked answer: ' + hintAnswer);
+        }
+      }
+      const unText = await askLesson(page, 'What is the capital of France?');
+      assert.equal(await page.locator('#ll-ask-result .ll-ask-card.is-unsupported').count(), 1, 'unrelated question should be refused');
+      assert.match(unText, /cannot answer/i);
+      assert.match(unText, /Freebuff/i);
+      assert.match(unText, /re-read step \d+/i);
+      const before = await page.evaluate(async () => (await window.ontask.getSnapshot()).activeLesson.sessionId);
+      await click(page, '#ll-ask-result [data-action="openAllowedApp"]');
+      await page.waitForTimeout(400);
+      const after = await page.evaluate(async () => (await window.ontask.getSnapshot()).activeLesson.sessionId);
+      assert.equal(after, before, 'opening Freebuff from Ask must not end the lesson');
+      assert.equal(await page.locator('.lesson-lock').count(), 1, 'lesson lock must stay after opening Freebuff from Ask');
+      await finishLessonFlow(page);
+      await page.waitForSelector('.ll-done');
+      await click(page, '[data-action="lessonFinish"]');
+      await page.waitForSelector('.lessons-page', { timeout: 10000 });
+      await click(page, '[data-action="go"][data-view="olympiad"]');
+      await waitText(page, 'Olympiad hub');
+      await waitText(page, '1 / 36 lessons complete');
+      assert.equal(await page.locator('.oly-topic.is-done').count(), 1, 'completed IMO lesson should show as done');
+      const hist = await page.evaluate(async () => (await window.ontask.getSnapshot()).data.lessonSessions);
+      assert.equal(hist[hist.length - 1].track, 'imo');
+      assert.deepEqual(errors, []);
+    } finally { await app.close(); }
+  });
+
+  await test('olympiad IChO and BIO lessons run from the hub with Ask and update per-track progress', async () => {
+    const { app, page, errors } = await launch({ seed: true });
+    try {
+      await page.waitForSelector('.app-shell');
+      await click(page, '[data-action="go"][data-view="olympiad"]');
+      await waitText(page, 'Olympiad hub');
+      await click(page, '.oly-track-card[data-track="icho"]');
+      await waitText(page, 'Stoichiometry and analytical calculations');
+      await click(page, '.oly-topic[data-lesson-id="icho-stoich-titration"]');
+      await page.waitForSelector('.lesson-lock', { timeout: 10000 });
+      await waitText(page, 'IChO · Chemistry · Olympiad');
+      await waitText(page, 'Ask about this lesson');
+      const a1 = await askLesson(page, 'What is a titration?');
+      assert.match(a1, /titration|volumetric|known concentration/i);
+      await shot(page, '84-olympiad-icho-lesson');
+      await finishLessonFlow(page);
+      await page.waitForSelector('.ll-done');
+      await click(page, '[data-action="lessonFinish"]');
+      await page.waitForSelector('.lessons-page', { timeout: 10000 });
+      await click(page, '[data-action="go"][data-view="olympiad"]');
+      await waitText(page, 'Olympiad hub');
+      await click(page, '.oly-track-card[data-track="bio"]');
+      await waitText(page, 'Programming foundations');
+      await click(page, '.oly-topic[data-lesson-id="bio-graph-shortest"]');
+      await page.waitForSelector('.lesson-lock', { timeout: 10000 });
+      await waitText(page, 'BIO · Computer Science · Olympiad');
+      await waitText(page, 'Ask about this lesson');
+      const a2 = await askLesson(page, 'What is Dijkstra?');
+      assert.match(a2, /shortest path|priority queue|non-negative/i);
+      await shot(page, '85-olympiad-bio-lesson');
+      await finishLessonFlow(page);
+      await page.waitForSelector('.ll-done');
+      await click(page, '[data-action="lessonFinish"]');
+      await page.waitForSelector('.lessons-page', { timeout: 10000 });
+      await click(page, '[data-action="go"][data-view="olympiad"]');
+      await waitText(page, 'Olympiad hub');
+      const hubText = await text(page);
+      assert.match(hubText, /1 \/ 36 lessons complete/);
+      const hist = await page.evaluate(async () => (await window.ontask.getSnapshot()).data.lessonSessions);
+      assert.deepEqual(hist.map(r => r.track), ['icho', 'bio']);
+      assert.ok(hist.every(r => r.completed), 'IChO and BIO lessons should complete');
+      assert.deepEqual(errors, []);
+    } finally { await app.close(); }
+  });
+
+  await test('olympiad hub and Ask panel at 320 px and 1920 px, light and dark, no horizontal overflow', async () => {
+    const { app, page, errors } = await launch({ seed: true });
+    try {
+      await page.waitForSelector('.app-shell');
+      await resize(app, 320, 700);
+      await click(page, '[data-action="go"][data-view="olympiad"]');
+      await waitText(page, 'Olympiad hub');
+      await noHorizontalOverflow(page, '320/olympiad hub');
+      await shot(page, '86-olympiad-hub-320');
+      await click(page, '.oly-topic[data-lesson-id="imo-nt-modular"]');
+      await page.waitForSelector('.lesson-lock', { timeout: 10000 });
+      await waitText(page, 'Ask about this lesson');
+      const askText = await askLesson(page, 'What is modular arithmetic?');
+      assert.match(askText, /modular arithmetic|remainder/i);
+      const overflow = async (label) => {
+        const m = await page.evaluate(() => { const ll = document.querySelector('.lesson-lock'); return { sw: document.documentElement.scrollWidth, iw: window.innerWidth, lsw: ll ? ll.scrollWidth : 0, lcw: ll ? ll.clientWidth : 0 }; });
+        assert.ok(m.sw <= m.iw + 1, label + ': page overflow ' + JSON.stringify(m));
+        assert.ok(!m.lsw || m.lsw <= m.lcw + 1, label + ': lesson overflow ' + JSON.stringify(m));
+      };
+      await overflow('320/light/ask');
+      await shot(page, '87-ask-320-light');
+      await page.evaluate(() => window.ontask.updatePreferences({ theme: 'dark' }));
+      await page.waitForFunction(() => document.documentElement.getAttribute('data-theme') === 'dark');
+      await overflow('320/dark/ask');
+      await shot(page, '88-ask-320-dark');
+      await resize(app, 1920, 1080);
+      await page.evaluate(() => window.ontask.updatePreferences({ theme: 'light' }));
+      await page.waitForFunction(() => document.documentElement.getAttribute('data-theme') === 'light');
+      await overflow('1920/light/ask');
+      await shot(page, '89-ask-1920');
+      assert.deepEqual(errors, []);
+    } finally { await app.close(); }
+  });
+
   await test('lesson flow screenshots: 320, 390, 900 and 1920 px, light and dark, no horizontal overflow', async () => {
     const { app: mApp, page: mPage, errors: mErrors } = await launch({ seed: true });
     try {

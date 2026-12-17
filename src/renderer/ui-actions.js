@@ -549,6 +549,35 @@ function lessonFeedbackHtml(lesson, view, session, isFinal) {
     '<p class="form-hint">You have another try. The answer is not shown yet. Use the re-teach above.</p>' +
     '<div class="ll-actions"><button type="button" class="btn btn-primary btn-lg" data-action="lessonAdvance" data-autofocus>' + esc(nextLabel) + ' ' + icon('rotate', 18) + '</button></div></section>';
 }
+function lessonAskKey(payload) {
+  if (!payload || !payload.view) return '';
+  const v = payload.view, s = payload.session || {};
+  return [s.id || v.sessionId || '', v.stage || '', s.stepIndex == null ? '' : s.stepIndex].join('|');
+}
+function lessonAskResultHtml(r) {
+  if (!r) return '';
+  const cls = r.ok ? (r.kind === 'hint' ? 'is-hint' : 'is-answer') : 'is-unsupported';
+  const sourceLabel = r.source === 'glossary' ? 'From this lesson’s glossary' : r.source === 'knowledge-base' ? 'From OnTask’s built-in knowledge base' : r.source === 'lesson' ? (r.kind === 'hint' ? 'Hint from this lesson' : 'From this lesson') : 'Offline tutor';
+  let html = '<div class="ll-ask-card ' + cls + '" data-ask-kind="' + attr(r.kind || '') + '"><p class="ll-ask-source">' + esc(sourceLabel) + '</p><h3 class="ll-ask-title">' + esc(r.title || '') + '</h3><p class="ll-ask-answer">' + nl2br(r.answer || '') + '</p>';
+  if (r.example) html += '<div class="ll-ask-example"><p class="eyebrow">' + icon('spark', 14) + ' Worked example' + (r.stepTitle ? ' · ' + esc(r.stepTitle) : '') + '</p><p>' + nl2br(r.example) + '</p></div>';
+  if (r.suggestions && r.suggestions.length) {
+    html += '<div class="ll-ask-suggestions">' + r.suggestions.map(s => s.type === 'freebuff'
+      ? '<button type="button" class="btn btn-secondary btn-sm ll-ask-suggestion" data-action="openAllowedApp" data-bundle-id="com.freebuff.app">' + icon('spark', 14) + esc(s.label || 'Ask Freebuff') + '</button>'
+      : '<button type="button" class="btn btn-quiet btn-sm ll-ask-suggestion" data-action="askReadStep" data-step-index="' + attr(s.stepIndex) + '">' + esc(s.label || 'Re-read the step') + '</button>').join('') + '</div>';
+  }
+  return html + '</div>';
+}
+function lessonAskHtml(payload) {
+  const key = lessonAskKey(payload);
+  const current = UI.lessonAsk && UI.lessonAsk.key === key ? UI.lessonAsk : null;
+  const draft = current ? current.query : (UI.lessonAskDraft || '');
+  return '<section class="ll-ask" aria-labelledby="ll-ask-title">' +
+    '<div class="ll-ask-head"><p class="eyebrow" id="ll-ask-title">' + icon('spark', 14) + ' Ask about this lesson</p><p class="ll-ask-hint">Offline tutor: searches this lesson and OnTask’s knowledge base. It gives hints, not marked answers.</p></div>' +
+    '<form class="ll-ask-form" data-form="lessonAsk" novalidate><label class="sr-only" for="lesson-ask">Ask a question about this lesson</label><input class="input ll-ask-input" id="lesson-ask" name="query" type="text" maxlength="300" autocomplete="off" placeholder="What does ... mean? Why ...? Give me a hint" value="' + attr(draft) + '" data-input="lessonAskDraft"><button type="submit" class="btn btn-secondary ll-ask-btn">Ask</button></form>' +
+    '<p class="form-error ll-ask-error" role="alert" hidden></p>' +
+    '<div id="ll-ask-result" class="ll-ask-result" aria-live="polite">' + (current ? lessonAskResultHtml(current.result) : '') + '</div>' +
+    '</section>';
+}
 function lessonLockHtml() {
   const f = S.snap.flags, payload = S.snap.activeLesson;
   if (!payload || !payload.lesson || !payload.view) return '<div class="lesson-lock"><div class="ll-wrap"><p class="ll-loading">Opening your lesson…</p></div></div>';
@@ -594,10 +623,13 @@ function lessonLockHtml() {
   } else {
     section = '<section class="ll-card ll-teach"><p class="ll-loading">Loading the next step…</p></section>';
   }
+  const trackLabel = lesson.track && window.OnTaskOlympiad ? window.OnTaskOlympiad.trackLabel(lesson.track) : '';
+  const subjectLine = (lesson.source === 'generated' ? 'Generated · ' : lesson.source === 'imported' ? 'Imported · ' : '') + (trackLabel ? trackLabel + ' · ' : '') + esc(lesson.subject) + (lesson.track ? ' · Olympiad' : '') + ' · ' + esc(lessonLevelLabel(lesson.level));
   return '<div class="lesson-lock"><div class="ll-wrap">' +
     '<header class="ll-top"><div class="ll-brand">' + logoMark(30) + '<span class="ll-brand-name">OnTask</span><span class="ll-tag">Lesson Lock</span></div><div class="ll-top-meta"><span class="ll-only">' + icon('lock', 14) + 'OnTask + Freebuff only</span><button type="button" class="ll-freebuff" data-action="openAllowedApp" data-bundle-id="com.freebuff.app">' + icon('spark', 14) + 'Open Freebuff</button></div></header>' +
-    '<div class="ll-head"><div class="ll-head-copy"><p class="ll-subject">' + (lesson.source === 'generated' ? 'Generated · ' : lesson.source === 'imported' ? 'Imported · ' : '') + esc(lesson.subject) + ' · ' + esc(lessonLevelLabel(lesson.level)) + '</p><h2 class="ll-title">' + esc(lesson.title) + '</h2></div><div class="ll-step-count" aria-live="polite"><strong>Step ' + num + ' of ' + total + '</strong><span>' + esc(view.stageLabel || '') + '</span></div></div>' +
+    '<div class="ll-head"><div class="ll-head-copy"><p class="ll-subject">' + subjectLine + '</p><h2 class="ll-title">' + esc(lesson.title) + '</h2></div><div class="ll-step-count" aria-live="polite"><strong>Step ' + num + ' of ' + total + '</strong><span>' + esc(view.stageLabel || '') + '</span></div></div>' +
     '<div class="ll-path-wrap"><div class="ll-path" role="img" aria-label="Lesson progress: step ' + num + ' of ' + total + '">' + path + '</div><div class="ll-progress" aria-hidden="true"><span style="width:' + pct + '%"></span></div></div>' +
+    lessonAskHtml(payload) +
     lockSlotHtml() +
     (lesson.source === 'generated' && lesson.accuracyNote ? '<p class="ll-gen-note" role="note">' + icon('spark', 13) + '<span>' + esc(lesson.accuracyNote) + '</span></p>' : '') +
     '<main class="ll-main">' + section + '</main>' +
@@ -611,7 +643,7 @@ function focusLessonLock() {
     const active = document.activeElement;
     if (active && lockRoot.contains(active) && active.matches && active.matches('input, textarea, button')) {
       // Keep focus on the control the student is typing in across state updates.
-      if (active.id === 'lesson-answer' || active.type === 'radio' || active.dataset.action) return;
+      if (active.id === 'lesson-answer' || active.id === 'lesson-ask' || active.type === 'radio' || active.dataset.action) return;
     }
     const el = lockRoot.querySelector('.lesson-lock [data-autofocus]') || lockRoot.querySelector('#lesson-answer');
     if (el) { try { el.focus({ preventScroll: false }); } catch (e) {} }
@@ -816,6 +848,9 @@ const actions = {
   lessonExample(btn) { UI.lessonQuery = btn.dataset.topic || ''; startLessonNow({ topic: UI.lessonQuery, level: UI.lessonLevel }, btn); },
   startLessonById(btn) { startLessonNow({ lessonId: btn.dataset.lessonId, level: UI.lessonLevel }, btn); },
   generateLesson(btn) { UI.lessonQuery = btn.dataset.topic || UI.lessonQuery || ''; startLessonNow({ topic: UI.lessonQuery, level: UI.lessonLevel, generate: true }, btn); },
+  setOlympiadTrack(btn) { UI.olympiadTrack = btn.dataset.track || 'imo'; renderApp(); const el = document.querySelector('.oly-track-card[data-track="' + UI.olympiadTrack + '"]'); if (el) { try { el.focus({ preventScroll: true }); } catch (e) {} } },
+  generateOlympiad(btn) { const topic = btn.dataset.topic || 'IMO modular arithmetic'; UI.lessonQuery = topic; startLessonNow({ topic: topic, level: 'A', generate: true }, btn); },
+  askReadStep(btn) { const card = document.querySelector('.lesson-lock .ll-card'); if (!card) return; try { card.scrollIntoView({ block: 'start' }); } catch (e) {} const h = card.querySelector('.ll-heading'); if (h) { h.setAttribute('tabindex', '-1'); try { h.focus({ preventScroll: true }); } catch (e) {} } },
   async importLessonFile(btn) {
     if (btn) busyButton(btn, true, 'Importing…');
     try {
@@ -1215,6 +1250,24 @@ const forms = {
     const btn = form.querySelector('button[type="submit"]');
     await startLessonNow({ topic: topic, level: UI.lessonLevel }, btn);
   },
+  async lessonAsk(form) {
+    clearFormError(form);
+    const payload = S.snap.activeLesson;
+    if (!payload || !payload.lesson || !payload.view) { setFormError(form, 'The lesson is not ready yet. Try again.'); return; }
+    const input = form.querySelector('#lesson-ask');
+    const query = formVal(form, 'query').trim();
+    if (!query) { setFormError(form, 'Type a question first, for example “What does this mean?”'); if (input) input.focus(); return; }
+    const view = payload.view, session = payload.session || {};
+    const T = window.OnTaskAskTutor;
+    let result;
+    if (T && T.ask) result = T.ask(query, payload.lesson, { stage: view.stage, stepIndex: session.stepIndex });
+    else result = { ok: false, canAnswer: false, kind: 'unsupported', title: 'Ask tutor is not available', answer: 'The offline Ask tutor did not load. Ask Freebuff (it stays allowed during the lesson) or re-read the current step.', example: '', source: 'none', suggestions: [{ type: 'freebuff', label: 'Ask Freebuff — it stays open during the lesson' }] };
+    UI.lessonAsk = { key: lessonAskKey(payload), query: query, result: result };
+    UI.lessonAskDraft = query;
+    const box = document.getElementById('ll-ask-result');
+    if (box) box.innerHTML = lessonAskResultHtml(result);
+    if (input) input.value = query;
+  },
   async lessonAnswer(form) {
     clearFormError(form);
     const payload = S.snap.activeLesson;
@@ -1357,6 +1410,7 @@ const inputs = {
     const box = document.getElementById('lesson-search-results');
     if (box) box.innerHTML = lessonSearchHtml(el.value, UI.lessonLevel);
   },
+  lessonAskDraft(el) { UI.lessonAskDraft = el.value; },
   workText(el) { const id = el.dataset.taskId; if (!id) return; UI.workDraft[id] = el.value; persistDrafts(); },
   customMinutes(el) { const radio = el.closest('.duration-custom') && el.closest('.duration-custom').querySelector('input[type="radio"]'); if (radio) radio.checked = true; },
   duePreview(el) {
@@ -1378,7 +1432,11 @@ function handleState(snap) {
     const prevId = prev && prev.data.activeSession ? prev.data.activeSession.id : null;
     if (prevId !== activeId || (prev && prev.flags.phase === 'idle')) {
       closeAllOverlays(); UI.lockDialog = null; UI.lockDialogError = ''; UI.helpSaved = false; UI.studyWeb = { open: false, url: '', status: 'idle', message: '' };
+      UI.lessonAsk = null; UI.lessonAskDraft = '';
     }
+    const askKey = lessonAskKey(snap.activeLesson);
+    if (UI.lessonAsk && UI.lessonAsk.key !== askKey) { UI.lessonAsk = null; UI.lessonAskDraft = ''; }
+    if (!snap.activeLesson || !snap.activeLesson.view) { UI.lessonAsk = null; UI.lessonAskDraft = ''; }
     if (snap.flags.phase === 'recall') { UI.lockDialog = null; UI.lockDialogError = ''; UI.helpSaved = false; UI.studyWeb = { open: false, url: '', status: 'idle', message: '' }; }
     renderApp();
     return;
@@ -1386,6 +1444,7 @@ function handleState(snap) {
   if (prev && prev.flags.phase !== 'idle' && snap.flags.phase === 'idle') {
     closeAllOverlays();
     UI.lockDialog = null; UI.studyWeb = { open: false, url: '', status: 'idle', message: '' };
+    UI.lessonAsk = null; UI.lessonAskDraft = '';
     if (snap.flags.summaryKind === 'lesson') {
       UI.view = 'lessons'; UI.lessonSummaryId = snap.flags.summaryId || null; UI.lastViewKey = '';
     } else if (snap.flags.summaryId) { UI.view = 'summary'; UI.summaryId = snap.flags.summaryId; UI.summaryFrom = 'focus'; UI.lastViewKey = ''; }

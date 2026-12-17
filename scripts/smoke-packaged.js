@@ -25,6 +25,26 @@ const { _electron: electron } = require('playwright-core');
   const genText = (await page.locator('.lesson-gen-card').innerText()).replace(/\s+/g, ' ').slice(0, 180);
   console.log('PACKAGED_GENERATOR_CARD ' + genText);
   if (libraryCount < 150) { console.error('PACKAGED_FAIL library too small: ' + libraryCount); process.exit(1); }
+  // Round 7: Olympiad hub, an IMO lesson, and the offline Ask box inside the packaged app.
+  await page.locator('[data-action="go"][data-view="olympiad"]').filter({ visible: true }).first().click();
+  await page.waitForFunction(() => document.body.innerText.toLowerCase().includes('olympiad hub'), null, { timeout: 10000 });
+  const trackCount = await page.locator('.oly-track-card').count();
+  const topicCount = await page.locator('.oly-topic').count();
+  await page.locator('.oly-topic[data-lesson-id="imo-nt-modular"]').click();
+  await page.waitForSelector('.lesson-lock', { timeout: 12000 });
+  await page.waitForFunction(() => { const t = document.body.innerText.toLowerCase(); return t.includes('ask about this lesson') && t.includes('imo · mathematics · olympiad'); }, null, { timeout: 10000 });
+  await page.locator('#lesson-ask').fill('What is modular arithmetic?');
+  await page.locator('form[data-form="lessonAsk"] button[type="submit"]').click();
+  await page.waitForSelector('#ll-ask-result .ll-ask-card.is-answer', { timeout: 8000 });
+  const askInfo = await page.evaluate(() => ({ answer: (document.querySelector('#ll-ask-result .ll-ask-answer') || {}).textContent.slice(0, 140), example: !!document.querySelector('#ll-ask-result .ll-ask-example'), source: (document.querySelector('#ll-ask-result .ll-ask-source') || {}).textContent }));
+  console.log('PACKAGED_OLYMPIAD tracks=' + trackCount + ' topics=' + topicCount + ' ask=' + JSON.stringify(askInfo));
+  if (trackCount !== 3 || topicCount !== 36 || !askInfo.example || !/modular|remainder/i.test(askInfo.answer || '')) { console.error('PACKAGED_FAIL olympiad or Ask did not render'); process.exit(1); }
+  const unlocked = await page.evaluate(() => window.ontask.verifyUnlockCode('ON-TASK-2026'));
+  if (!unlocked || !unlocked.ok) { console.error('PACKAGED_FAIL could not end the IMO lesson early with the test code'); process.exit(1); }
+  await page.waitForFunction(() => !document.querySelector('.lesson-lock'), null, { timeout: 10000 });
+  await page.waitForTimeout(400);
+  await page.locator('[data-action="go"][data-view="lessons"]').filter({ visible: true }).first().click();
+  await page.waitForFunction(() => document.body.innerText.includes('Lesson library'), null, { timeout: 10000 });
   await page.locator('#lesson-topic').fill('GCSE chemistry moles');
   await page.locator('form[data-form="startLesson"] button[type="submit"]').click();
   await page.waitForSelector('.lesson-lock', { timeout: 12000 });

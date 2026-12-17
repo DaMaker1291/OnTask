@@ -26,7 +26,13 @@
       require('./lessons/psychology'),
       require('./lessons/sociology'),
       require('./lessons/music'),
-      require('./lessons/art')
+      require('./lessons/art'),
+      require('./lessons/olympiad-imo-a'),
+      require('./lessons/olympiad-imo-b'),
+      require('./lessons/olympiad-icho-a'),
+      require('./lessons/olympiad-icho-b'),
+      require('./lessons/olympiad-bio-a'),
+      require('./lessons/olympiad-bio-b')
     ]);
   } else {
     root.OnTaskLessonBank = factory(root.OnTaskLessonBankParts || []);

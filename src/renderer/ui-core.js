@@ -11,7 +11,8 @@ const UI = {
   studyWeb: { open: false, url: '', status: 'idle', message: '' },
   review: null, onboard: null, rulesDraft: null, taskEditResources: [], resourceFile: null,
   busy: false, lastFocusKey: null, teacherUnlockedDraft: null,
-  lessonLevel: 'GCSE', lessonError: '', lessonSummaryId: null, lessonQuery: '', lessonSubject: 'all'
+  lessonLevel: 'GCSE', lessonError: '', lessonSummaryId: null, lessonQuery: '', lessonSubject: 'all',
+  olympiadTrack: 'imo', lessonAsk: null, lessonAskDraft: ''
 };
 const MS_MIN = 60000, MS_DAY = 86400000;
 
@@ -145,6 +146,7 @@ function navItems() {
     { view: 'today', label: 'Today', icon: 'today', group: 'Plan' },
     { view: 'week', label: 'Week', icon: 'week', group: 'Plan' },
     { view: 'lessons', label: 'Lessons', icon: 'book', group: 'Learn' },
+    { view: 'olympiad', label: 'Olympiad', icon: 'target', group: 'Learn' },
     { view: 'review', label: 'Review', icon: 'review', group: 'Learn', badge: d.dueCards.length || null },
     { view: 'progress', label: 'Progress', icon: 'progress', group: 'Learn' },
     { view: 'teacher', label: 'Teacher', icon: 'teacher', group: 'Class', lock: !f.teacherUnlocked }
@@ -512,7 +514,8 @@ function lessonSourceLabel(src) {
 }
 function lessonCardHtml(l, extraClass) {
   const src = lessonSourceLabel(l.source);
-  return '<button type="button" class="lesson-card' + (extraClass ? ' ' + extraClass : '') + '" data-action="startLessonById" data-lesson-id="' + attr(l.id) + '"><span class="lesson-card-top"><span class="lesson-card-level">' + esc(l.levelLabel || lessonLevelLabel(l.level)) + '</span>' + (src ? '<span class="lesson-card-source' + (l.source === 'generated' ? ' is-gen' : '') + '">' + esc(src) + '</span>' : '') + '</span><span class="lesson-card-title">' + esc(l.title) + '</span><span class="lesson-card-sub">' + esc(l.subject) + ' · ' + l.stepCount + (l.stepCount === 1 ? ' step' : ' steps') + ' · about ' + Math.max(3, l.estimatedMin || 10) + ' min</span><span class="lesson-card-summary">' + esc(l.summary || '') + '</span><span class="lesson-card-go">Start lesson ' + icon('arrowRight', 15) + '</span></button>';
+  const trackBadge = l.track ? '<span class="lesson-card-source is-olympiad">' + esc((window.OnTaskOlympiad && window.OnTaskOlympiad.trackLabel(l.track)) || String(l.track).toUpperCase()) + '</span>' : '';
+  return '<button type="button" class="lesson-card' + (extraClass ? ' ' + extraClass : '') + '" data-action="startLessonById" data-lesson-id="' + attr(l.id) + '"><span class="lesson-card-top"><span class="lesson-card-level">' + esc(l.levelLabel || lessonLevelLabel(l.level)) + '</span>' + trackBadge + (src ? '<span class="lesson-card-source' + (l.source === 'generated' ? ' is-gen' : '') + '">' + esc(src) + '</span>' : '') + '</span><span class="lesson-card-title">' + esc(l.title) + '</span><span class="lesson-card-sub">' + esc(l.subject) + ' · ' + l.stepCount + (l.stepCount === 1 ? ' step' : ' steps') + ' · about ' + Math.max(3, l.estimatedMin || 10) + ' min</span><span class="lesson-card-summary">' + esc(l.summary || '') + '</span><span class="lesson-card-go">Start lesson ' + icon('arrowRight', 15) + '</span></button>';
 }
 function lessonSearchHtml(q, level) {
   const query = String(q == null ? '' : q).trim();
@@ -537,7 +540,8 @@ function lessonsView() {
   const history = d.lessonHistory || [];
   const levels = (window.OnTaskLessonBank && window.OnTaskLessonBank.LEVELS) || ['KS3', 'GCSE', 'A'];
   const level = levels.includes(UI.lessonLevel) ? UI.lessonLevel : 'GCSE';
-  const builtinCount = lessons.filter(l => l.source === 'builtin').length;
+  const builtinCount = lessons.filter(l => l.source === 'builtin' && !l.track).length;
+  const olympiadCount = lessons.filter(l => l.source === 'builtin' && l.track).length;
   const customCount = lessons.filter(l => l.source !== 'builtin' && l.source !== 'generated').length;
   const summaryRecord = UI.lessonSummaryId ? history.find(r => r.id === UI.lessonSummaryId) : null;
   const head = pageHead('Lesson Lock', 'Learn a topic, start to finish', 'Type any topic in your own words. OnTask teaches it, marks your answers, re-teaches what is tricky, and locks the Mac to the lesson and Freebuff until you finish.');
@@ -557,7 +561,7 @@ function lessonsView() {
     '<div class="lesson-lock-note">' + icon('lock', 16) + '<p><strong>Lesson Lock:</strong> while a lesson runs, OnTask and Freebuff are the only apps allowed. Other apps close. Only the salted unlock code ends a lesson early. When the lesson is finished, the lock opens by itself.</p></div>' +
     '</section>';
   // Library grouped by subject category. Generated lessons stay in history and can be regenerated any time.
-  const libraryLessons = lessons.filter(l => l.source !== 'generated');
+  const libraryLessons = lessons.filter(l => l.source !== 'generated' && !l.track);
   const order = (window.OnTaskLessonBank && window.OnTaskLessonBank.CATEGORY_ORDER) || ['maths', 'physics', 'chemistry', 'biology', 'english-language', 'english-literature', 'history', 'geography', 'computer-science', 'spanish', 'french', 'religious-studies', 'economics', 'business', 'psychology', 'sociology', 'music', 'art', 'study-skills', 'custom'];
   const groups = {};
   libraryLessons.forEach(l => { const c = l.category || 'custom'; (groups[c] = groups[c] || []).push(l); });
@@ -565,7 +569,7 @@ function lessonsView() {
   const subjectFilter = UI.lessonSubject && groups[UI.lessonSubject] ? UI.lessonSubject : 'all';
   const cats = subjectFilter === 'all' ? catsAll : catsAll.filter(c => c === subjectFilter);
   const subjectSelect = '<label class="lesson-subject-filter"><span class="field-label">Subject</span><select class="input lesson-subject-select" data-change="lessonSubject" aria-label="Show lessons by subject"><option value="all"' + (subjectFilter === 'all' ? ' selected' : '') + '>All subjects (' + libraryLessons.length + ')</option>' + catsAll.map(c => '<option value="' + attr(c) + '"' + (subjectFilter === c ? ' selected' : '') + '>' + esc(lessonCategoryLabel(c)) + ' (' + groups[c].length + ')</option>').join('') + '</select></label>';
-  const library = '<section class="section lesson-library" aria-labelledby="lesson-library-title"><div class="section-head lesson-library-head"><div><h2 class="section-title" id="lesson-library-title">Lesson library</h2><p class="section-note">' + builtinCount + ' built-in lessons work offline across 18 subjects' + (customCount ? ' · ' + customCount + (customCount === 1 ? ' class or imported lesson' : ' class or imported lessons') : '') + '.</p></div><div class="lesson-library-tools">' + subjectSelect + '<button type="button" class="btn btn-secondary btn-sm" data-action="importLessonFile">' + icon('file', 15) + 'Import lesson JSON</button></div></div>' +
+  const library = '<section class="section lesson-library" aria-labelledby="lesson-library-title"><div class="section-head lesson-library-head"><div><h2 class="section-title" id="lesson-library-title">Lesson library</h2><p class="section-note">' + builtinCount + ' built-in lessons work offline across 18 subjects' + (olympiadCount ? ' · ' + olympiadCount + ' olympiad lessons in the <button type="button" class="text-link lesson-olympiad-link" data-action="go" data-view="olympiad">Olympiad hub</button>' : '') + (customCount ? ' · ' + customCount + (customCount === 1 ? ' class or imported lesson' : ' class or imported lessons') : '') + '.</p></div><div class="lesson-library-tools">' + subjectSelect + '<button type="button" class="btn btn-secondary btn-sm" data-action="importLessonFile">' + icon('file', 15) + 'Import lesson JSON</button></div></div>' +
     (cats.length ? cats.map(cat => '<div class="lesson-group"><div class="lesson-group-head"><h3 class="lesson-group-title">' + esc(lessonCategoryLabel(cat)) + '</h3><span class="lesson-group-count">' + groups[cat].length + (groups[cat].length === 1 ? ' lesson' : ' lessons') + '</span></div><div class="lesson-grid">' + groups[cat].map(l => lessonCardHtml(l)).join('') + '</div></div>').join('') : emptyState('No lessons yet.', 'Add a class lesson in Teacher view, or import a class pack with lessons.', '', 'book')) +
     '</section>';
   const historyHtml = history.length ? '<section class="card lesson-history-card"><div class="card-head"><div><p class="eyebrow">Your lessons</p><h2 class="section-title">Recent lessons</h2></div></div><ul class="lesson-history-list">' + history.slice(0, 8).map(r => '<li class="lesson-history-row"><div class="lesson-history-main"><p class="lesson-history-title">' + esc(r.title) + '</p><p class="lesson-history-meta">' + esc(lessonLevelLabel(r.level)) + ' · ' + esc(fmtDate(r.endedAt, { weekday: 'short', day: 'numeric', month: 'short' })) + ' · ' + r.firstTryCorrect + ' of ' + r.totalQuestions + ' right first try · ' + esc(fmtLessonTime(r.seconds)) + '</p></div><span class="badge ' + (r.completed ? 'is-done' : 'is-wait') + '">' + (r.completed ? 'Completed' : 'Left early') + '</span>' + (lessons.some(l => l.id === r.lessonId) ? '<button type="button" class="btn btn-quiet btn-sm" data-action="startLessonById" data-lesson-id="' + attr(r.lessonId) + '">Again</button>' : '') + '</li>').join('') + '</ul></section>' : '';
@@ -575,6 +579,61 @@ function lessonsView() {
     (summaryRecord ? '' : '<section class="card lesson-how-card"><p class="eyebrow">How a lesson works</p><h2 class="section-title">Teach, try, check, adapt</h2><ol class="lesson-how-list"><li><span>1</span><div><strong>Learn and see an example</strong><p>A short idea and one worked example.</p></div></li><li><span>2</span><div><strong>Try it yourself</strong><p>Type, choose or write an answer. OnTask marks it, not you.</p></div></li><li><span>3</span><div><strong>Re-teach if needed</strong><p>A wrong answer brings a different explanation and another try.</p></div></li><li><span>4</span><div><strong>Recap and final check</strong><p>Finish with a celebration and a summary of what you learned.</p></div></li></ol></section>') +
     '</aside>';
   return '<div class="page lessons-page">' + head + '<div class="lessons-grid"><div class="lessons-main">' + startCard + library + '</div>' + side + '</div></div>';
+}
+
+/* ---------- Olympiad hub ---------- */
+function olympiadView() {
+  const d = S.snap.derived, lessons = d.lessons || [], history = d.lessonHistory || [];
+  const O = window.OnTaskOlympiad;
+  if (!O || !O.TRACKS) return '<div class="page olympiad-page">' + pageHead('Olympiad', 'Olympiad tracks', 'The olympiad syllabus could not load. Close and open OnTask again.') + '</div>';
+  const byId = {}; lessons.forEach(l => { byId[l.id] = l; });
+  const trackId = O.BY_ID[UI.olympiadTrack] ? UI.olympiadTrack : 'imo';
+  const track = O.BY_ID[trackId];
+  const progressByTrack = d.lessonProgress || {};
+  const completedFor = (id) => new Set(Array.isArray(progressByTrack[id]) ? progressByTrack[id] : []);
+  const completedIds = completedFor(trackId);
+  const trackStats = {};
+  O.TRACKS.forEach(t => {
+    const ls = lessons.filter(l => l.source === 'builtin' && l.track === t.id);
+    const doneIds = completedFor(t.id);
+    const done = ls.filter(l => doneIds.has(l.id)).length;
+    trackStats[t.id] = { total: ls.length, done: done, pct: ls.length ? Math.round(100 * done / ls.length) : 0 };
+  });
+  const cards = O.TRACKS.map(t => {
+    const st = trackStats[t.id], active = t.id === trackId;
+    return '<button type="button" class="oly-track-card' + (active ? ' is-active' : '') + '" data-action="setOlympiadTrack" data-track="' + attr(t.id) + '" aria-pressed="' + active + '">' +
+      '<span class="oly-track-top"><span class="oly-track-code">' + esc(t.code) + '</span><span class="oly-track-subject">' + esc(t.subject) + '</span></span>' +
+      '<span class="oly-track-name">' + esc(t.name) + '</span>' +
+      '<span class="oly-track-tagline">' + esc(t.tagline) + '</span>' +
+      '<span class="oly-track-progress"><span class="oly-track-bar" aria-hidden="true"><span style="width:' + st.pct + '%"></span></span><span class="oly-track-count">' + st.done + ' / ' + st.total + ' lessons complete</span></span>' +
+      '<span class="oly-track-go">' + (active ? 'Showing this track' : 'Open track') + ' ' + icon('arrowRight', 15) + '</span></button>';
+  }).join('');
+  const st = trackStats[trackId];
+  const quickTopics = trackId === 'imo'
+    ? ['IMO modular arithmetic', 'IMO linear congruence', 'IMO gcd lcm', 'IMO AM-GM', 'IMO counting', 'IMO pigeonhole', 'IMO Vieta']
+    : trackId === 'icho'
+      ? ['IChO titration', 'IChO ideal gas', 'IChO calorimetry', 'IChO first order', 'IChO equilibrium Kc', 'IChO Faraday', 'IChO buffer pH']
+      : [];
+  const quick = quickTopics.length
+    ? '<div class="oly-quick"><p class="eyebrow">' + icon('spark', 15) + 'Fresh random practice</p><p class="oly-quick-copy">Generate a new ' + (trackId === 'imo' ? 'IMO maths' : 'IChO chemistry') + ' problem with new numbers, worked steps, hints and checks. Every problem is marked by OnTask.</p><div class="oly-quick-row">' + quickTopics.map(t => '<button type="button" class="btn btn-secondary btn-sm" data-action="generateOlympiad" data-topic="' + attr(t) + '">' + icon('spark', 14) + esc(t.replace(/^(IMO|IChO) /, '')) + '</button>').join('') + '</div></div>'
+    : '<div class="oly-quick"><p class="eyebrow">' + icon('spark', 15) + 'BIO practice</p><p class="oly-quick-copy">The 36 BIO lessons include Python and C++ code, worked examples and BIO-style input/output problems. For a fresh coding problem, ask Freebuff during a lesson (Freebuff stays allowed) or redo a BIO mock lesson.</p></div>';
+  const units = track.units.map(u => {
+    const prereq = u.prereq && u.prereq.length ? O.unitTitles(trackId, u.prereq).join(', ') : 'None — start here';
+    const topics = u.topics.map((id, i) => {
+      const l = byId[id], done = completedIds.has(id);
+      const title = l ? l.title : id;
+      const summary = l ? (l.summary || '') : 'Lesson not found in the bank.';
+      return '<button type="button" class="oly-topic' + (done ? ' is-done' : '') + '" data-action="startLessonById" data-lesson-id="' + attr(id) + '">' +
+        '<span class="oly-topic-num" aria-hidden="true">' + (done ? icon('check', 14) : (i + 1)) + '</span>' +
+        '<span class="oly-topic-main"><span class="oly-topic-title">' + esc(title) + '</span><span class="oly-topic-summary">' + esc(summary) + '</span><span class="oly-topic-meta">' + (l ? l.stepCount + (l.stepCount === 1 ? ' step' : ' steps') + ' · about ' + Math.max(3, l.estimatedMin || 10) + ' min' : '') + (done ? ' · Completed' : '') + '</span></span>' +
+        '<span class="oly-topic-go">' + (done ? 'Again' : 'Start') + ' ' + icon('arrowRight', 15) + '</span></button>';
+    }).join('');
+    return '<section class="card oly-unit"><div class="oly-unit-head"><div><p class="eyebrow">Unit ' + u.order + ' · ' + u.topics.length + ' lessons</p><h3 class="oly-unit-title">' + esc(u.title) + '</h3><p class="oly-unit-prereq">' + icon('lock', 13) + 'Prerequisite: ' + esc(prereq) + '</p></div></div><div class="oly-topic-list">' + topics + '</div></section>';
+  }).join('');
+  const head = pageHead('Olympiad hub', 'IMO, IChO and BIO — taught properly', 'Three full olympiad tracks inside Lessons and Lesson Lock. Each track has ordered units, prerequisites, 36 taught lessons with hard marked questions, re-teach and recap. Ask a question during any lesson while the lock stays on.');
+  const trackHead = '<section class="card oly-track-head"><div class="oly-track-head-copy"><p class="eyebrow">' + esc(track.code) + ' · ' + esc(track.exam) + '</p><h2 class="section-title">' + esc(track.name) + '</h2><p class="section-copy">' + esc(track.tagline) + '</p><p class="oly-prereq-line"><strong>Starting point:</strong> ' + esc(track.prerequisites) + '</p></div><div class="oly-progress-box"><p class="eyebrow">Your progress</p><p class="oly-progress-value">' + st.done + ' / ' + st.total + '</p><p class="oly-progress-label">lessons complete</p><div class="oly-track-bar is-big" aria-hidden="true"><span style="width:' + st.pct + '%"></span></div></div></section>';
+  const note = '<p class="oly-note">' + icon('lock', 14) + 'Lesson Lock works exactly as in Lessons: only OnTask and Freebuff are allowed, and opening Freebuff does not end the lesson. Inside every lesson, the offline Ask box answers from the lesson steps, glossary and built-in knowledge base. It never gives away a marked answer; it gives a hint instead.</p>';
+  return '<div class="page olympiad-page">' + head + '<div class="oly-track-grid" role="group" aria-label="Olympiad tracks">' + cards + '</div>' + trackHead + quick + '<div class="oly-units">' + units + '</div>' + note + '</div>';
 }
 
 /* ---------- Summary ---------- */
@@ -725,6 +784,7 @@ function renderApp() {
   let content = '';
   if (UI.view === 'week') content = weekView();
   else if (UI.view === 'lessons') content = lessonsView();
+  else if (UI.view === 'olympiad') content = olympiadView();
   else if (UI.view === 'review') content = reviewView();
   else if (UI.view === 'progress') content = progressView();
   else if (UI.view === 'teacher') content = teacherView();

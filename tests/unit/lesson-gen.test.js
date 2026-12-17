@@ -33,7 +33,7 @@ function allQuestions(lesson) {
 function wrongAnswerFor(q) {
   q = Lesson.normalizeQuestion(q);
   if (q.type === 'choice') return String((q.answer + 1) % q.options.length);
-  if (q.type === 'numeric') return String((Number.isFinite(q.answer) ? q.answer : 0) + 987654);
+  if (q.type === 'numeric') { const a = Number.isFinite(q.answer) ? q.answer : 0; const tol = Number(q.tolerance) || 0; return String(Math.abs(a) > 1e6 ? a * 1.5 + 12345 : a + Math.max(987654, tol * 10 + 1)); }
   if (q.type === 'typed') return 'zzz completely wrong';
   return 'idk';
 }
@@ -189,11 +189,12 @@ test('curated cards, study-frame fallback and generic fallback are labelled hone
   const frameLesson = LessonGen.generateLesson('the causes of World War One', 'GCSE', { seed: 8 });
   assert.match(frameLesson.accuracyNote, /No curated facts|Check specific facts/i);
   assert.match(frameLesson.summary + ' ' + frameLesson.steps.map(function (s) { return s.teach; }).join(' '), /World War One|source|evidence|argument/i);
-  const generic = LessonGen.plan('BMO1 number theory', 'A');
-  assert.equal(generic.subjectKey, 'maths');
-  assert.equal(generic.kind, 'generic', 'BMO1 number theory should use the honest generic fallback');
-  assert.match(generic.accuracyNote, /No dedicated Maths generator matches/i);
-  assert.equal(generic.level, 'A');
+  const bmo = LessonGen.plan('BMO1 number theory', 'A');
+  assert.equal(bmo.subjectKey, 'maths');
+  assert.equal(bmo.kind, 'olympiad', 'BMO1 number theory should use the IMO olympiad generator');
+  assert.match(bmo.generator, /^olympiad-imo:/);
+  assert.match(bmo.accuracyNote, /Generated olympiad-style practice/i);
+  assert.equal(bmo.level, 'A');
   const unrec = LessonGen.plan('how do vaccines work', 'GCSE');
   assert.equal(unrec.subjectKey, 'biology');
   assert.equal(unrec.kind, 'generic');
