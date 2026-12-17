@@ -10,7 +10,8 @@ const UI = {
   lockDialog: null, lockDialogError: '', helpSaved: false, strictError: '',
   studyWeb: { open: false, url: '', status: 'idle', message: '' },
   review: null, onboard: null, rulesDraft: null, taskEditResources: [], resourceFile: null,
-  busy: false, lastFocusKey: null, teacherUnlockedDraft: null
+  busy: false, lastFocusKey: null, teacherUnlockedDraft: null,
+  lessonLevel: 'GCSE', lessonError: '', lessonSummaryId: null
 };
 const MS_MIN = 60000, MS_DAY = 86400000;
 
@@ -143,6 +144,7 @@ function navItems() {
   return [
     { view: 'today', label: 'Today', icon: 'today', group: 'Plan' },
     { view: 'week', label: 'Week', icon: 'week', group: 'Plan' },
+    { view: 'lessons', label: 'Lessons', icon: 'book', group: 'Learn' },
     { view: 'review', label: 'Review', icon: 'review', group: 'Learn', badge: d.dueCards.length || null },
     { view: 'progress', label: 'Progress', icon: 'progress', group: 'Learn' },
     { view: 'teacher', label: 'Teacher', icon: 'teacher', group: 'Class', lock: !f.teacherUnlocked }
@@ -483,6 +485,69 @@ function progressView() {
     '<aside class="progress-side"><section class="card method-card"><p class="eyebrow">How the week adds up</p><h2 class="section-title">Small, steady reviews</h2><ul class="method-list"><li><span>1</span><div><strong>Focus time</strong><p>Time with OnTask or a study app in front.</p></div></li><li><span>2</span><div><strong>Cards reviewed</strong><p>Each answer sets the next review: 1, 3, 7, 16, 35 or 60 days. Hard comes back sooner; Easy moves further.</p></div></li><li><span>3</span><div><strong>Steps done</strong><p>Small steps checked off on your way to done.</p></div></li><li><span>4</span><div><strong>Times OnTask stepped in</strong><p>Each time OnTask blocked another app or site. A fact, not a mark.</p></div></li></ul></section></aside></div></div>';
 }
 
+/* ---------- Lessons (Lesson Lock) ---------- */
+function fmtLessonTime(sec) { const s = Math.max(0, Math.round(Number(sec) || 0)); if (s < 60) return 'Under 1 min'; return Math.round(s / 60) + ' min'; }
+function lessonCategoryLabel(cat) {
+  const map = { maths: 'Maths', sciences: 'Sciences', english: 'English', history: 'History', geography: 'Geography', computing: 'Computing', languages: 'Languages', custom: 'Class lessons' };
+  const bank = window.OnTaskLessonBank && window.OnTaskLessonBank.CATEGORY_LABELS;
+  return (bank && bank[cat]) || map[cat] || capFirst(cat || 'Other');
+}
+function lessonLevelLabel(level) {
+  const labels = (window.OnTaskLessonBank && window.OnTaskLessonBank.LEVEL_LABELS) || { KS3: 'KS3', GCSE: 'GCSE', A: 'A level' };
+  return labels[level] || level || 'GCSE';
+}
+function lessonSummaryCardHtml(r, lessons) {
+  const canRetry = lessons.some(l => l.id === r.lessonId);
+  return '<section class="card lesson-summary-card" aria-labelledby="lesson-summary-title">' +
+    '<div class="lesson-summary-head"><div><p class="eyebrow">' + (r.completed ? 'Lesson complete' : 'Lesson ended early') + '</p><h2 class="section-title" id="lesson-summary-title">' + esc(r.title) + '</h2><p class="lesson-summary-meta">' + esc(r.subject) + ' · ' + esc(lessonLevelLabel(r.level)) + ' · ' + esc(fmtDate(r.endedAt, { weekday: 'short', day: 'numeric', month: 'short' })) + '</p></div>' + icon(r.completed ? 'spark' : 'clock', 26) + '</div>' +
+    '<div class="lesson-summary-stats"><div><strong>' + r.firstTryCorrect + ' / ' + r.totalQuestions + '</strong><span>right first try</span></div><div><strong>' + fmtLessonTime(r.seconds) + '</strong><span>time learning</span></div><div><strong>' + r.reteachCount + '</strong><span>' + (r.reteachCount === 1 ? 're-teach' : 're-teaches') + '</span></div><div><strong>' + r.questionsCompleted + ' / ' + r.totalQuestions + '</strong><span>questions done</span></div></div>' +
+    (r.learned && r.learned.length ? '<div class="lesson-summary-learned"><p class="eyebrow">What you learned</p><ul>' + r.learned.map(x => '<li>' + icon('check', 15) + '<span>' + esc(x) + '</span></li>').join('') + '</ul></div>' : '') +
+    (r.recapPoints && r.recapPoints.length ? '<div class="lesson-summary-recap"><p class="eyebrow">Remember</p><ul>' + r.recapPoints.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul></div>' : '') +
+    (r.endReason === 'unlocked' ? '<p class="form-hint">You left this lesson early with the unlock code. The lesson is saved in your history.</p>' : '') +
+    (canRetry ? '<div class="lesson-summary-actions"><button type="button" class="btn btn-secondary btn-sm" data-action="startLessonById" data-lesson-id="' + attr(r.lessonId) + '">' + icon('rotate', 16) + 'Run this lesson again</button></div>' : '') +
+    '</section>';
+}
+function lessonsView() {
+  const d = S.snap.derived;
+  const lessons = d.lessons || [];
+  const history = d.lessonHistory || [];
+  const levels = (window.OnTaskLessonBank && window.OnTaskLessonBank.LEVELS) || ['KS3', 'GCSE', 'A'];
+  const level = levels.includes(UI.lessonLevel) ? UI.lessonLevel : 'GCSE';
+  const builtinCount = lessons.filter(l => l.source === 'builtin').length;
+  const customCount = lessons.length - builtinCount;
+  const summaryRecord = UI.lessonSummaryId ? history.find(r => r.id === UI.lessonSummaryId) : null;
+  const head = pageHead('Lesson Lock', 'Learn a topic, start to finish', 'Type any topic in your own words. OnTask teaches it, marks your answers, re-teaches what is tricky, and locks the Mac to the lesson and Freebuff until you finish.');
+  const examples = ['GCSE chemistry moles', 'fractions', 'Spanish preterite', 'the causes of World War One', 'Python loops', 'BMO1 number theory'];
+  const levelPicker = '<div class="lesson-level-picker" role="group" aria-labelledby="lesson-level-label"><span class="field-label" id="lesson-level-label">Level</span><div class="level-options">' + levels.map(lv => '<button type="button" class="level-option' + (lv === level ? ' is-active' : '') + '" data-action="setLessonLevel" data-level="' + attr(lv) + '" aria-pressed="' + (lv === level) + '">' + esc(lessonLevelLabel(lv)) + '</button>').join('') + '</div></div>';
+  const startCard = '<section class="card lesson-start-card" aria-labelledby="lesson-start-title">' +
+    '<div class="lesson-start-copy"><p class="eyebrow">' + icon('spark', 15) + 'Start a lesson</p><h2 class="lesson-start-title" id="lesson-start-title">What do you want to learn?</h2>' +
+    '<p class="section-copy">Use your own words. Add a level if you want, like “GCSE chemistry moles” or “A level mechanics”. Default is GCSE.</p></div>' +
+    '<form class="lesson-start-form" data-form="startLesson" novalidate>' +
+      '<div class="field"><label for="lesson-topic">Topic</label><input class="input input-lg lesson-topic-input" id="lesson-topic" name="topic" type="text" maxlength="200" autocomplete="off" placeholder="For example: Spanish preterite" data-autofocus required></div>' +
+      levelPicker +
+      (UI.lessonError ? '<p class="form-error" role="alert">' + esc(UI.lessonError) + '</p>' : '<p class="form-error" role="alert" hidden></p>') +
+      '<div class="lesson-start-actions"><button type="submit" class="btn btn-primary btn-lg">' + icon('play', 18) + 'Start lesson</button><span class="form-hint">A lesson is 5 to 7 steps and takes about 10 minutes.</span></div>' +
+    '</form>' +
+    '<div class="lesson-examples"><p class="eyebrow">Try one</p><div class="lesson-example-row">' + examples.map(t => '<button type="button" class="lesson-example" data-action="lessonExample" data-topic="' + attr(t) + '">' + esc(t) + '</button>').join('') + '</div></div>' +
+    '<div class="lesson-lock-note">' + icon('lock', 16) + '<p><strong>Lesson Lock:</strong> while a lesson runs, OnTask and Freebuff are the only apps allowed. Other apps close. Only the salted unlock code ends a lesson early. When the lesson is finished, the lock opens by itself.</p></div>' +
+    '</section>';
+  // Library grouped by category
+  const order = ['maths', 'sciences', 'english', 'history', 'geography', 'computing', 'languages', 'custom'];
+  const groups = {};
+  lessons.forEach(l => { const c = l.category || 'custom'; (groups[c] = groups[c] || []).push(l); });
+  const cats = Object.keys(groups).sort((a, b) => { const ia = order.indexOf(a), ib = order.indexOf(b); return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.localeCompare(b); });
+  const library = '<section class="section lesson-library" aria-labelledby="lesson-library-title"><div class="section-head"><h2 class="section-title" id="lesson-library-title">Lesson library</h2><p class="section-note">' + builtinCount + ' built-in lessons work offline' + (customCount ? ' · ' + customCount + (customCount === 1 ? ' class lesson' : ' class lessons') + ' from your teacher' : '') + '.</p></div>' +
+    (cats.length ? cats.map(cat => '<div class="lesson-group"><div class="lesson-group-head"><h3 class="lesson-group-title">' + esc(lessonCategoryLabel(cat)) + '</h3><span class="lesson-group-count">' + groups[cat].length + (groups[cat].length === 1 ? ' lesson' : ' lessons') + '</span></div><div class="lesson-grid">' + groups[cat].map(l => '<button type="button" class="lesson-card" data-action="startLessonById" data-lesson-id="' + attr(l.id) + '"><span class="lesson-card-top"><span class="lesson-card-level">' + esc(l.levelLabel || lessonLevelLabel(l.level)) + '</span>' + (l.source !== 'builtin' ? '<span class="lesson-card-source">Class lesson</span>' : '') + '</span><span class="lesson-card-title">' + esc(l.title) + '</span><span class="lesson-card-sub">' + esc(l.subject) + ' · ' + l.stepCount + (l.stepCount === 1 ? ' step' : ' steps') + ' · about ' + Math.max(3, l.estimatedMin || 10) + ' min</span><span class="lesson-card-summary">' + esc(l.summary || '') + '</span><span class="lesson-card-go">Start lesson ' + icon('arrowRight', 15) + '</span></button>').join('') + '</div></div>').join('') : emptyState('No lessons yet.', 'Add a class lesson in Teacher view, or import a class pack with lessons.', '', 'book')) +
+    '</section>';
+  const historyHtml = history.length ? '<section class="card lesson-history-card"><div class="card-head"><div><p class="eyebrow">Your lessons</p><h2 class="section-title">Recent lessons</h2></div></div><ul class="lesson-history-list">' + history.slice(0, 8).map(r => '<li class="lesson-history-row"><div class="lesson-history-main"><p class="lesson-history-title">' + esc(r.title) + '</p><p class="lesson-history-meta">' + esc(lessonLevelLabel(r.level)) + ' · ' + esc(fmtDate(r.endedAt, { weekday: 'short', day: 'numeric', month: 'short' })) + ' · ' + r.firstTryCorrect + ' of ' + r.totalQuestions + ' right first try · ' + esc(fmtLessonTime(r.seconds)) + '</p></div><span class="badge ' + (r.completed ? 'is-done' : 'is-wait') + '">' + (r.completed ? 'Completed' : 'Left early') + '</span>' + (lessons.some(l => l.id === r.lessonId) ? '<button type="button" class="btn btn-quiet btn-sm" data-action="startLessonById" data-lesson-id="' + attr(r.lessonId) + '">Again</button>' : '') + '</li>').join('') + '</ul></section>' : '';
+  const side = '<aside class="lessons-side" aria-label="Lesson summary and history">' +
+    (summaryRecord ? lessonSummaryCardHtml(summaryRecord, lessons) : '') +
+    historyHtml +
+    (summaryRecord ? '' : '<section class="card lesson-how-card"><p class="eyebrow">How a lesson works</p><h2 class="section-title">Teach, try, check, adapt</h2><ol class="lesson-how-list"><li><span>1</span><div><strong>Learn and see an example</strong><p>A short idea and one worked example.</p></div></li><li><span>2</span><div><strong>Try it yourself</strong><p>Type, choose or write an answer. OnTask marks it, not you.</p></div></li><li><span>3</span><div><strong>Re-teach if needed</strong><p>A wrong answer brings a different explanation and another try.</p></div></li><li><span>4</span><div><strong>Recap and final check</strong><p>Finish with a celebration and a summary of what you learned.</p></div></li></ol></section>') +
+    '</aside>';
+  return '<div class="page lessons-page">' + head + '<div class="lessons-grid"><div class="lessons-main">' + startCard + library + '</div>' + side + '</div></div>';
+}
+
 /* ---------- Summary ---------- */
 function summaryView() {
   const data = S.snap.data, d = S.snap.derived;
@@ -542,7 +607,7 @@ function teacherView() {
   const selected = ensureTeacherSelection();
   const totalWaiting = t.assignments.reduce((sum, a) => sum + a.rows.filter(r => r.status === 'submitted').length, 0);
   const focusTotal = t.students.reduce((sum, s) => sum + s.focusMinutes, 0);
-  const actions = '<button type="button" class="btn btn-secondary" data-action="lockTeacher">' + icon('lock', 18) + 'Lock</button><button type="button" class="btn btn-secondary" data-action="importPack" data-kind="work">Import work pack</button><button type="button" class="btn btn-secondary" data-action="exportPack" data-kind="class">Export class pack</button><button type="button" class="btn btn-primary" data-action="addTeacherTask">' + icon('plus', 18) + 'New assignment</button>';
+  const actions = '<button type="button" class="btn btn-secondary" data-action="lockTeacher">' + icon('lock', 18) + 'Lock</button><button type="button" class="btn btn-secondary" data-action="importPack" data-kind="work">Import work pack</button><button type="button" class="btn btn-secondary" data-action="exportPack" data-kind="class">Export class pack</button><button type="button" class="btn btn-secondary" data-action="newLesson">' + icon('book', 18) + 'New lesson</button><button type="button" class="btn btn-primary" data-action="addTeacherTask">' + icon('plus', 18) + 'New assignment</button>';
   const head = pageHead('Teacher' + (data.meta.teacherName ? ' · ' + esc(data.meta.teacherName) : ''), 'Classwork', 'Set work with a clear next step. Mark it with one useful line.', actions);
   const stats = '<section class="stat-band" aria-label="Class summary"><div class="stat-tile stat-tile-lead"><p class="stat-label">Class</p><p class="stat-value stat-value-text">' + esc(data.meta.className || 'My class') + '</p><p class="stat-note">' + t.students.length + (t.students.length === 1 ? ' student' : ' students') + ' with work here</p></div><div class="stat-tile"><p class="stat-label">Assignments</p><p class="stat-value">' + t.assignments.length + '</p><p class="stat-note">' + t.assignments.filter(a => a.dueAt && a.dueAt > now).length + ' with a future due date</p></div><div class="stat-tile"><p class="stat-label">Waiting to mark</p><p class="stat-value">' + totalWaiting + '</p><p class="stat-note">' + (totalWaiting ? 'Feedback will unlock the next step' : 'Nothing waiting right now') + '</p></div><div class="stat-tile"><p class="stat-label">Focus minutes</p><p class="stat-value">' + Math.round(focusTotal) + '</p><p class="stat-note">Across imported and local work</p></div></section>';
   const helpList = t.helpRequests.filter(h => !h.resolvedAt);
@@ -583,7 +648,11 @@ function teacherView() {
     mainHtml = '<div class="card marking-panel"><div class="marking-head"><div><p class="eyebrow">' + esc(selected.subject || 'Classwork') + ' · ' + esc(fmtDue(selected.dueAt, now)) + ' · ' + priorityLabel(selected.priority) + '</p><h2 class="marking-title">' + esc(selected.title) + '</h2><p class="marking-meta">' + selected.rows.length + (selected.rows.length === 1 ? ' student' : ' students') + ' with activity · ' + selected.doneCount + ' done · ' + selected.estimateMin + ' min planned</p></div><button type="button" class="btn btn-secondary" data-action="openTeacherTask" data-task-id="' + attr(selected.id) + '">' + icon('book', 18) + 'Lesson & cards</button></div>' +
       (rowsHtml ? '<div class="student-rows" role="group" aria-label="Students">' + rowsHtml + '</div>' : '') + detail + '</div>';
   }
-  return '<div class="page teacher-page">' + head + stats + helpHtml + '<div class="teacher-layout">' + listHtml + '<div class="teacher-main">' + mainHtml + '</div></div></div>';
+  const customLessons = (d.lessons || []).filter(l => l.source !== 'builtin');
+  const classLessonsHtml = '<section class="card teacher-lessons"><div class="card-head"><div><p class="eyebrow">Lesson Lock</p><h2 class="section-title">Class lessons</h2></div><button type="button" class="btn btn-secondary btn-sm" data-action="newLesson">' + icon('plus', 15) + 'New lesson</button></div>' +
+    '<p class="section-copy">Class lessons appear in every student’s Lessons library and travel in your class pack. Each one teaches in short steps, asks real marked questions and re-teaches wrong answers. No AI or internet is needed.</p>' +
+    (customLessons.length ? '<ul class="class-lesson-list">' + customLessons.map(l => '<li class="class-lesson-row"><div class="class-lesson-main"><p class="class-lesson-title">' + esc(l.title) + '</p><p class="class-lesson-meta">' + esc(l.subject) + ' · ' + esc(l.levelLabel || lessonLevelLabel(l.level)) + ' · ' + l.stepCount + (l.stepCount === 1 ? ' step' : ' steps') + '</p></div><button type="button" class="btn btn-quiet btn-sm" data-action="editLesson" data-lesson-id="' + attr(l.id) + '">' + icon('edit', 15) + 'Edit</button><button type="button" class="btn btn-quiet btn-sm" data-action="deleteLesson" data-lesson-id="' + attr(l.id) + '">' + icon('trash', 15) + 'Delete</button></li>').join('') + '</ul>' : '<p class="muted-copy">No class lessons yet. Add one with a short explanation, a worked example, a marked question per step, a recap and a final check.</p>') + '</section>';
+  return '<div class="page teacher-page">' + head + stats + helpHtml + classLessonsHtml + '<div class="teacher-layout">' + listHtml + '<div class="teacher-main">' + mainHtml + '</div></div></div>';
 }
 
 /* ---------- Settings ---------- */
@@ -606,7 +675,7 @@ function settingsView() {
     '<div class="rule-block"><p class="rule-label">Blocked sites in Study web</p><div class="tag-list">' + st.blockedSites.map(s => '<span class="tag tag-muted">' + esc(s) + '</span>').join('') + '</div><form class="inline-form" data-form="addSite" novalidate><label class="sr-only" for="add-site">Add a blocked site</label><input class="input" id="add-site" name="site" type="text" placeholder="Add a site, for example facebook.com" autocomplete="off" spellcheck="false"><button type="submit" class="btn btn-secondary">Block site</button></form><p class="form-hint">You can add blocks without the code. Removing a block or changing the study apps needs the code.</p><p class="form-error" role="alert" hidden></p></div>' +
     '<p class="rule-note">' + (st.strictMode ? 'Strict mode is on: after the correct code there is a ' + st.strictWaitSeconds + '-second wait before a session ends early.' : 'Strict mode is off. You can turn it on when you start a session, or turn it on here with the code.') + '</p></section>';
   const codeCard = '<section class="card settings-card"><div class="card-head"><div><p class="eyebrow">Unlock code</p><h2 class="section-title">One code, kept on paper</h2></div><span class="badge is-done">' + (data.meta.onboardingComplete ? 'Set' : 'Not set') + '</span></div><p class="section-copy">The code holder can end sessions early, open Teacher view, and change focus rules. OnTask stores only a one-way fingerprint. It cannot show the code again.</p><p class="form-hint">If the code is lost, there is no in-app recovery. Keep the paper safe. OnTask never asks for the code by message or email.</p></section>';
-  const packs = '<section class="card settings-card"><div class="card-head"><div><p class="eyebrow">Classwork files</p><h2 class="section-title">Move work without an account</h2></div></div><p class="section-copy">A work pack carries your classwork submissions, focus facts, recall notes and weekly self-checks. Own tasks stay on this Mac. A class pack brings assignments and feedback from your teacher. Send files with AirDrop, a shared folder or a USB stick. Nothing goes through a server.</p><div class="pack-actions"><button type="button" class="btn btn-secondary" data-action="exportPack" data-kind="work">' + icon('file', 18) + 'Export my work pack</button><button type="button" class="btn btn-secondary" data-action="importPack" data-kind="class">' + icon('file', 18) + 'Import class pack</button></div><p class="form-hint">Teacher packs are exported and imported from Teacher view, behind the code.</p></section>';
+  const packs = '<section class="card settings-card"><div class="card-head"><div><p class="eyebrow">Classwork files</p><h2 class="section-title">Move work without an account</h2></div></div><p class="section-copy">A work pack carries your classwork submissions, focus facts, recall notes and weekly self-checks. Own tasks stay on this Mac. A class pack brings assignments, feedback and class lessons from your teacher. Send files with AirDrop, a shared folder or a USB stick. Nothing goes through a server.</p><div class="pack-actions"><button type="button" class="btn btn-secondary" data-action="exportPack" data-kind="work">' + icon('file', 18) + 'Export my work pack</button><button type="button" class="btn btn-secondary" data-action="importPack" data-kind="class">' + icon('file', 18) + 'Import class pack</button></div><p class="form-hint">Teacher packs are exported and imported from Teacher view, behind the code.</p></section>';
   const privacy = '<section class="card settings-card"><div class="card-head"><div><p class="eyebrow">Privacy and quiet</p><h2 class="section-title">Local only. No sound. No tracking.</h2></div></div><ul class="privacy-list"><li>' + icon('check', 18) + '<span>Your classwork, cards and focus facts are stored only in OnTask’s folder on this Mac.</span></li><li>' + icon('check', 18) + '<span>No account, no analytics, no ads, no external tracking.</span></li><li>' + icon('check', 18) + '<span>OnTask never plays sound, including in Study web.</span></li><li>' + icon('check', 18) + '<span>Study web keeps no saved cookies, blocks downloads, and denies camera, microphone, location and notifications.</span></li><li>' + icon('check', 18) + '<span>Review reminders are shown inside OnTask in Today and Review. They stay on this Mac.</span></li></ul></section>';
   const sampleCard = data.meta.isSample ? '<section class="card settings-card sample-card"><div class="card-head"><div><p class="eyebrow">Sample workspace</p><h2 class="section-title">Try it, then start your own</h2></div><span class="badge is-info">Sample</span></div><p class="section-copy">This sample uses the unlock code <strong>' + SAMPLE_CODE + '</strong>. When you are ready, clear it and set up your own workspace with your own code.</p><button type="button" class="btn btn-danger-ghost" data-action="resetSample" data-confirm="0">Set up my own workspace</button></section>' : '';
   const profile = '<section class="card settings-card"><div class="card-head"><div><p class="eyebrow">This study space</p><h2 class="section-title">' + esc(data.meta.studentName || 'Student') + ' · ' + esc(data.meta.className || 'My class') + '</h2></div></div><p class="section-copy">' + (data.meta.teacherName ? 'Teacher: ' + esc(data.meta.teacherName) + '. ' : '') + 'OnTask 1.0 · ' + d.tasks.length + ' tasks · ' + d.cards.length + ' cards · ' + data.sessions.length + ' focus sessions stored.</p></section>';
@@ -626,6 +695,7 @@ function renderApp() {
   if (!S.snap.data.meta.onboardingComplete) { renderOnboarding(); return; }
   let content = '';
   if (UI.view === 'week') content = weekView();
+  else if (UI.view === 'lessons') content = lessonsView();
   else if (UI.view === 'review') content = reviewView();
   else if (UI.view === 'progress') content = progressView();
   else if (UI.view === 'teacher') content = teacherView();

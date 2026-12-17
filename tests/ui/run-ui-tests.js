@@ -132,7 +132,7 @@ async function main() {
       await fill(page, '#ob-code', code);
       await click(page, 'form[data-form="onboard"] button[type="submit"]');
       await page.waitForSelector('.app-shell', { timeout: 10000 });
-      await waitText(page, 'Good morning');
+      await page.waitForFunction(() => /Good (morning|afternoon|evening)/.test(document.body.innerText), null, { timeout: 8000 });
       const raw = fs.readFileSync(path.join(dataDir, 'state.json'), 'utf8');
       assert.ok(!raw.includes(code), 'plain code must not be stored');
       assert.ok(!raw.includes(code.replace(/-/g, '')), 'normalised code must not be stored');
@@ -696,6 +696,250 @@ async function main() {
       await waitText(page3, 'That matches your plan.');
       assert.deepEqual(errors3, []);
     } finally { await app3.close(); }
+  });
+
+  /* ---------- 4. Lesson Lock ---------- */
+  const LessonCore = require(path.join(ROOT, 'src', 'core', 'lesson'));
+  async function lessonCurrent(pg) {
+    const snap = await pg.evaluate(async () => await window.ontask.getSnapshot());
+    const p = snap.activeLesson;
+    if (!p || !p.lesson || !p.view) return null;
+    const st = p.view.stage, sess = p.session || {};
+    let q = null;
+    if (st === 'question' || st === 'final') q = st === 'final' ? p.lesson.finalCheck : (((p.lesson.steps || [])[sess.stepIndex] || {}).question || null);
+    return { stage: st, stepNumber: p.view.stepNumber, totalSteps: p.view.totalSteps, tries: p.view.tries, q: q ? { type: q.type, answer: LessonCore.displayAnswer(LessonCore.normalizeQuestion(q)), options: q.options || [], answerIndex: Number(q.answer) || 0 } : null };
+  }
+  async function answerLessonQuestion(pg, q, mode) {
+    if (q.type === 'choice') {
+      const n = q.options.length || 2;
+      const idx = mode === 'wrong' ? (q.answerIndex + 1) % n : q.answerIndex;
+      await pg.locator('.ll-choice').nth(idx).click();
+    } else {
+      const val = mode === 'wrong' ? (q.type === 'numeric' ? '999999' : 'zzzz completely wrong') : q.answer;
+      await pg.locator('#lesson-answer').fill(String(val));
+    }
+    await pg.locator('form[data-form="lessonAnswer"] button[type="submit"]').click();
+    await pg.waitForSelector('.ll-feedback', { timeout: 8000 });
+    await pg.waitForTimeout(200);
+  }
+  async function finishLessonFlow(pg) {
+    let guard = 0;
+    while (guard++ < 100) {
+      const cur = await lessonCurrent(pg);
+      if (!cur) throw new Error('lesson ended unexpectedly');
+      if (cur.stage === 'done') return;
+      if (cur.stage === 'teach' || cur.stage === 'recap') { await click(pg, '[data-action="lessonAdvance"]'); continue; }
+      if (cur.stage === 'question' || cur.stage === 'final') { await answerLessonQuestion(pg, cur.q, 'right'); continue; }
+      if (cur.stage === 'feedback' || cur.stage === 'finalFeedback') { await click(pg, '[data-action="lessonAdvance"]'); continue; }
+      throw new Error('unexpected lesson stage: ' + cur.stage);
+    }
+    throw new Error('lesson did not reach done');
+  }
+
+  await test('lesson lock: start from Lessons, Freebuff allowed, other apps blocked, wrong answer re-teaches, finish unlocks and saves', async () => {
+    const { app: lApp, page: lPage, errors: lErrors } = await launch({ seed: true });
+    try {
+      await waitText(lPage, 'An Inspector Calls');
+      await click(lPage, '[data-action="go"][data-view="lessons"]');
+      await waitText(lPage, 'Lesson library');
+      await waitText(lPage, 'built-in lessons work offline');
+      assert.equal((await lPage.locator('.level-option.is-active').innerText()).trim(), 'GCSE', 'level picker should default to GCSE');
+      const libraryCards = await lPage.locator('.lesson-card').count();
+      assert.ok(libraryCards >= 29, 'library should show at least 29 built-in lessons, got ' + libraryCards);
+      await shot(lPage, '65-lessons-library');
+      await fill(lPage, '#lesson-topic', 'GCSE chemistry moles');
+      await click(lPage, 'form[data-form="startLesson"] button[type="submit"]');
+      await lPage.waitForSelector('.lesson-lock', { timeout: 10000 });
+      await waitText(lPage, 'Step 1 of');
+      await waitText(lPage, 'Worked example');
+      assert.equal(await lPage.locator('.lesson-lock').count(), 1);
+      assert.ok(await lPage.evaluate(() => document.body.classList.contains('lock-active')), 'whole app should be in lock mode');
+      assert.match(await lPage.locator('.ll-subject').innerText(), /GCSE/);
+      await shot(lPage, '66-lesson-teach');
+      // Only OnTask and Freebuff are allowed. Freebuff stays open and in front; Notes (a study app) is blocked and closed.
+      await lPage.evaluate(() => window.ontask.test.setFront({ name: 'Freebuff', bundleId: 'com.freebuff.app', pid: 7001 }));
+      await lPage.waitForTimeout(350);
+      const freeSnap = await lPage.evaluate(async () => await window.ontask.getSnapshot());
+      assert.equal(freeSnap.flags.warning, null, 'Freebuff should not raise a warning during a lesson');
+      await lPage.evaluate(() => window.ontask.test.setFront({ name: 'Notes', bundleId: 'com.apple.Notes', pid: 7002 }));
+      await waitText(lPage, 'Notes is blocked during this lesson');
+      const lockLog = await lPage.evaluate(() => window.ontask.test.adapterLog());
+      assert.ok(lockLog.some(x => x.action === 'terminate' && x.pid === 7002), 'Notes should be closed during a lesson');
+      assert.ok(!lockLog.some(x => x.action === 'terminate' && x.pid === 7001), 'Freebuff must stay open');
+      assert.ok(lockLog.some(x => x.action === 'focus'), 'OnTask should return to the front');
+      await shot(lPage, '67-lesson-blocked-warning');
+      // Escape never leaves a lesson, and there is no self-report button.
+      await lPage.keyboard.press('Escape');
+      assert.equal(await lPage.locator('.lesson-lock').count(), 1, 'Escape must not leave the lesson lock');
+      assert.ok(!/i got it right/i.test(await text(lPage)), 'there must be no self-report button');
+      // Teach -> question, then answer wrong to trigger the re-teach
+      await click(lPage, '[data-action="lessonAdvance"]');
+      await lPage.waitForSelector('.ll-answer-form');
+      const curQ = await lessonCurrent(lPage);
+      assert.equal(curQ.stage, 'question');
+      await shot(lPage, '68-lesson-question');
+      await answerLessonQuestion(lPage, curQ.q, 'wrong');
+      await lPage.waitForSelector('.ll-feedback.is-wrong');
+      const fbText = await text(lPage);
+      assert.match(fbText, /another way/i, 'wrong answer should re-teach a different way');
+      assert.match(fbText, /Try this way/i);
+      const fbState = await lPage.evaluate(async () => (await window.ontask.getSnapshot()).activeLesson.view.lastFeedback);
+      assert.equal(fbState.correct, false);
+      assert.equal(fbState.revealed, false, 'answer must stay hidden on the first wrong try');
+      await shot(lPage, '69-lesson-reteach');
+      await click(lPage, '[data-action="lessonAdvance"]');
+      await lPage.waitForSelector('.ll-answer-form');
+      await waitText(lPage, 'Let us try it a different way');
+      await waitText(lPage, 'attempt 2 of 3');
+      const retryQ = await lessonCurrent(lPage);
+      await answerLessonQuestion(lPage, retryQ.q, 'right');
+      await lPage.waitForSelector('.ll-feedback.is-correct');
+      await waitText(lPage, 'Why this is right');
+      await finishLessonFlow(lPage);
+      await lPage.waitForSelector('.ll-done');
+      await waitText(lPage, 'You did it. Lesson complete.');
+      await waitText(lPage, 'Step ' + curQ.totalSteps + ' of ' + curQ.totalSteps);
+      await shot(lPage, '70-lesson-celebration');
+      const doneSnap = await lPage.evaluate(async () => await window.ontask.getSnapshot());
+      assert.equal(doneSnap.activeLesson.view.stage, 'done');
+      await click(lPage, '[data-action="lessonFinish"]');
+      await lPage.waitForSelector('.lessons-page', { timeout: 10000 });
+      await waitText(lPage, 'Lesson complete');
+      await waitText(lPage, 'right first try');
+      assert.ok(!(await lPage.evaluate(() => document.body.classList.contains('lock-active'))), 'lock should release after finishing');
+      const after = await lPage.evaluate(async () => await window.ontask.getSnapshot());
+      assert.equal(after.data.lessonSessions.length, 1);
+      assert.equal(after.data.lessonSessions[0].completed, true);
+      assert.equal(after.data.lessonSessions[0].lessonId, 'science-chemistry-moles-gcse');
+      assert.equal(after.data.lessonSessions[0].firstTryCorrect, after.data.lessonSessions[0].totalQuestions - 1);
+      await shot(lPage, '71-lesson-summary');
+      // Level picker + early end needs the unlock code
+      await click(lPage, '.level-option[data-level="KS3"]');
+      await click(lPage, '.lesson-example[data-topic="fractions"]');
+      await lPage.waitForSelector('.lesson-lock', { timeout: 10000 });
+      await waitText(lPage, 'KS3');
+      await click(lPage, '.ll-end-link');
+      await lPage.waitForSelector('.lock-dialog');
+      await click(lPage, '[data-action="lockOpenUnlock"]');
+      await lPage.waitForSelector('#unlock-code');
+      await fill(lPage, '#unlock-code', 'WRONG-CODE-0000');
+      await click(lPage, 'form[data-form="unlockSession"] button[type="submit"]');
+      await waitText(lPage, 'That code is not correct');
+      await fill(lPage, '#unlock-code', CODE);
+      await click(lPage, 'form[data-form="unlockSession"] button[type="submit"]');
+      await lPage.waitForSelector('.lessons-page', { timeout: 10000 });
+      await waitText(lPage, 'Lesson ended early');
+      const afterEarly = await lPage.evaluate(async () => await window.ontask.getSnapshot());
+      assert.equal(afterEarly.data.lessonSessions.length, 2);
+      assert.equal(afterEarly.data.lessonSessions[1].endReason, 'unlocked');
+      assert.equal(afterEarly.data.lessonSessions[1].completed, false);
+      await shot(lPage, '72-lesson-early-end');
+      assert.deepEqual(lErrors, []);
+    } finally { await lApp.close(); }
+  });
+
+  await test('teacher: create a class lesson, run it as a student, and carry it in a class pack', async () => {
+    const { app: lApp, page: lPage, errors: lErrors } = await launch({ seed: true });
+    try {
+      await waitText(lPage, 'An Inspector Calls');
+      await click(lPage, '[data-action="go"][data-view="teacher"]');
+      await waitText(lPage, 'Teacher view is locked');
+      await fill(lPage, '#teacher-code', CODE);
+      await click(lPage, 'form[data-form="unlockTeacher"] button[type="submit"]');
+      await waitText(lPage, 'Class lessons');
+      await click(lPage, '[data-action="newLesson"]');
+      await lPage.waitForSelector('#le-title');
+      await fill(lPage, '#le-title', 'Water cycle basics');
+      await fill(lPage, '#le-subject', 'Geography');
+      await lPage.locator('#le-level').selectOption('KS3');
+      await fill(lPage, '#le-summary', 'Learn evaporation and condensation in the water cycle.');
+      await fill(lPage, '#le-keywords', 'water cycle, evaporation, condensation');
+      await fill(lPage, '#le-recap', 'Evaporation turns liquid water into vapour.\nCondensation turns vapour back into droplets.');
+      await fill(lPage, 'input[name="stepTitle0"]', 'Evaporation');
+      await fill(lPage, 'textarea[name="stepTeach0"]', 'The Sun heats liquid water in seas, lakes and rivers. Some water turns into water vapour and rises into the air.');
+      await fill(lPage, 'textarea[name="stepExample0"]', 'A puddle disappears on a warm day. The water has evaporated into the air.');
+      await fill(lPage, 'textarea[name="stepPrompt0"]', 'What gas is water vapour?');
+      await fill(lPage, 'textarea[name="stepData0"]', 'water vapour\nwater vapor');
+      await fill(lPage, 'input[name="stepWhy0"]', 'Water vapour is water as a gas.');
+      await fill(lPage, 'input[name="stepReteach0"]', 'Liquid water becomes a gas called water vapour.');
+      await fill(lPage, '#le-final-prompt', 'What process turns water vapour into liquid droplets?');
+      await lPage.locator('#le-final-type').selectOption('choice');
+      await fill(lPage, '#le-final-data', '*Condensation\nEvaporation\nPrecipitation');
+      await fill(lPage, '#le-final-why', 'Cooling vapour condenses into droplets.');
+      await fill(lPage, '#le-final-reteach', 'Clouds are tiny liquid droplets, so look for gas turning into liquid.');
+      await shot(lPage, '74-lesson-editor');
+      await click(lPage, 'form[data-form="lessonEdit"] button[type="submit"]');
+      await lPage.waitForSelector('.modal-backdrop', { state: 'detached', timeout: 10000 });
+      await waitText(lPage, 'Water cycle basics');
+      await shot(lPage, '73-teacher-class-lessons');
+      const dir = tmpDir('ontask-lesson-pack-');
+      const packPath = path.join(dir, 'class-lessons.ontask');
+      await lPage.evaluate((p) => window.ontask.test.exportPackTo('class', p), packPath);
+      const pack = JSON.parse(fs.readFileSync(packPath, 'utf8'));
+      assert.equal(pack.format, 'ontask-class');
+      assert.ok(pack.lessons.some(l => l.title === 'Water cycle basics' && l.level === 'KS3'), 'class pack should include the class lesson');
+      await click(lPage, '[data-action="lockTeacher"]');
+      await click(lPage, '[data-action="go"][data-view="lessons"]');
+      await waitText(lPage, 'Water cycle basics');
+      await waitText(lPage, 'Class lesson');
+      await click(lPage, '.lesson-card:has-text("Water cycle basics")');
+      await lPage.waitForSelector('.lesson-lock', { timeout: 10000 });
+      await waitText(lPage, 'Step 1 of 3');
+      await click(lPage, '[data-action="lessonAdvance"]');
+      await lPage.waitForSelector('.ll-answer-form');
+      await fill(lPage, '#lesson-answer', 'water vapour');
+      await click(lPage, 'form[data-form="lessonAnswer"] button[type="submit"]');
+      await lPage.waitForSelector('.ll-feedback.is-correct');
+      await finishLessonFlow(lPage);
+      await lPage.waitForSelector('.ll-done');
+      await click(lPage, '[data-action="lessonFinish"]');
+      await lPage.waitForSelector('.lessons-page', { timeout: 10000 });
+      const hist = await lPage.evaluate(async () => (await window.ontask.getSnapshot()).data.lessonSessions);
+      assert.equal(hist.length, 1);
+      assert.equal(hist[0].title, 'Water cycle basics');
+      assert.equal(hist[0].completed, true);
+      assert.deepEqual(lErrors, []);
+    } finally { await lApp.close(); }
+  });
+
+  await test('lesson flow screenshots: 320, 390, 900 and 1920 px, light and dark, no horizontal overflow', async () => {
+    const { app: mApp, page: mPage, errors: mErrors } = await launch({ seed: true });
+    try {
+      await mPage.waitForSelector('.app-shell');
+      for (const [w, h] of [[320, 700], [390, 844], [900, 900], [1920, 1080]]) {
+        await resize(mApp, w, h);
+        for (const theme of ['light', 'dark']) {
+          await mPage.evaluate((t) => window.ontask.updatePreferences({ theme: t }), theme);
+          await mPage.waitForFunction((t) => document.documentElement.getAttribute('data-theme') === t, theme);
+          await mPage.evaluate(() => { const s = document.querySelector('.app-shell'); if (s) window.scrollTo(0, 0); });
+          await mPage.evaluate(() => window.ontask.startLesson({ topic: 'GCSE chemistry moles', level: 'GCSE' }));
+          await mPage.waitForSelector('.lesson-lock', { timeout: 10000 });
+          await waitText(mPage, 'Worked example');
+          const overflow = async (label) => { const m = await mPage.evaluate(() => { const ll = document.querySelector('.lesson-lock'); return { sw: document.documentElement.scrollWidth, iw: window.innerWidth, lsw: ll ? ll.scrollWidth : 0, lcw: ll ? ll.clientWidth : 0 }; }); assert.ok(m.sw <= m.iw + 1, label + ': page overflow ' + JSON.stringify(m)); assert.ok(!m.lsw || m.lsw <= m.lcw + 1, label + ': lesson overflow ' + JSON.stringify(m)); };
+          const prefix = w + '-' + theme;
+          await overflow(prefix + '/teach');
+          await shot(mPage, prefix + '-lesson-teach');
+          await click(mPage, '[data-action="lessonAdvance"]');
+          await mPage.waitForSelector('.ll-answer-form');
+          await overflow(prefix + '/question');
+          await shot(mPage, prefix + '-lesson-question');
+          const cur = await lessonCurrent(mPage);
+          await answerLessonQuestion(mPage, cur.q, 'wrong');
+          await mPage.waitForSelector('.ll-feedback.is-wrong');
+          await overflow(prefix + '/reteach');
+          await shot(mPage, prefix + '-lesson-reteach');
+          await click(mPage, '[data-action="lessonAdvance"]');
+          await mPage.waitForSelector('.ll-answer-form');
+          await finishLessonFlow(mPage);
+          await mPage.waitForSelector('.ll-done');
+          await overflow(prefix + '/done');
+          await shot(mPage, prefix + '-lesson-done');
+          await click(mPage, '[data-action="lessonFinish"]');
+          await mPage.waitForSelector('.lessons-page', { timeout: 10000 });
+        }
+      }
+      assert.deepEqual(mErrors, []);
+    } finally { await mApp.close(); }
   });
 
   const failed = results.filter(r => !r.ok);

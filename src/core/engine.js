@@ -3,9 +3,9 @@
  * No Electron, no file access, no network.
  */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('./srs'));
-  else root.OnTaskEngine = factory(root.OnTaskSrs);
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (srs) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./srs'), require('./lesson'));
+  else root.OnTaskEngine = factory(root.OnTaskSrs, root.OnTaskLesson);
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (srs, Lesson) {
   'use strict';
 
   const DAY = srs.DAY;
@@ -49,8 +49,12 @@
     { bundleId: 'com.microsoft.Powerpoint', name: 'Microsoft PowerPoint' },
     { bundleId: 'com.microsoft.Excel', name: 'Microsoft Excel' },
     { bundleId: 'com.apple.freeform', name: 'Freeform' },
-    { bundleId: 'com.apple.iBooksX', name: 'Books' }
+    { bundleId: 'com.apple.iBooksX', name: 'Books' },
+    // Freebuff is allowed to stay in front during a Lesson Lock (and only then).
+    { bundleId: 'com.freebuff.app', name: 'Freebuff' }
   ];
+  const FREEBUFF_BUNDLE_IDS = ['com.freebuff.app', 'com.freebuff.desktop', 'com.freebuff.mac'];
+  const FREEBUFF_NAME = 'Freebuff';
   const DEFAULT_STUDY_IDS = ['com.apple.calculator', 'com.apple.Dictionary', 'com.apple.Notes', 'com.apple.Preview', 'com.apple.TextEdit'];
   const DEFAULT_BLOCKED_IDS = [
     'com.apple.Safari', 'com.google.Chrome', 'org.mozilla.firefox', 'com.microsoft.edgemac', 'com.brave.Browser', 'company.thebrowser.Browser', 'com.operasoftware.Opera',
@@ -133,6 +137,15 @@
     try { return new URL(url).hostname.toLowerCase(); } catch (e) { return ''; }
   }
   function appByBundle(id) { return APP_CATALOG.find(function (a) { return a.bundleId === id; }) || null; }
+  function isFreebuffApp(app) {
+    if (!app) return false;
+    const id = String(app.bundleId || app.bundleID || '').toLowerCase();
+    const name = String(app.name || app.appName || '').toLowerCase();
+    if (FREEBUFF_BUNDLE_IDS.includes(id)) return true;
+    if (id.startsWith('com.freebuff.')) return true;
+    if (name === 'freebuff' || name.startsWith('freebuff ')) return true;
+    return false;
+  }
 
   function normalizeApps(list) {
     const seen = {};
@@ -343,7 +356,8 @@
         allowedApps: defaultApps(DEFAULT_STUDY_IDS),
         blockedApps: defaultApps(DEFAULT_BLOCKED_IDS)
       },
-      assignments: [], cards: [], cardProgress: {}, submissions: [], sessions: [], reviews: [], helpRequests: [], weeklyChecks: {}, activeSession: null
+      assignments: [], cards: [], cardProgress: {}, submissions: [], sessions: [], reviews: [], helpRequests: [], weeklyChecks: {}, activeSession: null,
+      customLessons: [], lessonSessions: []
     };
   }
 
@@ -374,6 +388,14 @@
     state.helpRequests = (Array.isArray(raw.helpRequests) ? raw.helpRequests : []).map(cleanHelp);
     state.weeklyChecks = raw.weeklyChecks && typeof raw.weeklyChecks === 'object' ? raw.weeklyChecks : {};
     state.activeSession = raw.activeSession && typeof raw.activeSession === 'object' ? raw.activeSession : null;
+    state.customLessons = (Array.isArray(raw.customLessons) ? raw.customLessons : []).map(function (l) {
+      try {
+        const lesson = Lesson.cleanLesson(l, { source: l && l.source === 'pack' ? 'pack' : 'teacher' });
+        lesson.source = 'teacher';
+        return lesson;
+      } catch (e) { return null; }
+    }).filter(Boolean);
+    state.lessonSessions = (Array.isArray(raw.lessonSessions) ? raw.lessonSessions : []).map(Lesson.cleanHistoryRecord).filter(function (r) { return r.endedAt > 0; });
     return state;
   }
 
@@ -782,6 +804,30 @@
       const t = nowMs(now);
       if (active.authorizedForRecall) return { newEpisode: false, timeReached: true };
       const f = front || { onTask: true, appName: 'OnTask' };
+      if (active.mode === 'lesson') {
+        // A lesson has no timer that unlocks it. It stays locked until the lesson is finished or the code is entered.
+        const deltaSec = Math.max(0, t - active.lastTickAt) / 1000;
+        const res = { newEpisode: false, timeReached: false };
+        if (f.onTask) {
+          active.onTaskSeconds += deltaSec;
+          const appName = f.appName || 'OnTask';
+          if (appName !== 'OnTask' && appName !== 'OnTask session') active.appsUsed[appName] = (active.appsUsed[appName] || 0) + deltaSec;
+          active.lastFrontOnTask = true;
+        } else {
+          active.offTaskSeconds += deltaSec;
+          if (active.lastFrontOnTask) {
+            active.lastFrontOnTask = false;
+            active.leaveCount += 1;
+            const attempt = { at: t, kind: f.kind || 'offTask', appName: f.appName || 'Another app', bundleId: f.bundleId || null };
+            active.attempts.push(attempt);
+            res.newEpisode = true;
+            res.attempt = attempt;
+          }
+        }
+        active.lastTickAt = t;
+        if (active.onTaskSeconds > 6 * 3600) active.onTaskSeconds = 6 * 3600;
+        return res;
+      }
       let result = { newEpisode: false, timeReached: active.timeReached };
       if (active.timeReached) return result;
       const endLimit = Math.min(t, active.plannedEndsAt);
@@ -823,7 +869,7 @@
         active.pendingReason = null;
         active.strictUntil = null;
         this._tick(t, { onTask: false, appName: 'OnTask was not running', bundleId: null, kind: 'interrupted' });
-        if (active.timeReached) { active.pendingReason = 'completed'; }
+        if (active.timeReached && active.mode !== 'lesson') { active.pendingReason = 'completed'; }
       } else if (gap > 2000 && active.authorizedForRecall) {
         active.lastTickAt = t;
       }
@@ -902,6 +948,135 @@
       return session;
     }
 
+    // ----- Lessons (Lesson Lock) -----
+    availableLessons() {
+      return Lesson.allAvailableLessons(this.state.customLessons);
+    }
+    resolveLesson(topic, level) {
+      return Lesson.resolveTopic(this.availableLessons(), topic, level);
+    }
+    getLessonById(id) {
+      return this.availableLessons().find(function (l) { return l.id === id; }) || null;
+    }
+    startLesson(input, now) {
+      const t = nowMs(now);
+      if (this.state.activeSession) throw new Error('A focus session or lesson is already running.');
+      const x = input || {};
+      let lesson = null;
+      let note = '';
+      let requestedLevel = Lesson.normLevel(x.level);
+      if (x.lessonId) {
+        lesson = this.getLessonById(String(x.lessonId));
+        if (!lesson) throw new Error('That lesson was not found. It may have been removed.');
+      } else {
+        const res = this.resolveLesson(x.topic, x.level);
+        if (!res.ok) throw new Error(res.error || 'No lesson matches that topic yet.');
+        lesson = res.lesson;
+        note = res.note || '';
+        requestedLevel = res.requestedLevel || requestedLevel;
+      }
+      const plannedMin = Math.max(3, Math.min(180, Math.round(lesson.estimatedMin || 12)));
+      const lessonSession = Lesson.createSession(lesson, t, { levelNote: note, requestedLevel: requestedLevel, topic: x.topic || lesson.title });
+      const active = {
+        id: lessonSession.id, mode: 'lesson', kind: 'lesson', assignmentId: '', stepId: null, lessonId: lesson.id, lesson: lessonSession,
+        studentName: this.studentName(), plannedMin: plannedMin, plannedSeconds: plannedMin * 60,
+        startedAt: t, lastTickAt: t, plannedEndsAt: t + plannedMin * 60000,
+        onTaskSeconds: 0, offTaskSeconds: 0, leaveCount: 0, attempts: [], appsUsed: {},
+        lastFrontOnTask: true, timeReached: false, authorizedForRecall: false, authorizedReason: null,
+        strict: !!x.strict, strictUntil: null, pendingReason: null, interrupted: false, recallAuthorizedAt: null,
+        warmupCardIds: [], helpNoteCount: this.state.helpRequests.length
+      };
+      this.state.activeSession = active;
+      this.touch(t);
+      return active;
+    }
+    _lessonForActive() {
+      const active = this.state.activeSession;
+      if (!active || active.mode !== 'lesson') throw new Error('No lesson is running.');
+      const lesson = this.state.customLessons.find(function (l) { return l.id === active.lessonId; });
+      const builtin = this.getLessonById(active.lessonId);
+      const cleaned = builtin || (lesson ? Lesson.cleanLesson(lesson, { source: lesson.source === 'pack' ? 'pack' : 'teacher' }) : null);
+      if (!cleaned) throw new Error('The lesson for this session was not found.');
+      return { active: active, lesson: cleaned };
+    }
+    lessonView() {
+      const pair = this._lessonForActive();
+      const active = pair.active, lesson = pair.lesson;
+      const s = active.lesson;
+      return {
+        sessionId: active.id, mode: 'lesson', lessonId: lesson.id, title: lesson.title, subject: lesson.subject, level: lesson.level, levelLabel: Lesson.levelLabel(lesson.level),
+        stage: s.stage, stageLabel: Lesson.stepLabelFor(s), stepNumber: Lesson.currentStepNumber(s, lesson), totalSteps: Lesson.totalSteps(lesson),
+        stepIndex: s.stepIndex, tries: s.tries, maxTries: Lesson.MAX_TRIES, lastFeedback: s.lastFeedback ? clone(s.lastFeedback) : null,
+        reminder: s.lastReminder || '', levelNote: s.levelNote || '', lessonHash: lesson.contentHash || ''
+      };
+    }
+    submitLessonAnswer(raw, now) {
+      const t = nowMs(now);
+      const pair = this._lessonForActive();
+      Lesson.submitAnswer(pair.active.lesson, pair.lesson, raw, t);
+      this.touch(t);
+      return pair.active;
+    }
+    advanceLesson(now) {
+      const t = nowMs(now);
+      const pair = this._lessonForActive();
+      Lesson.advance(pair.active.lesson, pair.lesson, t);
+      this.touch(t);
+      return pair.active;
+    }
+    finishLesson(now) {
+      const t = nowMs(now);
+      const pair = this._lessonForActive();
+      const active = pair.active, lesson = pair.lesson;
+      if (active.lesson.stage !== 'done') throw new Error('Finish the final check first.');
+      const summary = Lesson.summary(active.lesson, lesson, t, 'completed');
+      const record = Lesson.cleanHistoryRecord(Object.assign({}, summary, { id: active.id, studentName: active.studentName || this.studentName(), completed: true, endReason: 'completed' }));
+      this.state.lessonSessions.push(record);
+      this.state.activeSession = null;
+      this.touch(t);
+      return record;
+    }
+    endLessonEarly(now) {
+      const t = nowMs(now);
+      const pair = this._lessonForActive();
+      const active = pair.active, lesson = pair.lesson;
+      const summary = Lesson.summary(active.lesson, lesson, t, 'unlocked');
+      const record = Lesson.cleanHistoryRecord(Object.assign({}, summary, { id: active.id, studentName: active.studentName || this.studentName(), completed: false, endReason: 'unlocked' }));
+      this.state.lessonSessions.push(record);
+      this.state.activeSession = null;
+      this.touch(t);
+      return record;
+    }
+    saveLesson(input, actor, now) {
+      const t = nowMs(now);
+      const x = input || {};
+      if (actor !== 'teacher') throw new Error('Only a teacher or parent with the unlock code can add a lesson.');
+      const old = x.id ? this.state.customLessons.find(function (l) { return l.id === x.id; }) : null;
+      if (x.id && !old) throw new Error('That lesson was not found.');
+      const candidate = Object.assign({}, old || {}, x, {
+        id: old ? old.id : (x.id && !this.getLessonById(x.id) ? String(x.id) : uid('lesson')),
+        source: 'teacher', createdAt: old ? old.createdAt : t, updatedAt: t
+      });
+      if (this.getLessonById(candidate.id) && !old) candidate.id = uid('lesson');
+      const clean = Lesson.cleanLesson(candidate, { source: 'teacher' });
+      clean.source = 'teacher';
+      clean.createdAt = old ? old.createdAt : t;
+      clean.updatedAt = t;
+      if (old) this.state.customLessons[this.state.customLessons.indexOf(old)] = clean;
+      else this.state.customLessons.push(clean);
+      this.touch(t);
+      return clean;
+    }
+    deleteLesson(id, actor, now) {
+      const t = nowMs(now);
+      if (actor !== 'teacher') throw new Error('Only a teacher or parent with the unlock code can remove a class lesson.');
+      const old = this.state.customLessons.find(function (l) { return l.id === id; });
+      if (!old) throw new Error('That class lesson was not found.');
+      this.state.customLessons = this.state.customLessons.filter(function (l) { return l.id !== id; });
+      this.touch(t);
+      return { id: id };
+    }
+
     // ----- Pack export and import -----
     exportClassPack(now) {
       const t = nowMs(now);
@@ -913,6 +1088,7 @@
         classId: this.state.meta.classId, className: this.state.meta.className, teacherName: this.state.meta.teacherName,
         assignments: teacherAssignments.map(function (a) { const c = clone(a); delete c.studentProgress; return c; }),
         cards: this.state.cards.filter(function (c) { return ids[c.assignmentId] && c.source === 'teacher'; }).map(clone),
+        lessons: this.state.customLessons.filter(function (l) { return l.source === 'teacher'; }).map(clone),
         returns: this.state.submissions.filter(function (s) { return ids[s.assignmentId] && s.mark && s.feedbackAt; }).map(function (s) {
           return { assignmentId: s.assignmentId, studentName: s.studentName, mark: s.mark, feedback: s.feedback, nextStep: s.nextStep, nextRevisionAt: s.nextRevisionAt, feedbackAt: s.feedbackAt };
         })
@@ -950,9 +1126,10 @@
     importClassPack(pack, now) {
       const t = nowMs(now);
       if (!pack || pack.format !== 'ontask-class' || Number(pack.version) !== 1) throw new Error('That file is not an OnTask class pack.');
-      const hasAny = ['assignments', 'cards', 'returns'].some(function (k) { return Array.isArray(pack[k]) && pack[k].length > 0; });
+      const hasAny = ['assignments', 'cards', 'returns', 'lessons'].some(function (k) { return Array.isArray(pack[k]) && pack[k].length > 0; });
       if (!hasAny) throw new Error('This class pack is empty. Export it again from Teacher view.');
       const summary = { assignments: 0, cards: 0, returns: 0 };
+      if (Array.isArray(pack.lessons) && pack.lessons.length) summary.lessons = 0;
       if (pack.classId) this.state.meta.classId = String(pack.classId);
       if (pack.className) this.state.meta.className = str(pack.className, 80);
       if (pack.teacherName !== undefined) this.state.meta.teacherName = str(pack.teacherName, 60);
@@ -977,6 +1154,29 @@
       }, this);
       const validAssignments = {};
       this.state.assignments.forEach(function (a) { validAssignments[a.id] = a; });
+      (Array.isArray(pack.lessons) ? pack.lessons : []).forEach(function (inc) {
+        if (!inc || !inc.id) return;
+        let clean;
+        try { clean = Lesson.cleanLesson(inc, { source: 'teacher' }); } catch (e) { return; }
+        clean.id = String(inc.id);
+        clean.source = 'teacher';
+        clean.createdAt = Number(inc.createdAt) || t;
+        clean.updatedAt = Number(inc.updatedAt) || t;
+        if (this.getLessonById(clean.id) && !this.state.customLessons.some(function (l) { return l.id === clean.id; })) return; // never overwrite a built-in lesson
+        const old = this.state.customLessons.find(function (l) { return l.id === clean.id; });
+        if (old) {
+          const before = clone(old); delete before.createdAt; delete before.updatedAt; delete before.contentHash;
+          const after = clone(clean); delete after.createdAt; delete after.updatedAt; delete after.contentHash;
+          if (JSON.stringify(before) !== JSON.stringify(after)) {
+            clean.createdAt = old.createdAt;
+            this.state.customLessons[this.state.customLessons.indexOf(old)] = clean;
+            summary.lessons += 1;
+          }
+        } else {
+          this.state.customLessons.push(clean);
+          summary.lessons += 1;
+        }
+      }, this);
       (Array.isArray(pack.cards) ? pack.cards : []).forEach(function (inc) {
         if (!inc || !inc.id || !validAssignments[inc.assignmentId] || inc.source === 'student') return;
         const clean = cleanCard({ id: inc.id, assignmentId: inc.assignmentId, front: inc.front, back: inc.back, reason: inc.reason, source: 'teacher', createdAt: inc.createdAt || t, updatedAt: inc.updatedAt || t });
@@ -1327,8 +1527,12 @@
       }, this).sort(function (a, b) { return b.createdAt - a.createdAt; });
       return {
         now: t, tasks: tasks, cards: allCards, dueCards: dueCards, mistakes: mistakes, confusingCards: confusingCards, reteachCards: reteachCards, startHere: rec ? rec.task : null, startHereReason: rec ? rec.reason : '', interleave: interleave,
-        plan: { dueToday: dueToday, overdue: overdue, revisionsToday: revisionsToday, openTasks: openTasks, noDueDate: noDueDate, todayLoad: todayLoad, dayLoad: dayLoadMap, nextUp: openTasks.filter(function (v) { return !rec || v.id !== rec.task.id; }).sort(function (a, b) { const ad = a.dueAt == null ? Infinity : a.dueAt; const bd = b.dueAt == null ? Infinity : b.dueAt; return ad - bd || (b.priority === 'high' ? 1 : 0) - (a.priority === 'high' ? 1 : 0); }), eveningReview: eveningReview }, weekly: { thisWeek: thisWeek, prevWeek: prevWeek, days: days, weekStart: weekStart, focusByDate: focusByDate, reviewsByDate: reviewsByDate, weekCheck: weeklyCheck },
-        teacher: { assignments: teacherRows, students: students, helpRequests: helpRequests }
+        plan: { dueToday: dueToday, overdue: overdue, revisionsToday: revisionsToday, openTasks: openTasks, noDueDate: noDueDate, todayLoad: todayLoad, dayLoad: dayLoadMap, nextUp: openTasks.filter(function (v) { return !rec || v.id !== rec.task.id; }).sort(function (a, b) { const ad = a.dueAt == null ? Infinity : a.dueAt; const bd = b.dueAt == null ? Infinity : b.dueAt; return ad - bd || (b.priority === 'high' ? 1 : 0) - (a.priority === 'high' ? 1 : 0); }), eveningReview: eveningReview },         weekly: { thisWeek: thisWeek, prevWeek: prevWeek, days: days, weekStart: weekStart, focusByDate: focusByDate, reviewsByDate: reviewsByDate, weekCheck: weeklyCheck },
+        teacher: { assignments: teacherRows, students: students, helpRequests: helpRequests },
+        lessons: this.availableLessons().map(function (l) {
+          return { id: l.id, title: l.title, subject: l.subject, category: l.category, level: l.level, levelLabel: Lesson.levelLabel(l.level), source: l.source, estimatedMin: l.estimatedMin, stepCount: l.steps.length, summary: l.summary };
+        }),
+        lessonHistory: this.state.lessonSessions.filter(function (r) { return r.studentName === who; }).sort(function (a, b) { return b.endedAt - a.endedAt; }).slice(0, 40)
       };
     }
   }
@@ -1344,6 +1548,7 @@
   // Exports
   const helpers = {
     APP_CATALOG, DEFAULT_STUDY_IDS, DEFAULT_BLOCKED_IDS, DEFAULT_BLOCKED_SITES, PROTECTED_BUNDLE_IDS, PROTECTED_NAMES, PRIORITIES, STATUS_LABELS,
+    FREEBUFF_BUNDLE_IDS, FREEBUFF_NAME, isFreebuffApp,
     createInitialState, migrate, uid, normalizeSite, siteMatches, normalizeUrl, hostOf, normalizeApps, normalizeSites, normalizeSteps, normalizeResources, normalizeLearn,
     defaultApps, defaultProgress, normalizeProgress, cardWithProgress, defaultCardProgress, progressKey, cleanSubmission, cleanHelp, cleanSession, cleanCard,
     statusFor, dateKey, startOfDay, startOfWeek, relativeShort, round1, appByBundle, clone

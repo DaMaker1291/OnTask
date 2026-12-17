@@ -5,7 +5,8 @@ const METHODS = [
   'getSnapshot', 'createSetupCode', 'completeSetup', 'startSample', 'resetSample', 'verifyUnlockCode', 'cancelEarlyExit', 'unlockTeacher', 'lockTeacher',
   'updatePreferences', 'applyRestrictions', 'addBlockedSite', 'saveAssignment', 'deleteAssignment', 'setStepDone', 'setLearnDone', 'setSelfTaskDone', 'saveWeeklyCheck',
   'addCard', 'updateCard', 'deleteCard', 'reviewCard', 'resolveMistake', 'setCardConfusing', 'resolveReteach', 'submitWork', 'markSubmission', 'addHelpRequest', 'resolveHelp',
-  'startSession', 'finishSession', 'openAllowedApp', 'recordBlockedSite', 'clearWarning', 'exportPack', 'importPack', 'saveResource', 'openExternal', 'saveSubmissionFile'
+  'startSession', 'finishSession', 'openAllowedApp', 'recordBlockedSite', 'clearWarning', 'exportPack', 'importPack', 'saveResource', 'openExternal', 'saveSubmissionFile',
+  'startLesson', 'submitLessonAnswer', 'advanceLesson', 'finishLesson', 'saveLesson', 'deleteLesson'
 ];
 const api = {};
 METHODS.forEach((method) => {

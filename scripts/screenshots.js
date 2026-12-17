@@ -94,8 +94,32 @@ const GROUPS = [
     ['41-empty-today', 'Empty workspace: Today'],
     ['42-empty-progress', 'Empty workspace: Progress'],
     ['43-empty-teacher', 'Empty workspace: Teacher']
+  ]],
+  ['Lesson Lock', [
+    ['65-lessons-library', 'Lessons: type any topic, pick a level and start a real lesson'],
+    ['66-lesson-teach', 'Lesson lock: teach step with worked example and progress path'],
+    ['67-lesson-blocked-warning', 'Lesson lock: Notes blocked and closed, Freebuff stays allowed'],
+    ['68-lesson-question', 'Lesson lock: try-it question marked by the app'],
+    ['69-lesson-reteach', 'Lesson lock: wrong answer re-teaches another way before the retry'],
+    ['70-lesson-celebration', 'Lesson lock: celebration, step path and summary'],
+    ['71-lesson-summary', 'Lessons: saved summary with what was learned, right first try and time'],
+    ['72-lesson-early-end', 'Lessons: early end with the unlock code saved as left early'],
+    ['74-lesson-editor', 'Teacher: class lesson editor with teach steps, answer keys and mark scheme'],
+    ['73-teacher-class-lessons', 'Teacher: class lessons listed, carried in class packs']
   ]]
 ];
+// Lesson flow at every size and theme: 320, 390, 900 and 1920 px in light and dark.
+const lessonMatrix = [];
+for (const [size, label] of [['320', '320 px'], ['390', '390 px'], ['900', '900 px'], ['1920', '1920 px']]) {
+  for (const theme of ['light', 'dark']) {
+    const t = theme === 'light' ? 'Light' : 'Dark';
+    lessonMatrix.push([size + '-' + theme + '-lesson-teach', label + ', ' + t + ': teach step and worked example']);
+    lessonMatrix.push([size + '-' + theme + '-lesson-question', label + ', ' + t + ': try-it question']);
+    lessonMatrix.push([size + '-' + theme + '-lesson-reteach', label + ', ' + t + ': wrong answer re-taught another way']);
+    lessonMatrix.push([size + '-' + theme + '-lesson-done', label + ', ' + t + ': celebration and lesson summary']);
+  }
+}
+GROUPS.push(['Lesson Lock flow at 320/390/900/1920, light and dark', lessonMatrix]);
 
 function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
 
@@ -132,7 +156,7 @@ function main() {
     'figcaption { font-size: 8.2pt; color: #33473f; padding-top: 3px; }' +
     '.num { display: inline-block; min-width: 17px; font-weight: 700; color: #1f6f5c; }' +
     'footer { margin-top: 14px; border-top: 1px solid #dbe5e0; padding-top: 7px; font-size: 8pt; color: #5c6f68; }' +
-    '</style></head><body><header><div><h1>OnTask</h1><p class="sub">Screens from the Electron UI tests and the Round 4 check, captured under a virtual display. Light and dark, 320 px to 1920 px, plus empty states.</p></div><div class="meta">' + count + ' screenshots<br>17 December 2026<br>OnTask 1.0.0</div></header>' +
+    '</style></head><body><header><div><h1>OnTask</h1><p class="sub">Screens from the Electron UI tests, captured under a virtual display. Focus, classwork and Lesson Lock: light and dark, 320 px to 1920 px, plus empty states.</p></div><div class="meta">' + count + ' screenshots<br>17 December 2026<br>OnTask 1.0.0</div></header>' +
     sections + '<footer>Full-size images are in docs/screenshots/. The demo data uses the test unlock code ON-TASK-2026. OnTask is local only and never plays sound.</footer></body></html>';
   fs.writeFileSync(path.join(DOCS, 'contact-sheet.html'), html);
   console.log('[screenshots] copied ' + count + ' images to docs/screenshots' + (missing.length ? ' (missing: ' + missing.join(', ') + ')' : ''));

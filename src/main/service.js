@@ -26,6 +26,7 @@ class OnTaskService {
     this.flags = { teacherUnlocked: false, phase: 'idle' };
     this.warning = null;
     this.lastSummaryId = null;
+    this.lastSummaryKind = null;
     this.pendingSetup = null;
     this.windowHidden = false;
     this.timer = null;
@@ -79,17 +80,28 @@ class OnTaskService {
     delete data.security;
     return data;
   }
+  _activeLessonPayload() {
+    const active = this.engine.state.activeSession;
+    if (!active || active.mode !== 'lesson') return null;
+    let lesson = null;
+    try { lesson = this.engine.getLessonById(active.lessonId); } catch (e) {}
+    let view = null;
+    try { view = this.engine.lessonView(); } catch (e) {}
+    return { lesson: lesson ? clone(lesson) : null, view: view, session: clone(active.lesson), startedAt: active.startedAt };
+  }
   getSnapshot() {
     const now = this.now();
     const active = this.engine.state.activeSession;
     return {
       data: this._publicData(),
       derived: this.engine.derive(now),
+      activeLesson: this._activeLessonPayload(),
       flags: {
         platform: this.platform, isMac: this.platform === 'darwin', testMode: this.testMode,
         teacherUnlocked: this.flags.teacherUnlocked, phase: this.flags.phase, warning: this.warning ? clone(this.warning) : null,
         serverNow: now, active: !!active, requiresCode: !!(active && active.timeReached && !active.authorizedForRecall),
-        strictUntil: active && active.strictUntil ? active.strictUntil : null, summaryId: this.lastSummaryId, setupPending: !!this.pendingSetup,
+        strictUntil: active && active.strictUntil ? active.strictUntil : null, summaryId: this.lastSummaryId, summaryKind: this.lastSummaryKind,
+        lessonActive: !!(active && active.mode === 'lesson'), setupPending: !!this.pendingSetup,
         focusAvailable: this.platform === 'darwin' || this.testMode
       },
       now
@@ -118,16 +130,18 @@ class OnTaskService {
     }
     this.engine.resumeActiveSession(this.now());
     const a = this.engine.state.activeSession;
+    const lessonMode = a.mode === 'lesson';
     this.flags.phase = a.authorizedForRecall ? 'recall' : 'locked';
     if (!a.authorizedForRecall && a.interrupted) {
-      this.warning = a.timeReached
+      this.warning = a.timeReached && !lessonMode
         ? { kind: 'interrupted', appName: 'OnTask', message: 'The timer ended while OnTask was closed. Enter your unlock code to close this session.', at: this.now() }
-        : { kind: 'interrupted', appName: 'OnTask', message: 'OnTask was closed during this session. It is back now. Time away counted as off task.', at: this.now() };
+        : { kind: 'interrupted', appName: 'OnTask', message: lessonMode ? 'OnTask was closed during this lesson. The lesson is back and still locked. Type the unlock code to leave early.' : 'OnTask was closed during this session. It is back now. Time away counted as off task.', at: this.now() };
     }
     this._persist(true);
-    if (this.callbacks.onLockMode) this.callbacks.onLockMode(true);
+    if (this.callbacks.onLockMode) this.callbacks.onLockMode(true, { mode: lessonMode ? 'lesson' : 'focus' });
     if (this.callbacks.onGuard) this.callbacks.onGuard(true, a.id);
     if (this.flags.phase !== 'recall') this._startTimer();
+    if (lessonMode) this._queueSweepLessonApps();
     this._broadcastState();
     return this.getSnapshot();
   }
@@ -144,9 +158,11 @@ class OnTaskService {
   _classifyFront(app) {
     if (!app || app.self) return { onTask: true, appName: 'OnTask', appKind: 'self' };
     const settings = this.engine.state.settings;
+    const active = this.engine.state.activeSession;
+    const lessonMode = !!(active && active.mode === 'lesson');
     // Map a helper process back to its parent app, so a browser helper cannot reopen the parent in a loop.
-    let bundleId = app.bundleId || '';
-    let appName = app.name || '';
+    let bundleId = app.bundleId || app.bundleID || '';
+    let appName = app.name || app.appName || '';
     if (app.helper || /helper/i.test(appName)) {
       const catalog = Engine.CATALOG || [];
       const byId = catalog.find((a) => bundleId.toLowerCase().startsWith(a.bundleId.toLowerCase() + '.'));
@@ -154,10 +170,22 @@ class OnTaskService {
       const parent = byId || byName;
       if (parent) { bundleId = parent.bundleId; appName = parent.name; }
     }
+    const isProtected = PROTECTED_BUNDLE_IDS.includes(bundleId) || PROTECTED_NAMES.includes(appName);
+    if (lessonMode) {
+      // Lesson Lock: only OnTask and the Freebuff app may be visible or in front. Every other app is blocked,
+      // including study apps that are allowed during a normal focus session and all helpers.
+      const freebuff = Engine.helpers.isFreebuffApp({ bundleId: bundleId, name: appName }) || (app.helper && Engine.helpers.isFreebuffApp(app));
+      if (freebuff) return { onTask: true, allowed: true, lessonAllowed: true, allowInFront: true, appName: 'Freebuff', bundleId: bundleId || Engine.helpers.FREEBUFF_BUNDLE_IDS[0], pid: app.pid, appKind: 'lessonAllowed' };
+      const blocked = settings.blockedApps.some((a) => a.bundleId === bundleId);
+      const appKind = isProtected ? 'protected' : 'blocked';
+      return {
+        onTask: false, appName: appName || 'Another app', bundleId: bundleId, pid: app.pid || null,
+        protected: isProtected, eligibleToClose: !isProtected, appKind: appKind, kind: appKind, blockedInLesson: true, wasBlocked: blocked
+      };
+    }
     const allowed = settings.allowedApps.find((a) => a.bundleId === bundleId);
     if (allowed) return { onTask: true, allowed: true, appName: appName || allowed.name, bundleId: bundleId, pid: app.pid, appKind: 'allowed' };
     const blocked = settings.blockedApps.some((a) => a.bundleId === bundleId);
-    const isProtected = PROTECTED_BUNDLE_IDS.includes(bundleId) || PROTECTED_NAMES.includes(appName);
     const appKind = blocked ? 'blocked' : isProtected ? 'protected' : 'notAllowed';
     return {
       onTask: false, appName: appName || 'Another app', bundleId: bundleId, pid: app.pid || null,
@@ -175,7 +203,15 @@ class OnTaskService {
     const wasTimeReached = !!active0.timeReached;
     const res = this.engine.tickSession(now, front);
     let changed = false;
-    if (front.allowed) {
+    const lessonMode = active0.mode === 'lesson';
+    if (front.lessonAllowed) {
+      // Freebuff is the only other app allowed during a lesson. It stays in front; OnTask keeps the lesson window.
+      if (this.warning) { this.warning = null; changed = true; }
+      if (this.windowHidden) {
+        this.windowHidden = false;
+        if (this.callbacks.onSetHidden) this.callbacks.onSetHidden(false);
+      }
+    } else if (front.allowed) {
       // A study app is in front. Step back; the menu-bar timer stays visible.
       if (this.warning) { this.warning = null; changed = true; }
       if (!this.windowHidden) {
@@ -193,28 +229,14 @@ class OnTaskService {
         this.windowHidden = false;
         if (this.callbacks.onSetHidden) this.callbacks.onSetHidden(false);
       }
-      if (front.eligibleToClose && front.pid) {
-        // Backoff per app: if it relaunches straight away, wait longer each time instead of thrashing.
-        const key = front.bundleId || front.appName || 'app';
-        const real = Date.now();
-        const b = this._killBackoff[key] || { count: 0, nextAt: 0, lastAt: 0 };
-        if (real - b.lastAt > 30000) b.count = 0;
-        if (real >= b.nextAt) {
-          b.count += 1;
-          b.lastAt = real;
-          b.nextAt = real + Math.min(15000, 1000 * Math.pow(2, b.count - 1));
-          this._lastKilledPid = front.pid; this._lastKillReal = real;
-          try { this.adapter.terminateApp(front.pid, front.bundleId, front.appName); } catch (e) {}
-        }
-        this._killBackoff[key] = b;
-      }
+      this._closeWithBackoff(front);
       if (typeof this.adapter.focusOnTask === 'function') {
         try { this.adapter.focusOnTask(); } catch (e) {}
       } else if (this.callbacks.onEnsureFront) {
         this.callbacks.onEnsureFront();
       }
       const message = front.appKind === 'blocked'
-        ? front.appName + ' is blocked in this session. It was closed.'
+        ? (lessonMode ? front.appName + ' is blocked during this lesson. It was closed.' : front.appName + ' is blocked in this session. It was closed.')
         : front.appKind === 'protected'
           ? front.appName + ' is a system app. OnTask came back to the front.'
           : front.appName + ' is not a study app. It was closed.';
@@ -234,6 +256,11 @@ class OnTaskService {
     }
     // Strict wait ended: end the session early now.
     if (this.flags.phase === 'strictWait' && active0.strictUntil && now >= active0.strictUntil) {
+      if (lessonMode) {
+        const record = this.engine.endLessonEarly(now);
+        this._afterLessonEnd(record);
+        return;
+      }
       const reason = active0.pendingReason || (active0.timeReached ? 'completed' : 'early');
       this.engine.authorizeRecall(now, reason);
       this._enterRecall();
@@ -242,6 +269,46 @@ class OnTaskService {
     if (changed || res.newEpisode) this._persist(true);
     else this._persist(false);
     this._emitTick();
+  }
+
+  _closeWithBackoff(front) {
+    if (!front || !front.eligibleToClose || !front.pid) return false;
+    // Backoff per app: if it relaunches straight away, wait longer each time instead of thrashing.
+    const key = front.bundleId || front.appName || 'app';
+    const real = Date.now();
+    const b = this._killBackoff[key] || { count: 0, nextAt: 0, lastAt: 0 };
+    if (real - b.lastAt > 30000) b.count = 0;
+    let closed = false;
+    if (real >= b.nextAt) {
+      b.count += 1;
+      b.lastAt = real;
+      b.nextAt = real + Math.min(15000, 1000 * Math.pow(2, b.count - 1));
+      this._lastKilledPid = front.pid; this._lastKillReal = real;
+      try { this.adapter.terminateApp(front.pid, front.bundleId, front.appName); closed = true; } catch (e) {}
+    }
+    this._killBackoff[key] = b;
+    return closed;
+  }
+
+  _queueSweepLessonApps() {
+    const run = async () => {
+      if (!this.adapter || typeof this.adapter.listRunningApps !== 'function') return;
+      const active = this.engine.state.activeSession;
+      if (!active || active.mode !== 'lesson' || this.flags.phase === 'recall') return;
+      let apps = [];
+      try { apps = await this.adapter.listRunningApps(); } catch (e) { return; }
+      if (!Array.isArray(apps)) return;
+      apps.forEach((app) => {
+        if (!app || app.self || app.pid === process.pid) return;
+        if (app.bundleId === 'com.ontask.app' || /^ontask$/i.test(String(app.name || ''))) return; // never close ourselves
+        const front = this._classifyFront(Object.assign({}, app, { self: false }));
+        if (front.onTask || !front.eligibleToClose || !front.pid) return;
+        if (this.adapter.listRunningApps._ontaskTest) return; // never auto-sweep in the in-memory test adapter
+        this._closeWithBackoff(front);
+      });
+    };
+    this._tickQueue = this._tickQueue.then(run).catch(() => {});
+    return this._tickQueue;
   }
 
   handleSuspend() {
@@ -327,10 +394,24 @@ class OnTaskService {
   _verify(code) { return unlock.verifyCode(code, { codeHash: this.engine.state.security.codeHash, codeSalt: this.engine.state.security.codeSalt }); }
   verifyUnlockCode(code) {
     const active = this.engine.state.activeSession;
-    if (!active) throw new Error('There is no running focus session.');
+    if (!active) throw new Error('There is no running focus session or lesson.');
     if (active.authorizedForRecall) return { ok: true, phase: this.flags.phase };
     if (!this._verify(code)) return { ok: false };
     if (this.flags.phase === 'strictWait') return { ok: true, strict: true, strictUntil: active.strictUntil };
+    if (active.mode === 'lesson') {
+      const now = this.now();
+      if (active.strict) {
+        active.strictUntil = now + this.engine.state.settings.strictWaitSeconds * 1000;
+        active.pendingReason = 'unlocked';
+        this.flags.phase = 'strictWait';
+        this._persist(true);
+        this._broadcastState();
+        return { ok: true, strict: true, strictUntil: active.strictUntil };
+      }
+      const record = this.engine.endLessonEarly(now);
+      this._afterLessonEnd(record);
+      return { ok: true, strict: false, lessonEnded: true, sessionId: record.id };
+    }
     const now = this.now();
     const begun = this.engine.beginEarlyExit(now);
     if (begun.strict) {
@@ -492,8 +573,9 @@ class OnTaskService {
     this._killBackoff = {};
     this._suspendedAt = null;
     this.lastSummaryId = null;
+    this.lastSummaryKind = null;
     this._persist(true);
-    if (this.callbacks.onLockMode) this.callbacks.onLockMode(true);
+    if (this.callbacks.onLockMode) this.callbacks.onLockMode(true, { mode: 'focus' });
     if (this.callbacks.onGuard) this.callbacks.onGuard(true, active.id);
     this._startTimer();
     this._broadcastState();
@@ -508,17 +590,100 @@ class OnTaskService {
     this._killBackoff = {};
     this._suspendedAt = null;
     this.lastSummaryId = session.id;
+    this.lastSummaryKind = 'focus';
     this._stopTimer();
     this._persist(true);
     if (this.callbacks.onGuard) this.callbacks.onGuard(false);
-    if (this.callbacks.onLockMode) this.callbacks.onLockMode(false);
+    if (this.callbacks.onLockMode) this.callbacks.onLockMode(false, { mode: 'focus' });
     if (this.callbacks.onSetHidden) this.callbacks.onSetHidden(false);
     this._broadcastState();
     return { sessionId: session.id };
   }
+
+  // ----- Lesson Lock -----
+  startLesson(input) {
+    if (this.hasActiveSession()) throw new Error('A focus session or lesson is already running.');
+    const x = Object.assign({}, input || {});
+    if (x.strict === undefined) x.strict = this.engine.state.settings.strictMode;
+    const active = this.engine.startLesson(x, this.now());
+    this.flags.phase = 'locked';
+    this.warning = null;
+    this.windowHidden = false;
+    this._killBackoff = {};
+    this._suspendedAt = null;
+    this.lastSummaryId = null;
+    this.lastSummaryKind = null;
+    this._persist(true);
+    if (this.callbacks.onLockMode) this.callbacks.onLockMode(true, { mode: 'lesson' });
+    if (this.callbacks.onGuard) this.callbacks.onGuard(true, active.id);
+    this._startTimer();
+    this._broadcastState();
+    this._queueTick();
+    this._queueSweepLessonApps();
+    return { sessionId: active.id, lessonId: active.lessonId, phase: this.flags.phase };
+  }
+  submitLessonAnswer(answer) {
+    const active = this.engine.state.activeSession;
+    if (!active || active.mode !== 'lesson') throw new Error('No lesson is running.');
+    this.engine.submitLessonAnswer(answer, this.now());
+    this._persist(true);
+    this._broadcastState();
+    return { ok: true };
+  }
+  advanceLesson() {
+    const active = this.engine.state.activeSession;
+    if (!active || active.mode !== 'lesson') throw new Error('No lesson is running.');
+    this.engine.advanceLesson(this.now());
+    this._persist(true);
+    this._broadcastState();
+    return { ok: true };
+  }
+  lessonSnapshot() {
+    return this._activeLessonPayload();
+  }
+  _afterLessonEnd(record) {
+    this.flags.phase = 'idle';
+    this.warning = null;
+    this.windowHidden = false;
+    this._killBackoff = {};
+    this._suspendedAt = null;
+    this.lastSummaryId = record ? record.id : null;
+    this.lastSummaryKind = 'lesson';
+    this._stopTimer();
+    this._persist(true);
+    if (this.callbacks.onGuard) this.callbacks.onGuard(false);
+    if (this.callbacks.onLockMode) this.callbacks.onLockMode(false, { mode: 'lesson' });
+    if (this.callbacks.onSetHidden) this.callbacks.onSetHidden(false);
+    this._broadcastState();
+  }
+  finishLesson() {
+    const active = this.engine.state.activeSession;
+    if (!active || active.mode !== 'lesson') throw new Error('No lesson is running.');
+    const record = this.engine.finishLesson(this.now());
+    this._afterLessonEnd(record);
+    return { sessionId: record.id, record: record };
+  }
+  saveLesson(input) {
+    if (!this.flags.teacherUnlocked) throw new Error('Enter the unlock code to add a class lesson.');
+    const saved = this.engine.saveLesson(input, 'teacher', this.now());
+    this._persist(true);
+    this._broadcastState();
+    return { id: saved.id, lesson: saved };
+  }
+  deleteLesson(id) {
+    if (!this.flags.teacherUnlocked) throw new Error('Enter the unlock code to remove a class lesson.');
+    const res = this.engine.deleteLesson(id, 'teacher', this.now());
+    this._persist(true);
+    this._broadcastState();
+    return res;
+  }
   async openAllowedApp(bundleId) {
     const active = this.engine.state.activeSession;
     if (!active) throw new Error('Study apps can be opened during a focus session.');
+    if (active.mode === 'lesson') {
+      if (Engine.helpers.isFreebuffApp({ bundleId: bundleId })) return this.adapter.openApp(Engine.helpers.FREEBUFF_BUNDLE_IDS[0]);
+      throw new Error('During a lesson lock only OnTask and Freebuff are allowed.');
+    }
     const allowed = this.engine.state.settings.allowedApps.find((a) => a.bundleId === bundleId);
     if (!allowed) throw new Error('That app is not on the study list.');
     const res = await this.adapter.openApp(bundleId);
@@ -557,7 +722,7 @@ class OnTaskService {
     let summary;
     if (pack.format === 'ontask-class') {
       summary = this.engine.importClassPack(pack, this.now());
-      const total = (summary.assignments || 0) + (summary.cards || 0) + (summary.returns || 0);
+      const total = (summary.assignments || 0) + (summary.cards || 0) + (summary.returns || 0) + (summary.lessons || 0);
       if (total === 0) summary.alreadyImported = true;
     } else if (pack.format === 'ontask-work') {
       if (!this.flags.teacherUnlocked) throw new Error('Enter the unlock code to open Teacher view before importing a work pack.');

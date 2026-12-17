@@ -15,6 +15,21 @@ const { _electron: electron } = require('playwright-core');
   const title = await page.title();
   const text = (await page.evaluate(() => document.body.innerText)).slice(0, 120).replace(/\n+/g, ' | ');
   console.log('PACKAGED_OK title=' + title + ' text=' + text);
+  // Round 5: open Lessons and launch a real lesson, then confirm the lesson lock renders.
+  await page.locator('[data-action="go"][data-view="lessons"]').first().click();
+  await page.waitForFunction(() => document.body.innerText.includes('Lesson library'), null, { timeout: 10000 });
+  const libraryCount = await page.locator('.lesson-card').count();
+  await page.locator('#lesson-topic').fill('GCSE chemistry moles');
+  await page.locator('form[data-form="startLesson"] button[type="submit"]').click();
+  await page.waitForSelector('.lesson-lock', { timeout: 12000 });
+  await page.waitForFunction(() => document.querySelector('.ll-title') && document.body.innerText.includes('Step 1 of'), null, { timeout: 10000 });
+  const lessonInfo = await page.evaluate(() => ({ title: (document.querySelector('.ll-title') || {}).textContent, step: (document.querySelector('.ll-step-count strong') || {}).textContent, teach: !!document.querySelector('.ll-teach'), example: !!document.querySelector('.ll-example'), freebuff: !!document.querySelector('[data-bundle-id="com.freebuff.app"]') }));
+  await page.locator('[data-action="lessonAdvance"]').click();
+  await page.waitForSelector('.ll-answer-form', { timeout: 8000 });
+  const questionInfo = await page.evaluate(() => ({ form: !!document.querySelector('form[data-form="lessonAnswer"]'), prompt: (document.querySelector('.ll-question-prompt') || {}).textContent.slice(0, 60) }));
+  console.log('PACKAGED_LESSON library=' + libraryCount + ' ' + JSON.stringify(lessonInfo) + ' question=' + JSON.stringify(questionInfo));
   console.log('errors=' + JSON.stringify(errors));
+  if (!lessonInfo.teach || !lessonInfo.example || !questionInfo.form) { console.error('PACKAGED_FAIL lesson screen did not render'); process.exit(1); }
+  if (errors.length) { console.error('PACKAGED_FAIL renderer errors'); process.exit(1); }
   await app.close();
 })().catch(e => { console.error('PACKAGED_FAIL', e); process.exit(1); });

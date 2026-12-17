@@ -60,6 +60,30 @@ function parsePidFromLsappinfo(text) {
   return m ? Number(m[1]) : null;
 }
 
+// Parse `lsappinfo list` into foreground apps. Only regular Foreground apps are returned;
+// UI elements, system agents and background processes are never included.
+function parseLsappinfoList(text) {
+  const src = String(text || '');
+  const out = [];
+  const blocks = src.split(/\n(?=\s*\d+\)\s+")/);
+  blocks.forEach((block) => {
+    const head = /^\s*\d+\)\s+"([^"]*)"\s+ASN:([^\s:]+)/m.exec(block);
+    if (!head) return;
+    const pidM = /\bpid\s*=\s*(\d+)/.exec(block);
+    if (!pidM) return;
+    const typeM = /\btype\s*=\s*"([^"]*)"/.exec(block);
+    const type = typeM ? typeM[1] : '';
+    const bidM = /\bbundleID\s*=\s*"([^"]*)"/.exec(block);
+    const name = head[1] || '';
+    if (!/^foreground$/i.test(type)) return;
+    const bundleId = bidM ? bidM[1] : '';
+    const parent = parentAppFor(bundleId, name);
+    const pid = Number(pidM[1]);
+    out.push({ name: parent.helper ? parent.name : (name || parent.name), bundleId: parent.bundleId || bundleId, pid: pid, helper: parent.helper, type: type, self: pid === process.pid });
+  });
+  return out;
+}
+
 class MacAdapter {
   constructor() {
     this.platform = 'darwin';
@@ -147,6 +171,14 @@ class MacAdapter {
       return { ok: true };
     } catch (e) { return { ok: false, error: 'That app could not be opened. Check that it is installed.' }; }
   }
+
+  // Lesson Lock sweep: list regular foreground apps so the service can close every app except OnTask and Freebuff.
+  async listRunningApps() {
+    try {
+      const out = await run(LSAPPINFO, ['list'], 1500);
+      return parseLsappinfoList(out);
+    } catch (e) { return []; }
+  }
 }
 
 class NullAdapter {
@@ -162,6 +194,9 @@ class TestAdapter {
     this.log = [];
     this.front = { name: 'OnTask', bundleId: '', pid: process.pid, self: true };
     this.autoPid = 90000;
+    this.runningApps = [];
+    this.listRunningApps = async () => { this.log.push({ action: 'list', at: Date.now() }); return this.runningApps.map((a) => Object.assign({}, a)); };
+    this.listRunningApps._ontaskTest = true;
   }
   setFront(app) {
     if (!app || app.self || !app.name || app.name === 'OnTask') {
@@ -188,13 +223,13 @@ class TestAdapter {
     this.setFront(null);
   }
   async openApp(bundleId) {
-    const allowed = /^(com\.apple\.(calculator|Dictionary|Notes|Preview|TextEdit|iWork\.(Pages|Keynote|Numbers)|freeform|iBooksX)|com\.microsoft\.(Word|Powerpoint|Excel))$/.test(String(bundleId));
+    const allowed = /^(com\.apple\.(calculator|Dictionary|Notes|Preview|TextEdit|iWork\.(Pages|Keynote|Numbers)|freeform|iBooksX)|com\.microsoft\.(Word|Powerpoint|Excel)|com\.freebuff\.app)$/.test(String(bundleId));
     this.log.push({ action: 'open', bundleId: bundleId, at: Date.now() });
     if (!allowed) return { ok: false, error: 'That app is not in the test list of study apps.' };
-    const name = String(bundleId).split('.').pop();
+    const name = String(bundleId) === 'com.freebuff.app' ? 'Freebuff' : String(bundleId).split('.').pop();
     this.setFront({ name: name, bundleId: bundleId });
     return { ok: true };
   }
 }
 
-module.exports = { MacAdapter, NullAdapter, TestAdapter, parseLsappinfo, parsePidFromLsappinfo, parentAppFor, run };
+module.exports = { MacAdapter, NullAdapter, TestAdapter, parseLsappinfo, parseLsappinfoList, parsePidFromLsappinfo, parentAppFor, run };

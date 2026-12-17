@@ -20,12 +20,14 @@ const Engine = require('../core/engine');
 const { OnTaskService } = require('./service');
 const { MacAdapter, NullAdapter, TestAdapter } = require('./mac-adapter');
 const guard = require('./guard');
+const { shouldBlockShortcut } = require('./shortcuts');
 const { buildSeed } = require('../core/seed');
 
 let win = null;
 let tray = null;
 let service = null;
 let lockMode = false;
+let lockKind = 'focus';
 let normalBounds = null;
 let serviceStarted = false;
 let studySession = null;
@@ -63,6 +65,10 @@ function updateTray() {
   if (!tray || !service) return;
   const active = service.engine.state.activeSession;
   if (!active) return;
+  if (active.mode === 'lesson') {
+    try { if (IS_MAC) tray.setTitle('Lesson'); tray.setToolTip('OnTask lesson lock'); } catch (e) {}
+    return;
+  }
   const remaining = Math.max(0, Math.ceil((active.plannedEndsAt - service.now()) / 1000));
   const label = String(Math.floor(remaining / 60)).padStart(2, '0') + ':' + String(remaining % 60).padStart(2, '0');
   try {
@@ -72,32 +78,34 @@ function updateTray() {
 }
 function buildMenu() {
   const isMac = IS_MAC;
+  const locked = !!lockMode;
   const template = [];
   if (isMac) {
     template.push({
       label: 'OnTask',
-      submenu: [
+      submenu: locked ? [{ role: 'about' }] : [
         { role: 'about' }, { type: 'separator' },
         { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' },
         { role: 'quit' }
       ]
     });
   }
+  // While locked, hide/quit and view shortcuts are removed from the menu. Only basic text editing stays.
   template.push({
     label: 'Edit',
-    submenu: [
+    submenu: locked ? [{ role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] : [
       { role: 'undo' }, { role: 'redo' }, { type: 'separator' },
       { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'pasteAndMatchStyle' }, { role: 'delete' }, { role: 'selectAll' }
     ]
   });
-  template.push({
-    label: 'View',
-    submenu: [
-      { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { type: 'separator' }, { role: 'togglefullscreen' }
-    ]
-  });
-  if (!app.isPackaged) {
-    template.push({ label: 'Develop', submenu: [{ role: 'reload' }, { role: 'toggleDevTools' }] });
+  if (!locked) {
+    template.push({
+      label: 'View',
+      submenu: [
+        { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { type: 'separator' }, { role: 'togglefullscreen' }
+      ]
+    });
+    if (!app.isPackaged) template.push({ label: 'Develop', submenu: [{ role: 'reload' }, { role: 'toggleDevTools' }] });
   }
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
@@ -120,21 +128,24 @@ function ensureFront() {
   } catch (e) {}
 }
 
-function setLockMode(lock) {
+function setLockMode(lock, opts) {
   if (TEST_MODE) return;
   if (!win) return;
+  lockKind = (opts && opts.mode) || 'focus';
   if (lock) {
-    if (lockMode) return;
+    if (lockMode) { buildMenu(); return; }
     lockMode = true;
     normalBounds = win.getBounds();
     try {
       win.setResizable(true);
       win.setMinimizable(false);
+      try { win.setClosable(false); } catch (e) {}
       if (IS_MAC) win.setKiosk(true); else win.setFullScreen(true);
       win.setAlwaysOnTop(true, 'screen-saver', 1);
       try { win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true }); } catch (e) {}
       createTray();
       updateTray();
+      buildMenu();
       win.show();
       if (IS_MAC) app.focus({ steal: true });
       win.focus();
@@ -142,6 +153,7 @@ function setLockMode(lock) {
   } else {
     if (!lockMode) return;
     lockMode = false;
+    lockKind = 'focus';
     destroyTray();
     try {
       if (IS_MAC) { try { if (win.isKiosk()) win.setKiosk(false); } catch (e) {} }
@@ -150,7 +162,9 @@ function setLockMode(lock) {
       try { win.setVisibleOnAllWorkspaces(false); } catch (e) {}
       win.setResizable(true);
       try { win.setMinimizable(true); } catch (e) {}
+      try { win.setClosable(true); } catch (e) {}
       if (normalBounds) win.setBounds(normalBounds);
+      buildMenu();
       win.show();
       win.focus();
     } catch (e) { console.error('[ontask] restore window:', e.message); }
@@ -196,6 +210,10 @@ function createWindow() {
   });
   win.on('hide', () => {
     if (!TEST_MODE && lockMode && service && !service.windowHidden) ensureFront();
+  });
+  // Swallow escape shortcuts (Cmd+Q/H/M/W/N/Tab/`, Cmd+Option+Esc, F11) while the screen is locked.
+  win.webContents.on('before-input-event', (event, input) => {
+    if (shouldBlockShortcut(input, lockMode, IS_MAC)) { try { event.preventDefault(); } catch (e) {} }
   });
   win.on('closed', () => { win = null; });
   win.webContents.once('did-finish-load', () => {
@@ -306,7 +324,7 @@ app.whenReady().then(() => {
     callbacks: {
       onState: (snap) => { if (win && !win.isDestroyed()) win.webContents.send('ontask:state', snap); },
       onTick: (payload) => { if (win && !win.isDestroyed()) win.webContents.send('ontask:tick', payload); updateTray(); },
-      onLockMode: (lock) => setLockMode(lock),
+      onLockMode: (lock, opts) => setLockMode(lock, opts),
       onEnsureFront: () => ensureFront(),
       onSetHidden: (hidden) => { if (!win || TEST_MODE) return; try { if (hidden) win.hide(); else { win.show(); updateTray(); } } catch (e) {} },
       onGuard: (on, sessionId) => {

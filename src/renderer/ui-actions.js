@@ -75,6 +75,7 @@ function renderOverlay(focus) {
   else if (m.type === 'sessionSetup') html = sessionSetupModalHtml();
   else if (m.type === 'rules') html = rulesModalHtml();
   else if (m.type === 'howCards') html = howCardsModalHtml();
+  else if (m.type === 'lessonEdit') html = lessonEditModalHtml();
   if (!html) { overlayRoot.innerHTML = ''; return; }
   overlayRoot.innerHTML = html;
   if (focus) focusModal(isTeacherMode() && m.type === 'task' ? '.modal-close' : null);
@@ -296,6 +297,54 @@ function stepEditRowHtml(s) {
   return '<div class="step-edit-row" data-step-id="' + attr(s.id || '') + '"><span class="step-grip" aria-hidden="true">' + icon('check', 15) + '</span><label class="sr-only" for="step-title-' + attr(key) + '">Step</label><input class="input" id="step-title-' + attr(key) + '" name="stepTitle" type="text" maxlength="160" value="' + attr(s.title || '') + '" placeholder="One small step"><label class="sr-only" for="step-est-' + attr(key) + '">Minutes</label><input class="input step-est" id="step-est-' + attr(key) + '" name="stepEstimate" type="number" min="1" max="600" value="' + (s.estimateMin || 10) + '" aria-label="Estimated minutes"><button type="button" class="icon-btn" data-action="removeStepRow" aria-label="Remove step">' + icon('x', 18) + '</button></div>';
 }
 
+/* ---------- lesson editor (teacher/parent) ---------- */
+function lessonEditorQuestionData(q) {
+  if (!q) return '';
+  if (q.type === 'numeric') return String(q.answer != null ? q.answer : '') + (Number(q.tolerance) > 0 ? '\n' + q.tolerance : '');
+  if (q.type === 'choice') return (q.options || []).map((o, i) => (i === (q.answer || 0) ? '* ' : '') + o).join('\n');
+  if (q.type === 'written') return (q.keyPoints || []).map(k => [k.label].concat(k.any || []).join(' | ')).join('\n');
+  return (q.accept || []).join('\n');
+}
+function lessonEditorStepHtml(i, step) {
+  const s = step || {};
+  const q = s.question || {};
+  const type = q.type || 'typed';
+  const opts = [['typed', 'Typed answer'], ['numeric', 'Numeric answer'], ['choice', 'Multiple choice'], ['written', 'Short written (mark scheme)']];
+  return '<fieldset class="editor-section lesson-edit-step"><legend>Step ' + (i + 1) + '</legend>' +
+    '<div class="form-row"><div class="field"><label for="ls-title-' + i + '">Step title</label><input class="input" id="ls-title-' + i + '" name="stepTitle' + i + '" type="text" maxlength="140" value="' + attr(s.title || '') + '" placeholder="For example: Balance the equation"></div>' +
+    '<div class="field"><label for="ls-type-' + i + '">Question type</label><select class="select" id="ls-type-' + i + '" name="stepType' + i + '">' + opts.map(o => '<option value="' + o[0] + '"' + (type === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select></div></div>' +
+    '<div class="field"><label for="ls-teach-' + i + '">Teaching text</label><textarea class="textarea" id="ls-teach-' + i + '" name="stepTeach' + i + '" rows="3" maxlength="4000" placeholder="Explain the idea clearly in a few sentences.">' + esc(s.teach || '') + '</textarea></div>' +
+    '<div class="field"><label for="ls-example-' + i + '">Worked example</label><textarea class="textarea" id="ls-example-' + i + '" name="stepExample' + i + '" rows="3" maxlength="5000" placeholder="Show one example step by step.">' + esc(s.example || '') + '</textarea></div>' +
+    '<div class="field"><label for="ls-prompt-' + i + '">Question prompt</label><textarea class="textarea" id="ls-prompt-' + i + '" name="stepPrompt' + i + '" rows="2" maxlength="2000" placeholder="Ask one question that checks this step.">' + esc(q.prompt || '') + '</textarea></div>' +
+    '<div class="field"><label for="ls-data-' + i + '">Answer key <span class="label-quiet">(format depends on question type)</span></label><textarea class="textarea code-textarea" id="ls-data-' + i + '" name="stepData' + i + '" rows="3" maxlength="4000" spellcheck="false" placeholder="See the format guide above.">' + esc(lessonEditorQuestionData(q)) + '</textarea></div>' +
+    '<div class="form-row form-row-3"><div class="field"><label for="ls-min-' + i + '">Key points needed <span class="label-quiet">(written only)</span></label><input class="input" id="ls-min-' + i + '" name="stepMinPoints' + i + '" type="number" min="1" max="8" value="' + (q.minPoints || '') + '"></div><div class="field"><label for="ls-why-' + i + '">Why the answer is right</label><input class="input" id="ls-why-' + i + '" name="stepWhy' + i + '" type="text" maxlength="600" value="' + attr(q.why || '') + '" placeholder="One line the student sees after checking."></div><div class="field"><label for="ls-reteach-' + i + '">Re-teach after a wrong answer</label><input class="input" id="ls-reteach-' + i + '" name="stepReteach' + i + '" type="text" maxlength="900" value="' + attr(q.reteach || '') + '" placeholder="Explain it a different way before the retry."></div></div></fieldset>';
+}
+function lessonEditModalHtml() {
+  const m = UI.modal; if (!m) return '';
+  const existing = m.lessonId ? ((S.snap.data.customLessons || []).find(l => l.id === m.lessonId) || null) : null;
+  const steps = existing && existing.steps ? existing.steps : [];
+  const count = Math.max(3, Math.min(6, steps.length));
+  const levels = (window.OnTaskLessonBank && window.OnTaskLessonBank.LEVELS) || ['KS3', 'GCSE', 'A'];
+  const labels = (window.OnTaskLessonBank && window.OnTaskLessonBank.LEVEL_LABELS) || { KS3: 'KS3', GCSE: 'GCSE', A: 'A level' };
+  const finalQ = existing ? existing.finalCheck : null;
+  const types = [['typed', 'Typed answer'], ['numeric', 'Numeric answer'], ['choice', 'Multiple choice'], ['written', 'Short written (mark scheme)']];
+  const finalType = (finalQ && finalQ.type) || 'choice';
+  let stepFields = ''; for (let i = 0; i < count; i++) stepFields += lessonEditorStepHtml(i, steps[i]);
+  return '<div class="modal-backdrop" data-backdrop="1"><section class="modal modal-xl" role="dialog" aria-modal="true" aria-labelledby="modal-title" tabindex="-1"><header class="modal-head"><div><p class="eyebrow">Teacher · Lesson Lock</p><h2 id="modal-title" class="modal-title">' + (existing ? 'Edit class lesson' : 'New class lesson') + '</h2><p class="modal-sub">A real lesson: teach, worked example, a marked question, re-teach and retry, recap, final check.</p></div><button type="button" class="icon-btn modal-close" data-action="closeModal" aria-label="Close">' + icon('x', 22) + '</button></header>' +
+    '<form class="modal-form" data-form="lessonEdit" novalidate><input type="hidden" name="lessonId" value="' + attr(m.lessonId || '') + '"><div class="modal-body">' +
+    '<div class="form-row"><div class="field"><label for="le-title">Title</label><input class="input input-lg" id="le-title" name="title" type="text" maxlength="160" value="' + attr(existing ? existing.title : '') + '" placeholder="For example: The water cycle" data-autofocus required></div><div class="field field-narrow"><label for="le-level">Level</label><select class="select" id="le-level" name="level">' + levels.map(lv => '<option value="' + attr(lv) + '"' + ((existing ? existing.level : 'GCSE') === lv ? ' selected' : '') + '>' + esc(labels[lv] || lv) + '</option>').join('') + '</select></div></div>' +
+    '<div class="form-row form-row-3"><div class="field"><label for="le-subject">Subject</label><input class="input" id="le-subject" name="subject" type="text" maxlength="60" value="' + attr(existing ? existing.subject : '') + '" placeholder="Biology"></div><div class="field"><label for="le-keywords">Topic words <span class="label-quiet">(search keywords)</span></label><input class="input" id="le-keywords" name="keywords" type="text" maxlength="400" value="' + attr(existing ? (existing.keywords || []).join(', ') : '') + '" placeholder="water cycle, evaporation, condensation"></div><div class="field"><label for="le-min">Minutes</label><input class="input" id="le-min" name="estimatedMin" type="number" min="3" max="90" value="' + (existing ? existing.estimatedMin : 12) + '"></div></div>' +
+    '<div class="field"><label for="le-summary">Short description</label><input class="input" id="le-summary" name="summary" type="text" maxlength="400" value="' + attr(existing ? existing.summary : '') + '" placeholder="What will the student understand by the end?"></div>' +
+    '<div class="notice lesson-format-guide"><strong>Answer key formats</strong><ul><li><b>Typed:</b> one accepted answer per line. Leave out trailing punctuation and list clear variants.</li><li><b>Numeric:</b> the correct number on line 1. Optional tolerance on line 2 (for example 0.01).</li><li><b>Multiple choice:</b> one option per line. Put <code>*</code> before the correct option.</li><li><b>Short written:</b> one mark-scheme point per line as <code>Point | keyword | synonym</code>. Set how many points are needed.</li></ul></div>' +
+    stepFields +
+    '<fieldset class="editor-section lesson-edit-final"><legend>Recap and final check</legend><div class="field"><label for="le-recap">Recap points <span class="label-quiet">(one per line)</span></label><textarea class="textarea" id="le-recap" name="recapPoints" rows="3" maxlength="2000" placeholder="One key idea per line.">' + esc(existing && existing.recap ? (existing.recap.points || []).join('\n') : '') + '</textarea></div>' +
+      '<div class="field"><label for="le-final-prompt">Final check prompt</label><textarea class="textarea" id="le-final-prompt" name="finalPrompt" rows="2" maxlength="2000" placeholder="One question that checks the whole lesson.">' + esc(finalQ ? finalQ.prompt : '') + '</textarea></div>' +
+      '<div class="form-row"><div class="field"><label for="le-final-type">Question type</label><select class="select" id="le-final-type" name="finalType">' + types.map(o => '<option value="' + o[0] + '"' + (finalType === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select></div><div class="field"><label for="le-final-min">Key points needed <span class="label-quiet">(written only)</span></label><input class="input" id="le-final-min" name="finalMinPoints" type="number" min="1" max="8" value="' + (finalQ && finalQ.minPoints ? finalQ.minPoints : '') + '"></div></div>' +
+      '<div class="field"><label for="le-final-data">Final answer key</label><textarea class="textarea code-textarea" id="le-final-data" name="finalData" rows="2" maxlength="3000" spellcheck="false">' + esc(lessonEditorQuestionData(finalQ)) + '</textarea></div>' +
+      '<div class="form-row"><div class="field"><label for="le-final-why">Why it is right</label><input class="input" id="le-final-why" name="finalWhy" type="text" maxlength="600" value="' + attr(finalQ ? finalQ.why : '') + '"></div><div class="field"><label for="le-final-reteach">Re-teach after a wrong answer</label><input class="input" id="le-final-reteach" name="finalReteach" type="text" maxlength="900" value="' + attr(finalQ ? finalQ.reteach : '') + '"></div></div></fieldset>' +
+    '<p class="form-error" role="alert" hidden></p></div><div class="modal-foot"><button type="button" class="btn btn-ghost" data-action="closeModal">Cancel</button><button type="submit" class="btn btn-primary">' + (existing ? 'Save lesson' : 'Create lesson') + '</button></div></form></section></div>';
+}
+
 /* ---------- flashcard editor ---------- */
 function openCardEditor(assignmentId, cardId, teacherMode) {
   const card = cardId ? cardById(cardId) : null;
@@ -456,6 +505,116 @@ function focusLockHtml() {
     (requiresCode ? '' : '<div class="lock-tools-wrap"><p class="lock-tools-label">Study apps that can stay open</p><div class="lock-tools">' + tools + '</div></div>') +
     '</main><footer class="lock-foot"><span>' + icon('lock', 14) + 'Other apps close. Listed sites stay blocked in Study web.</span><span>Study apps open in front. The menu-bar timer keeps the time.</span></footer></div>';
 }
+/* ---------- lesson lock ---------- */
+function lessonQuestionHtml(q, isFinal, tries) {
+  const autofocus = ' data-autofocus';
+  if (q.type === 'choice') {
+    return '<fieldset class="ll-choice-field"><legend class="sr-only">Choose one answer</legend><div class="ll-choices">' + (q.options || []).map((o, i) => '<label class="ll-choice"><input type="radio" name="answer" value="' + i + '"' + (i === 0 ? autofocus : '') + ' required><span class="ll-choice-key" aria-hidden="true">' + String.fromCharCode(65 + i) + '</span><span class="ll-choice-text">' + esc(o) + '</span></label>').join('') + '</div></fieldset>';
+  }
+  if (q.type === 'numeric') {
+    return '<div class="field"><label for="lesson-answer">Your answer</label><div class="ll-answer-row"><input class="input ll-answer-input" id="lesson-answer" name="answer" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="Type a number"' + autofocus + ' required>' + (q.unit ? '<span class="ll-unit">' + esc(q.unit) + '</span>' : '') + '</div><p class="form-hint">Type the number. Fractions like 3/4 and decimals both work. Do not add extra words.</p></div>';
+  }
+  if (q.type === 'written') {
+    const need = q.minPoints || 1;
+    return '<div class="field"><label for="lesson-answer">Your answer</label><textarea class="textarea ll-answer-area" id="lesson-answer" name="answer" rows="4" maxlength="3000" placeholder="Write a full sentence or two in your own words."' + autofocus + ' required></textarea><p class="form-hint">Marked against a mark scheme. Include at least ' + need + ' key point' + (need === 1 ? '' : 's') + ' and write at least 3 words.</p></div>';
+  }
+  return '<div class="field"><label for="lesson-answer">Your answer</label><input class="input ll-answer-input" id="lesson-answer" name="answer" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Type your answer"' + autofocus + ' required><p class="form-hint">Spelling matters for key words. Check the worked example if you are unsure.</p></div>';
+}
+function lessonPointsHtml(fb) {
+  const hit = fb.pointsHit || [];
+  const missed = fb.pointsMissed || [];
+  if (!hit.length && !missed.length) return '';
+  return '<div class="ll-points"><p class="eyebrow">Mark scheme</p><ul>' + hit.map(x => '<li class="is-hit">' + icon('check', 14) + '<span>' + esc(x) + '</span></li>').join('') + missed.map(x => '<li class="is-miss"><span class="ll-point-dot" aria-hidden="true"></span><span>' + esc(x) + '</span></li>').join('') + '</ul></div>';
+}
+function lessonFeedbackHtml(lesson, view, session, isFinal) {
+  const fb = view.lastFeedback || {};
+  const q = isFinal ? lesson.finalCheck : ((lesson.steps || [])[session.stepIndex] || {}).question || {};
+  const nextLabel = isFinal ? 'See my summary' : (fb.correct || fb.revealed ? 'Next step' : 'Try the question again');
+  if (fb.correct) {
+    return '<section class="ll-card ll-feedback is-correct" aria-labelledby="ll-feedback-title"><div class="ll-feedback-mark">' + icon('check', 30) + '</div><p class="eyebrow">' + (isFinal ? 'Final check' : 'Marked') + ' · correct</p><h1 class="ll-heading" id="ll-feedback-title">' + (fb.firstTry ? 'Right first time.' : 'That is it.') + '</h1>' +
+      (fb.summary && fb.summary !== 'Correct.' ? '<p class="ll-feedback-sum">' + esc(fb.summary) + '</p>' : '') +
+      '<div class="ll-why"><p class="eyebrow">Why this is right</p><p>' + nl2br(fb.why || '') + '</p></div>' + lessonPointsHtml(fb) +
+      '<div class="ll-actions"><button type="button" class="btn btn-primary btn-lg" data-action="lessonAdvance" data-autofocus>' + esc(nextLabel) + ' ' + icon('arrowRight', 18) + '</button></div></section>';
+  }
+  if (fb.revealed) {
+    return '<section class="ll-card ll-feedback is-reveal" aria-labelledby="ll-feedback-title"><div class="ll-feedback-mark">' + icon('book', 28) + '</div><p class="eyebrow">' + (isFinal ? 'Final check' : 'Marked') + ' · answer shown</p><h1 class="ll-heading" id="ll-feedback-title">Here is the answer and why it works.</h1>' +
+      '<div class="ll-answer-box"><p class="eyebrow">Answer</p><p class="ll-answer-value">' + nl2br(fb.expected || '') + '</p></div>' +
+      '<div class="ll-why"><p class="eyebrow">Why</p><p>' + nl2br(fb.why || '') + '</p></div>' + lessonPointsHtml(fb) +
+      '<div class="ll-reteach"><p class="eyebrow">Remember this</p><p>' + nl2br(fb.reteach || q.reteach || '') + '</p></div>' +
+      '<div class="ll-actions"><button type="button" class="btn btn-primary btn-lg" data-action="lessonAdvance" data-autofocus>' + esc(nextLabel) + ' ' + icon('arrowRight', 18) + '</button></div></section>';
+  }
+  return '<section class="ll-card ll-feedback is-wrong" aria-labelledby="ll-feedback-title"><div class="ll-feedback-mark">' + icon('rotate', 28) + '</div><p class="eyebrow">' + (isFinal ? 'Final check' : 'Marked') + ' · not quite</p><h1 class="ll-heading" id="ll-feedback-title">Not quite yet. Let us look at it another way.</h1>' +
+    (fb.summary ? '<p class="ll-feedback-sum">' + esc(fb.summary) + (fb.nearMiss ? ' You are very close — check the spelling.' : '') + '</p>' : '') +
+    '<div class="ll-reteach"><p class="eyebrow">Try this way</p><p>' + nl2br(fb.reteach || q.reteach || '') + '</p></div>' +
+    '<p class="form-hint">You have another try. The answer is not shown yet. Use the re-teach above.</p>' +
+    '<div class="ll-actions"><button type="button" class="btn btn-primary btn-lg" data-action="lessonAdvance" data-autofocus>' + esc(nextLabel) + ' ' + icon('rotate', 18) + '</button></div></section>';
+}
+function lessonLockHtml() {
+  const f = S.snap.flags, payload = S.snap.activeLesson;
+  if (!payload || !payload.lesson || !payload.view) return '<div class="lesson-lock"><div class="ll-wrap"><p class="ll-loading">Opening your lesson…</p></div></div>';
+  const lesson = payload.lesson, view = payload.view, session = payload.session || {};
+  const stage = view.stage, total = view.totalSteps || 1, num = view.stepNumber || 1;
+  const steps = lesson.steps || [];
+  const step = steps[session.stepIndex] || null;
+  const isFinal = stage === 'final' || stage === 'finalFeedback';
+  const pct = stage === 'done' ? 100 : Math.round(Math.max(0, Math.min(1, (num - 1) / Math.max(1, total))) * 100);
+  const path = Array.from({ length: total }, (_, i) => { const n = i + 1; const done = n < num || stage === 'done'; const current = n === num && stage !== 'done'; return '<span class="ll-step' + (done ? ' is-done' : '') + (current ? ' is-current' : '') + (stage === 'done' ? ' is-done' : '') + '" aria-hidden="true">' + (done ? icon('check', 14) : n) + '</span>'; }).join('');
+  let section = '';
+  if (stage === 'teach' && step) {
+    section = '<section class="ll-card ll-teach" aria-labelledby="ll-heading">' +
+      '<p class="eyebrow">' + icon('book', 15) + ' Step ' + (session.stepIndex + 1) + ' · Learn</p>' +
+      '<h1 class="ll-heading" id="ll-heading">' + esc(step.title) + '</h1>' +
+      '<p class="ll-teach-text">' + nl2br(step.teach) + '</p>' +
+      (step.example ? '<div class="ll-example"><p class="eyebrow">' + icon('spark', 15) + ' Worked example</p><p>' + nl2br(step.example) + '</p></div>' : '') +
+      (view.levelNote ? '<p class="ll-level-note">' + icon('spark', 14) + esc(view.levelNote) + '</p>' : '') +
+      '<div class="ll-actions"><button type="button" class="btn btn-primary btn-lg" data-action="lessonAdvance" data-autofocus>Try a question ' + icon('arrowRight', 18) + '</button></div></section>';
+  } else if ((stage === 'question' || stage === 'final') && (stage === 'final' ? lesson.finalCheck : step && step.question)) {
+    const q = stage === 'final' ? lesson.finalCheck : step.question;
+    section = '<section class="ll-card ll-question" aria-labelledby="ll-heading">' +
+      '<p class="eyebrow">' + (isFinal ? icon('target', 15) + ' Final check' : icon('target', 15) + ' Step ' + (session.stepIndex + 1) + ' · ' + (view.tries > 0 ? 'Try again' : 'Try it')) + (view.tries > 0 ? ' · attempt ' + (view.tries + 1) + ' of ' + view.maxTries : '') + '</p>' +
+      '<h1 class="ll-heading" id="ll-heading">' + (isFinal ? 'Final check: show what you know.' : esc(step.title)) + '</h1>' +
+      (view.reminder && view.tries > 0 ? '<div class="ll-reteach ll-inline-reteach"><p class="eyebrow">' + icon('rotate', 15) + ' Let us try it a different way</p><p>' + nl2br(view.reminder) + '</p></div>' : '') +
+      '<div class="ll-question-prompt">' + nl2br(q.prompt) + '</div>' +
+      '<form class="ll-answer-form" data-form="lessonAnswer" novalidate>' + lessonQuestionHtml(q, isFinal, view.tries) +
+      '<p class="form-error" role="alert" hidden></p><div class="ll-actions"><button type="submit" class="btn btn-primary btn-lg">' + (isFinal ? 'Check final answer' : 'Check answer') + ' ' + icon('arrowRight', 18) + '</button><span class="form-hint">OnTask marks your answer. There is no “I got it right” button.</span></div></form></section>';
+  } else if ((stage === 'feedback' || stage === 'finalFeedback') && view.lastFeedback) {
+    section = lessonFeedbackHtml(lesson, view, session, isFinal);
+  } else if (stage === 'recap') {
+    section = '<section class="ll-card ll-recap" aria-labelledby="ll-heading"><p class="eyebrow">' + icon('spark', 15) + ' Step ' + num + ' of ' + total + ' · Recap</p><h1 class="ll-heading" id="ll-heading">Let us bring it together.</h1><p class="ll-teach-text">Read each point once more before the final check. This is where it clicks.</p>' +
+      '<ul class="ll-recap-list">' + ((lesson.recap && lesson.recap.points) || []).map(p => '<li>' + icon('check', 16) + '<span>' + esc(p) + '</span></li>').join('') + '</ul>' +
+      '<div class="ll-actions"><button type="button" class="btn btn-primary btn-lg" data-action="lessonAdvance" data-autofocus>Start final check ' + icon('arrowRight', 18) + '</button></div></section>';
+  } else if (stage === 'done') {
+    const totalQ = steps.length + 1;
+    const learned = steps.map(s => s.title).concat(['Recap', 'Final check']);
+    const confetti = Array.from({ length: 14 }, (_, i) => '<span class="ll-confetti" style="--i:' + i + '" aria-hidden="true"></span>').join('');
+    section = '<section class="ll-card ll-done" aria-labelledby="ll-heading"><div class="ll-confetti-wrap" aria-hidden="true">' + confetti + '</div><div class="ll-done-mark">' + icon('spark', 34) + '</div><p class="eyebrow">Step ' + total + ' of ' + total + ' · Lesson complete</p><h1 class="ll-heading" id="ll-heading">You did it. Lesson complete.</h1><p class="ll-teach-text">You learned ' + esc(lesson.title) + ' at ' + esc(lessonLevelLabel(lesson.level)) + '. Here is what happened.</p>' +
+      '<div class="ll-done-stats"><div><strong>' + (session.firstTryCorrect || 0) + ' / ' + totalQ + '</strong><span>right first try</span></div><div><strong>' + (session.questionsCompleted || 0) + ' / ' + totalQ + '</strong><span>questions completed</span></div><div><strong>' + (session.reteachCount || 0) + '</strong><span>' + ((session.reteachCount || 0) === 1 ? 're-teach' : 're-teaches') + '</span></div><div><strong>' + esc(fmtLessonTime((f.serverNow - (payload.startedAt || f.serverNow)) / 1000)) + '</strong><span>time learning</span></div></div>' +
+      '<div class="ll-done-learned"><p class="eyebrow">What you learned</p><ul>' + learned.map(x => '<li>' + icon('check', 15) + '<span>' + esc(x) + '</span></li>').join('') + '</ul></div>' +
+      '<div class="ll-actions"><button type="button" class="btn btn-primary btn-lg" data-action="lessonFinish" data-autofocus>Finish and unlock ' + icon('arrowRight', 18) + '</button><span class="form-hint">This releases the lesson lock and saves your summary in Lessons.</span></div></section>';
+  } else {
+    section = '<section class="ll-card ll-teach"><p class="ll-loading">Loading the next step…</p></section>';
+  }
+  return '<div class="lesson-lock"><div class="ll-wrap">' +
+    '<header class="ll-top"><div class="ll-brand">' + logoMark(30) + '<span class="ll-brand-name">OnTask</span><span class="ll-tag">Lesson Lock</span></div><div class="ll-top-meta"><span class="ll-only">' + icon('lock', 14) + 'OnTask + Freebuff only</span><button type="button" class="ll-freebuff" data-action="openAllowedApp" data-bundle-id="com.freebuff.app">' + icon('spark', 14) + 'Open Freebuff</button></div></header>' +
+    '<div class="ll-head"><div class="ll-head-copy"><p class="ll-subject">' + esc(lesson.subject) + ' · ' + esc(lessonLevelLabel(lesson.level)) + '</p><h2 class="ll-title">' + esc(lesson.title) + '</h2></div><div class="ll-step-count" aria-live="polite"><strong>Step ' + num + ' of ' + total + '</strong><span>' + esc(view.stageLabel || '') + '</span></div></div>' +
+    '<div class="ll-path-wrap"><div class="ll-path" role="img" aria-label="Lesson progress: step ' + num + ' of ' + total + '">' + path + '</div><div class="ll-progress" aria-hidden="true"><span style="width:' + pct + '%"></span></div></div>' +
+    lockSlotHtml() + '<main class="ll-main">' + section + '</main>' +
+    '<footer class="ll-foot"><span>' + icon('lock', 13) + 'Other apps are closed. Only OnTask and Freebuff are allowed while this lesson runs.</span><button type="button" class="ll-end-link" data-action="lockOpenHelp">End lesson early' + (view.stage === 'done' ? ' / unlock' : ' (unlock code needed)') + '</button></footer>' +
+    '</div></div>';
+}
+function focusLessonLock() {
+  requestAnimationFrame(() => {
+    if (!lockRoot.querySelector('.lesson-lock')) return;
+    if (UI.lockDialog) return;
+    const active = document.activeElement;
+    if (active && lockRoot.contains(active) && active.matches && active.matches('input, textarea, button')) {
+      // Keep focus on the control the student is typing in across state updates.
+      if (active.id === 'lesson-answer' || active.type === 'radio' || active.dataset.action) return;
+    }
+    const el = lockRoot.querySelector('.lesson-lock [data-autofocus]') || lockRoot.querySelector('#lesson-answer');
+    if (el) { try { el.focus({ preventScroll: false }); } catch (e) {} }
+  });
+}
 function studyWebHtml() {
   const st = UI.studyWeb, a = S.snap.data.activeSession, t = activeTask(), f = S.snap.flags;
   const warning = st.status === 'blocked' ? '' : lockSlotHtml();
@@ -488,7 +647,8 @@ function attachStudyWeb() {
 function strictWaitHtml() {
   const a = S.snap.data.activeSession, now = S.snap.flags.serverNow;
   const remain = Math.max(0, ((a.strictUntil || now) - now) / 1000);
-  return '<div class="lock-screen strict-screen"><div class="lock-glow" aria-hidden="true"></div>' + lockTopHtml('Strict wait') + lockSlotHtml() + '<main class="strict-main"><div class="strict-card"><div class="strict-mark">' + icon('clock', 28) + '</div><p class="eyebrow">Your code was correct</p><h1 class="strict-title">Wait a moment before you stop.</h1><p class="strict-lede">Use this time to decide if you really want to end early. The session is still running.</p><div class="strict-countdown" data-strict-countdown>' + minutesToClock(remain) + '</div><p class="strict-hint">The session ends when the countdown reaches zero.</p><button type="button" class="btn btn-lock-primary btn-lg" data-action="cancelEarlyExit">Keep working</button></div></main></div>';
+  const isLesson = !!(S.snap.flags && S.snap.flags.lessonActive);
+  return '<div class="lock-screen strict-screen"><div class="lock-glow" aria-hidden="true"></div>' + lockTopHtml('Strict wait') + lockSlotHtml() + '<main class="strict-main"><div class="strict-card"><div class="strict-mark">' + icon('clock', 28) + '</div><p class="eyebrow">Your code was correct</p><h1 class="strict-title">Wait a moment before you stop.</h1><p class="strict-lede">Use this time to decide if you really want to end early. The ' + (isLesson ? 'lesson' : 'session') + ' is still running.</p><div class="strict-countdown" data-strict-countdown>' + minutesToClock(remain) + '</div><p class="strict-hint">The ' + (isLesson ? 'lesson' : 'session') + ' ends when the countdown reaches zero.</p><button type="button" class="btn btn-lock-primary btn-lg" data-action="cancelEarlyExit">' + (isLesson ? 'Back to the lesson' : 'Keep working') + '</button></div></main></div>';
 }
 function recallHtml() {
   const a = S.snap.data.activeSession, t = activeTask();
@@ -504,27 +664,31 @@ function lockDialogHtml() {
   if (UI.lockDialog === 'help') {
     return '<div class="lock-dialog-backdrop" data-lock-backdrop="1"><section class="lock-dialog" role="dialog" aria-modal="true" aria-labelledby="lock-dialog-title" tabindex="-1"><div class="lock-dialog-head"><div><p class="eyebrow">Need a hand?</p><h2 id="lock-dialog-title">Ask for help or end early</h2></div><button type="button" class="icon-btn" data-action="closeLockDialog" aria-label="Close">' + icon('x', 22) + '</button></div>' +
       '<form class="lock-dialog-form" data-form="helpNote" novalidate><div class="field"><label for="help-text">Ask for help</label><textarea class="textarea" id="help-text" name="text" rows="3" maxlength="500" placeholder="What are you stuck on? One line is enough." data-autofocus>' + '</textarea><p class="form-hint">This saves a note for your teacher in OnTask. It does not send a message or pause the session.</p></div>' + (UI.helpSaved ? '<p class="notice notice-ok" role="status">' + icon('check', 16) + 'Saved. Your teacher will see this note with your work pack.</p>' : '') + err + '<div class="lock-dialog-actions"><button type="submit" class="btn btn-primary">Save help note</button></div></form>' +
-      '<div class="lock-dialog-end"><p class="eyebrow">End this session early</p><p>You need the unlock code from your paper or your study partner. Every early end is logged as a fact, not a failure.</p><button type="button" class="btn btn-danger-ghost" data-action="lockOpenUnlock">Enter unlock code</button></div></section></div>';
+      '<div class="lock-dialog-end"><p class="eyebrow">' + (S.snap.flags.lessonActive ? 'End this lesson early' : 'End this session early') + '</p><p>' + (S.snap.flags.lessonActive ? 'You need the unlock code from your paper or your teacher. Ending a lesson early saves it as left early in your history.' : 'You need the unlock code from your paper or your study partner. Every early end is logged as a fact, not a failure.') + '</p><button type="button" class="btn btn-danger-ghost" data-action="lockOpenUnlock">Enter unlock code</button></div></section></div>';
   }
   const a = S.snap.data.activeSession;
-  const title = S.snap.flags.requiresCode ? 'Time is up. Enter your unlock code.' : 'End this session early?';
-  const copy = S.snap.flags.requiresCode ? 'The timer ended while OnTask was not running. Enter the code to close this session and write your recall note.' : 'Type the unlock code from your paper. If the code is correct, you can write your recall note and finish early.' + (a && a.strict ? ' Strict mode adds a ' + S.snap.data.settings.strictWaitSeconds + '-second wait first.' : '');
+  const lessonActive = !!(S.snap.flags && S.snap.flags.lessonActive);
+  const title = S.snap.flags.requiresCode ? 'Time is up. Enter your unlock code.' : lessonActive ? 'End this lesson early?' : 'End this session early?';
+  const copy = S.snap.flags.requiresCode ? 'The timer ended while OnTask was not running. Enter the code to close this session and write your recall note.' : lessonActive ? 'Type the unlock code from your paper or your teacher. If the code is correct, this lesson ends and the Mac unlocks.' + (a && a.strict ? ' Strict mode adds a ' + S.snap.data.settings.strictWaitSeconds + '-second wait first.' : '') : 'Type the unlock code from your paper. If the code is correct, you can write your recall note and finish early.' + (a && a.strict ? ' Strict mode adds a ' + S.snap.data.settings.strictWaitSeconds + '-second wait first.' : '');
   return '<div class="lock-dialog-backdrop" data-lock-backdrop="1"><section class="lock-dialog" role="dialog" aria-modal="true" aria-labelledby="lock-dialog-title" tabindex="-1"><div class="lock-dialog-head"><div><p class="eyebrow">Unlock code</p><h2 id="lock-dialog-title">' + title + '</h2></div><button type="button" class="icon-btn" data-action="closeLockDialog" aria-label="Close">' + icon('x', 22) + '</button></div><p class="lock-dialog-copy">' + esc(copy) + '</p>' +
     '<form class="lock-dialog-form" data-form="unlockSession" novalidate><div class="field"><label for="unlock-code">Unlock code</label><input class="input code-input" id="unlock-code" name="code" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="20 letters and numbers" data-autofocus required><p class="form-hint">Letters and numbers only. Dashes are optional.</p></div>' + err + '<div class="lock-dialog-actions"><button type="button" class="btn btn-ghost" data-action="closeLockDialog">Keep working</button><button type="submit" class="btn btn-primary">Check code</button></div></form></section></div>';
 }
 function renderLock() {
   const f = S.snap.flags, a = S.snap.data.activeSession;
   if (!a) return;
+  const isLesson = !!(a && a.mode === 'lesson');
   let html;
   if (f.phase === 'recall') html = recallHtml();
   else if (f.phase === 'strictWait') html = strictWaitHtml();
+  else if (isLesson) html = lessonLockHtml();
   else if (UI.studyWeb.open) html = studyWebHtml();
   else html = focusLockHtml();
   const dlgRoot = UI.lockDialog ? document.getElementById('lock-dialog-root') : null;
   lockRoot.innerHTML = html;
   if (dlgRoot && UI.lockDialog && f.phase === 'locked') lockRoot.appendChild(dlgRoot);
-  if (f.phase === 'locked' && UI.studyWeb.open && UI.studyWeb.url && UI.studyWeb.status === 'loading') attachStudyWeb();
+  if (f.phase === 'locked' && !isLesson && UI.studyWeb.open && UI.studyWeb.url && UI.studyWeb.status === 'loading') attachStudyWeb();
   updateLockDialog(false);
+  if (isLesson && f.phase === 'locked') focusLessonLock();
 }
 function updateLockDialog(focus) {
   const root = document.getElementById('lock-dialog-root'); if (!root) return;
@@ -594,6 +758,24 @@ function stepRowDom() {
   const rows = editor.querySelectorAll('.step-edit-row'); const last = rows[rows.length - 1]; const inp = last && last.querySelector('input[name="stepTitle"]'); if (inp) inp.focus();
 }
 
+/* ---------- lesson start helper ---------- */
+async function startLessonNow(input, btn) {
+  if (btn) busyButton(btn, true, 'Starting…');
+  UI.lessonError = '';
+  try {
+    closeAllOverlays();
+    UI.studyWeb = { open: false, url: '', status: 'idle', message: '' };
+    UI.lessonSummaryId = null;
+    await api.startLesson(input);
+    await syncSnapshot();
+  } catch (e) {
+    if (btn) busyButton(btn, false);
+    UI.lessonError = errText(e);
+    toast(UI.lessonError, 'error');
+    renderApp();
+  }
+}
+
 /* ---------- actions ---------- */
 const actions = {
   go(btn) { UI.view = btn.dataset.view; closeAllOverlays(); renderApp(); const main = document.getElementById('main'); if (main) { try { main.focus({ preventScroll: true }); } catch (e) {} } },
@@ -628,6 +810,26 @@ const actions = {
   },
   addTask() { openTaskEdit({ new: true, forTeacher: false, mode: 'full' }); },
   addTeacherTask() { openTaskEdit({ new: true, forTeacher: true, mode: 'full' }); },
+  setLessonLevel(btn) { UI.lessonLevel = btn.dataset.level || 'GCSE'; UI.lessonError = ''; renderApp(); const el = document.querySelector('.level-option[data-level="' + UI.lessonLevel + '"]'); if (el) { try { el.focus({ preventScroll: true }); } catch (e) {} } },
+  lessonExample(btn) { startLessonNow({ topic: btn.dataset.topic, level: UI.lessonLevel }, btn); },
+  startLessonById(btn) { startLessonNow({ lessonId: btn.dataset.lessonId, level: UI.lessonLevel }, btn); },
+  async lessonAdvance(btn) {
+    busyButton(btn, true);
+    try { await api.advanceLesson(); await syncSnapshot(); }
+    catch (e) { busyButton(btn, false); toast(errText(e), 'error'); await syncSnapshot(); }
+  },
+  async lessonFinish(btn) {
+    busyButton(btn, true, 'Unlocking…');
+    try { const res = await api.finishLesson(); UI.view = 'lessons'; UI.lessonSummaryId = res && res.sessionId ? res.sessionId : null; UI.lessonError = ''; UI.lastViewKey = ''; await syncSnapshot(); toast('Lesson complete. The lock is open.'); }
+    catch (e) { busyButton(btn, false); toast(errText(e), 'error'); await syncSnapshot(); }
+  },
+  newLesson() { openModal({ type: 'lessonEdit', lessonId: null }); },
+  editLesson(btn) { openModal({ type: 'lessonEdit', lessonId: btn.dataset.lessonId }); },
+  async deleteLesson(btn) {
+    if (!btn.dataset.confirmed) { btn.dataset.confirmed = '1'; btn.textContent = 'Tap again to delete'; return; }
+    try { await api.deleteLesson(btn.dataset.lessonId); await syncSnapshot(); toast('Class lesson deleted.'); }
+    catch (e) { toast(errText(e), 'error'); }
+  },
   openTask(btn) { openTask(btn.dataset.taskId, btn.dataset.tab || null, btn.dataset.teacher === '1' || UI.view === 'teacher' && btn.closest('.teacher-list')); },
   openTeacherTask(btn) { openTask(btn.dataset.taskId, 'learn', true); },
   openTaskEditFromModal(btn) {
@@ -743,6 +945,7 @@ const actions = {
       if (s.progress) bits.push(plural(s.progress, 'progress update'));
       if (s.weeklyChecks) bits.push(plural(s.weeklyChecks, 'weekly check'));
       if (s.returns) bits.push(plural(s.returns, 'returned marking'));
+      if (s.lessons) bits.push(plural(s.lessons, 'lesson'));
       if (s.skipped) bits.push(plural(s.skipped, 'item') + ' skipped');
       toast('Imported ' + (bits.length ? bits.join(', ') : 'the pack') + '.');
     } catch (e) { toast(errText(e), 'error'); }
@@ -987,11 +1190,115 @@ const forms = {
     try { await api.saveWeeklyCheck(weekStart, note); await syncSnapshot(); toast('Weekly check saved.'); }
     catch (e) { busyButton(btn, false); setFormError(form, errText(e)); }
   },
+  async startLesson(form) {
+    clearFormError(form);
+    const topic = formVal(form, 'topic').trim();
+    if (!topic) { UI.lessonError = 'Type a topic first, for example “GCSE chemistry moles” or “fractions”.'; setFormError(form, UI.lessonError); focusField(form, '#lesson-topic'); return; }
+    UI.lessonError = '';
+    const btn = form.querySelector('button[type="submit"]');
+    await startLessonNow({ topic: topic, level: UI.lessonLevel }, btn);
+  },
+  async lessonAnswer(form) {
+    clearFormError(form);
+    const payload = S.snap.activeLesson;
+    if (!payload || !payload.view) { toast('The lesson is not ready yet. Try again.', 'error'); return; }
+    const view = payload.view, session = payload.session || {};
+    const isFinal = view.stage === 'final';
+    const q = isFinal ? payload.lesson.finalCheck : (((payload.lesson.steps || [])[session.stepIndex] || {}).question || null);
+    if (!q) { toast('That question was not found. Try again.', 'error'); return; }
+    const answer = formVal(form, 'answer');
+    if (!String(answer).trim()) { setFormError(form, q.type === 'choice' ? 'Choose an answer first.' : q.type === 'written' ? 'Write an answer first.' : 'Type an answer first.'); return; }
+    const btn = form.querySelector('button[type="submit"]');
+    if (btn) busyButton(btn, true, 'Checking…');
+    try {
+      await api.submitLessonAnswer(String(answer));
+      await syncSnapshot();
+    } catch (e) {
+      if (btn) busyButton(btn, false);
+      setFormError(form, errText(e));
+    }
+  },
+  async lessonEdit(form) {
+    clearFormError(form);
+    const m = UI.modal; if (!m || m.type !== 'lessonEdit') return;
+    const title = formVal(form, 'title').trim();
+    if (!title) { setFormError(form, 'Add a title for the lesson.'); focusField(form, '#le-title'); return; }
+    const L = window.OnTaskLesson;
+    const parseQuestion = (label, type, data, minPoints, prompt, why, reteach) => {
+      if (!prompt.trim()) throw new Error('Add a question prompt for ' + label + '.');
+      const lines = splitEditorLines(data);
+      const q = { type: type, prompt: prompt.trim(), why: why.trim() || 'That matches the answer worked out in the lesson.', reteach: reteach.trim() || 'Let us try that a different way. Go back to the worked example and take it one step at a time.' };
+      if (type === 'numeric') {
+        const n = L.parseNumber(lines[0] || '');
+        if (n == null) throw new Error(label + ': add the correct number on line 1 of the answer key.');
+        q.answer = n;
+        const tol = lines[1] != null && lines[1] !== '' ? L.parseNumber(lines[1]) : 0;
+        if (tol != null && tol > 0) q.tolerance = tol;
+      } else if (type === 'choice') {
+        if (lines.length < 2) throw new Error(label + ': add at least two choices, one per line, with * before the correct one.');
+        let correct = -1; const opts = [];
+        lines.forEach(line => { const isC = /^\*\s*/.test(line); const text = line.replace(/^\*\s*/, '').trim(); if (isC && correct < 0) correct = opts.length; if (text) opts.push(text); });
+        if (opts.length < 2) throw new Error(label + ': add at least two choices.');
+        if (correct < 0) throw new Error(label + ': put * before the correct choice.');
+        q.options = opts; q.answer = correct;
+      } else if (type === 'written') {
+        const kp = [];
+        lines.forEach(line => {
+          const bits = line.split('|').map(x => x.trim()).filter(Boolean);
+          if (bits.length >= 2) kp.push({ label: bits[0], any: bits.slice(1) });
+          else if (bits.length === 1) kp.push({ label: bits[0], any: [bits[0].toLowerCase()] });
+        });
+        if (!kp.length) throw new Error(label + ': add at least one mark-scheme point as “Point | keyword | synonym”.');
+        q.keyPoints = kp;
+        const mp = Math.round(Number(minPoints) || 0);
+        if (mp > 0) q.minPoints = mp;
+      } else {
+        if (!lines.length) throw new Error(label + ': add at least one accepted answer, one per line.');
+        q.type = 'typed'; q.accept = lines;
+      }
+      return q;
+    };
+    try {
+      const steps = [];
+      let i = 0;
+      while (form.querySelector('[name="stepTitle' + i + '"]')) {
+        const stTitle = formVal(form, 'stepTitle' + i).trim();
+        const teach = formVal(form, 'stepTeach' + i).trim();
+        const example = formVal(form, 'stepExample' + i).trim();
+        const prompt = formVal(form, 'stepPrompt' + i).trim();
+        const data = formVal(form, 'stepData' + i);
+        const type = formVal(form, 'stepType' + i) || 'typed';
+        if (!stTitle && !teach && !example && !prompt && !data.trim()) { i += 1; continue; }
+        const label = 'Step ' + (steps.length + 1);
+        if (!teach) throw new Error(label + ': add teaching text so the lesson actually teaches.');
+        if (!prompt) throw new Error(label + ': add a question prompt.');
+        steps.push({ title: stTitle || ('Step ' + (steps.length + 1)), teach: teach, example: example, question: parseQuestion(label, type, data, formVal(form, 'stepMinPoints' + i), prompt, formVal(form, 'stepWhy' + i), formVal(form, 'stepReteach' + i)) });
+        i += 1;
+      }
+      if (!steps.length) throw new Error('Add at least one complete step with teaching text, a question and an answer key.');
+      const finalPrompt = formVal(form, 'finalPrompt').trim();
+      if (!finalPrompt) throw new Error('Add a final check prompt.');
+      const finalCheck = parseQuestion('Final check', formVal(form, 'finalType') || 'typed', formVal(form, 'finalData'), formVal(form, 'finalMinPoints'), finalPrompt, formVal(form, 'finalWhy'), formVal(form, 'finalReteach'));
+      const input = {
+        id: m.lessonId || undefined, title: title, subject: formVal(form, 'subject').trim() || 'General', level: formVal(form, 'level') || 'GCSE',
+        keywords: formVal(form, 'keywords'), summary: formVal(form, 'summary').trim(), estimatedMin: Number(formVal(form, 'estimatedMin')) || 12,
+        recap: { points: splitEditorLines(formVal(form, 'recapPoints')) }, steps: steps, finalCheck: finalCheck
+      };
+      const btn = form.querySelector('button[type="submit"]'); busyButton(btn, true, 'Saving…');
+      try {
+        await api.saveLesson(input);
+        await syncSnapshot();
+        closeModal();
+        toast(m.lessonId ? 'Class lesson saved.' : 'Class lesson added. It is in Lessons and class packs.');
+      } catch (e) { busyButton(btn, false); setFormError(form, errText(e)); }
+    } catch (e) { setFormError(form, errText(e)); }
+  },
   async studyWeb(form) {
     const errEl = document.getElementById('studyweb-error-global'); if (errEl) errEl.hidden = true;
     await goStudyWeb(formVal(form, 'url'));
   }
 };
+function splitEditorLines(v) { return String(v == null ? '' : v).split(/\r?\n/).map(x => x.trim()).filter(Boolean); }
 function closeAllOverlays() {
   UI.modal = null; UI.review = null; UI.rulesDraft = null; UI.workFile = null;
   if (overlayRoot) overlayRoot.innerHTML = '';
@@ -1056,7 +1363,9 @@ function handleState(snap) {
   if (prev && prev.flags.phase !== 'idle' && snap.flags.phase === 'idle') {
     closeAllOverlays();
     UI.lockDialog = null; UI.studyWeb = { open: false, url: '', status: 'idle', message: '' };
-    if (snap.flags.summaryId) { UI.view = 'summary'; UI.summaryId = snap.flags.summaryId; UI.summaryFrom = 'focus'; UI.lastViewKey = ''; }
+    if (snap.flags.summaryKind === 'lesson') {
+      UI.view = 'lessons'; UI.lessonSummaryId = snap.flags.summaryId || null; UI.lastViewKey = '';
+    } else if (snap.flags.summaryId) { UI.view = 'summary'; UI.summaryId = snap.flags.summaryId; UI.summaryFrom = 'focus'; UI.lastViewKey = ''; }
   }
   document.body.classList.remove('lock-active');
   renderApp();
@@ -1088,6 +1397,10 @@ function handleTick(p) {
   }
 }
 function handleKeydown(e) {
+  if (S.snap && S.snap.flags.lessonActive && S.snap.flags.phase === 'locked' && !UI.lockDialog && e.key === 'Escape') {
+    // Escape never leaves a lesson. Only the unlock code gets out.
+    e.preventDefault(); return;
+  }
   if (e.key === 'Escape') {
     if (UI.lockDialog && S.snap && S.snap.flags.phase === 'locked') { e.preventDefault(); closeLockDialog(); return; }
     if (UI.review) { e.preventDefault(); closeReviewFromKeyboard(); return; }
