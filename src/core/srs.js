@@ -61,6 +61,7 @@
 
   function preview(card, rating, now) {
     const r = schedule(card, rating, now || Date.now());
+    if (r.intervalDays === 0.5) return '12 hours';
     return r.intervalDays ? r.intervalDays + (r.intervalDays === 1 ? ' day' : ' days') : AGAIN_MINUTES + ' min';
   }
   function previewLabel(card, rating) { return preview(card, rating, Date.now()); }
@@ -79,8 +80,12 @@
     return 'on ' + new Date(dueAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
   }
   function previewPlain(card, rating, now) {
-    const r = schedule(card, rating, now || Date.now());
-    return plainLabel(r.dueAt, now || Date.now());
+    const t = now || Date.now();
+    const r = schedule(card, rating, t);
+    const stage = Number.isFinite(card && card.stage) ? Math.max(0, Math.min(maxStage(), card.stage)) : 0;
+    // Hard at the first step is 12 hours. A day word would match Good in the afternoon or evening.
+    if (rating === 'hard' && stage === 0) return 'in 12 hours';
+    return plainLabel(r.dueAt, t);
   }
 
   function isDue(card, now) { return !card.dueAt || card.dueAt <= now; }

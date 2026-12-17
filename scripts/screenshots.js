@@ -42,14 +42,16 @@ const GROUPS = [
     ['21-lock-wrong-code', 'Wrong code is rejected'],
     ['22-recall', 'Post-session recall before the break'],
     ['23-summary', 'Session summary with focus score'],
-    ['24-strict-wait', 'Strict wait countdown']
+    ['24-strict-wait', 'Strict wait countdown'],
+    ['49-studyweb-blocked', 'Study web: a blocked site shows a calm blocked page']
   ]],
   ['Classwork and teacher', [
     ['25-teacher-locked', 'Teacher view locked behind the code'],
     ['26-teacher', 'Teacher classwork view'],
     ['27-teacher-marking', 'Marking with feedback and one next step'],
     ['28-teacher-marked', 'Marked work and next revision date'],
-    ['29-student-feedback', 'Student sees feedback and next revision date']
+    ['29-student-feedback', 'Student sees feedback and next revision date'],
+    ['48-classwork-submitted', 'Submitted answer stays visible and can be updated']
   ]],
   ['Dark mode and rules', [
     ['30-settings-dark', 'Settings in dark mode'],
@@ -63,11 +65,32 @@ const GROUPS = [
     ['36-mobile-progress', 'Progress at 320 px'],
     ['37-mobile-settings', 'Settings at 320 px'],
     ['38-mobile-task', 'Task modal at 320 px'],
-    ['44-onboarding-320', 'Onboarding at 320 px: CTA above the fold']
+    ['44-onboarding-320', 'Onboarding at 320 px: CTA above the fold'],
+    ['57-mobile320-lock', 'Focus lock at 320 px: footer fits'],
+    ['58-mobile320-recall', 'Post-session recall at 320 px: save button fits']
+  ]],
+  ['390 px, light and dark', [
+    ['50-mobile390-today', 'Today at 390 px, light'],
+    ['51-mobile390-week', 'Week at 390 px, light'],
+    ['52-mobile390-review', 'Review at 390 px, light'],
+    ['53-mobile390-progress', 'Progress at 390 px, light'],
+    ['54-mobile390-settings', 'Settings at 390 px, light'],
+    ['55-mobile390-dark-today', 'Today at 390 px, dark'],
+    ['56-mobile390-dark-progress', 'Progress at 390 px, dark']
+  ]],
+  ['900 px, light and dark', [
+    ['59-tablet900-today', 'Today at 900 px, light'],
+    ['60-tablet900-week', 'Week at 900 px, light'],
+    ['61-tablet900-progress-dark', 'Progress at 900 px, dark']
+  ]],
+  ['1920 px, light and dark', [
+    ['40-wide-today', 'Today at 1920 px, light'],
+    ['62-wide1920-today-dark', 'Today at 1920 px, dark'],
+    ['63-wide1920-review-dark', 'Review at 1920 px, dark'],
+    ['64-wide1920-settings', 'Settings at 1920 px, light']
   ]],
   ['Tablet, wide and empty states', [
     ['39-tablet-week', 'Week at tablet width'],
-    ['40-wide-today', 'Today at 1920 px'],
     ['41-empty-today', 'Empty workspace: Today'],
     ['42-empty-progress', 'Empty workspace: Progress'],
     ['43-empty-teacher', 'Empty workspace: Teacher']
@@ -109,7 +132,7 @@ function main() {
     'figcaption { font-size: 8.2pt; color: #33473f; padding-top: 3px; }' +
     '.num { display: inline-block; min-width: 17px; font-weight: 700; color: #1f6f5c; }' +
     'footer { margin-top: 14px; border-top: 1px solid #dbe5e0; padding-top: 7px; font-size: 8pt; color: #5c6f68; }' +
-    '</style></head><body><header><div><h1>OnTask</h1><p class="sub">Screens from the Electron UI tests, captured under a virtual display. Light and dark, 320 px to 1920 px, plus empty states.</p></div><div class="meta">' + count + ' screenshots<br>17 December 2026<br>OnTask 1.0.0</div></header>' +
+    '</style></head><body><header><div><h1>OnTask</h1><p class="sub">Screens from the Electron UI tests and the Round 4 check, captured under a virtual display. Light and dark, 320 px to 1920 px, plus empty states.</p></div><div class="meta">' + count + ' screenshots<br>17 December 2026<br>OnTask 1.0.0</div></header>' +
     sections + '<footer>Full-size images are in docs/screenshots/. The demo data uses the test unlock code ON-TASK-2026. OnTask is local only and never plays sound.</footer></body></html>';
   fs.writeFileSync(path.join(DOCS, 'contact-sheet.html'), html);
   console.log('[screenshots] copied ' + count + ' images to docs/screenshots' + (missing.length ? ' (missing: ' + missing.join(', ') + ')' : ''));

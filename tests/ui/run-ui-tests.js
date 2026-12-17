@@ -123,6 +123,12 @@ async function main() {
       await page.waitForFunction(() => { const e = document.querySelector('form[data-form="onboard"] .form-error'); return e && !e.hidden && e.textContent.length > 0; });
       assert.match(await page.locator('form[data-form="onboard"] .form-error').innerText(), /does not match/i);
       await shot(page, '03-onboarding-mismatch');
+      await click(page, '[data-action="onboardShowCode"]');
+      await page.waitForSelector('[data-testid="setup-code"]');
+      await click(page, '[data-action="onboardWritten"]');
+      assert.equal(await page.locator('#ob-name').inputValue(), 'Shaurjesh', 'name should stay after Show the code again');
+      assert.equal(await page.locator('#ob-class').inputValue(), 'Year 11', 'class should stay after Show the code again');
+      assert.equal(await page.locator('#ob-teacher').inputValue(), 'Ms Patel', 'teacher should stay after Show the code again');
       await fill(page, '#ob-code', code);
       await click(page, 'form[data-form="onboard"] button[type="submit"]');
       await page.waitForSelector('.app-shell', { timeout: 10000 });
@@ -209,7 +215,33 @@ async function main() {
       await waitText(page, 'What is the Inspector a symbol of?');
       await click(page, '[data-action="setTaskTab"][data-tab="space"]');
       await waitText(page, 'Come back at 1, 3, 7, 16, 35 and 60 days');
+      const stageLabel = await page.locator('.stage-dots').first().getAttribute('aria-label');
+      assert.match(stageLabel, /of 6/, 'stage dots should say of 6, got ' + stageLabel);
+      assert.equal(await page.locator('.stage-dots').first().locator('.stage-dot').count(), 6, 'stage dots should show six steps');
+      const editButtons = await page.locator('.card-admin-row [data-action="editCardFromTask"]').count();
+      const ownCards = await page.evaluate(async () => (await window.ontask.test.getDerived()).cards.filter(c => c.assignmentId === 'task_eng' && c.source === 'student').length);
+      assert.equal(editButtons, ownCards, 'student should only see Edit on their own cards');
       await shot(page, '12-task-space');
+      await click(page, '[data-action="closeModal"]');
+      await page.waitForSelector('.task-modal', { state: 'detached' });
+      assert.deepEqual(errors, []);
+    });
+
+    await test('classwork: submitting keeps the typed answer and Update submission does not erase it', async () => {
+      await click(page, '[data-action="openTask"][data-task-id="task_eng"]');
+      await page.waitForSelector('#work-text');
+      const answer = 'My first paragraph about shared responsibility.';
+      await fill(page, '#work-text', answer);
+      await click(page, 'form[data-form="submitWork"] button[type="submit"]');
+      await waitText(page, 'Work submitted');
+      await page.waitForTimeout(400);
+      assert.equal(await page.locator('#work-text').inputValue(), answer, 'answer should stay visible after submit');
+      const updateBtn = page.locator('form[data-form="submitWork"] button[type="submit"]');
+      assert.match(await updateBtn.innerText(), /Update submission/, 'submit button should become Update submission');
+      await updateBtn.click();
+      await page.waitForTimeout(500);
+      assert.equal(await page.locator('#work-text').inputValue(), answer, 'Update submission should not erase the answer');
+      await shot(page, '48-classwork-submitted');
       await click(page, '[data-action="closeModal"]');
       await page.waitForSelector('.task-modal', { state: 'detached' });
       assert.deepEqual(errors, []);
@@ -305,6 +337,20 @@ async function main() {
       await shot(page, '20-lock-help');
       await click(page, '[data-action="closeLockDialog"]');
       await page.waitForSelector('.lock-dialog', { state: 'detached' });
+      await click(page, '[data-action="lockOpenWeb"]');
+      await page.waitForSelector('#study-web-url');
+      await fill(page, '#study-web-url', 'not a url');
+      await click(page, 'form[data-form="studyWeb"] button[type="submit"]');
+      await waitText(page, 'That does not look like a web address');
+      await fill(page, '#study-web-url', 'https://example.com');
+      await click(page, 'form[data-form="studyWeb"] button[type="submit"]');
+      await page.waitForSelector('webview', { timeout: 8000 });
+      await page.evaluate(() => window.ontask.recordBlockedSite('youtube.com'));
+      await waitText(page, 'youtube.com is blocked in Study web');
+      assert.equal(await page.locator('webview').count(), 0, 'blocked page should replace the web view');
+      await shot(page, '49-studyweb-blocked');
+      await click(page, '[data-action="studyWebClose"]');
+      await waitText(page, 'left in this sitting');
       assert.deepEqual(errors, []);
     });
 
@@ -330,6 +376,8 @@ async function main() {
       assert.match(body, /The Inspector makes each Birling/);
       assert.match(body, /Guilt is like a chain/);
       assert.match(body, /next review/i);
+      const dueNow = await page.evaluate(async () => (await window.ontask.test.getDerived()).dueCards.length);
+      if (dueNow > 0) assert.match(body, /Next review\s+Due now/i, 'summary should say Due now when cards are due');
       assert.match(body, /one next step/i);
       assert.match(body, /you planned/i);
       assert.ok(!/lazy|bad|fail|shame/i.test(body), 'recap must not use shaming words');
@@ -474,7 +522,9 @@ async function main() {
       assert.ok(parsed.assignments.length >= 4);
       assert.ok(parsed.returns.length >= 1);
       const back = await page.evaluate((p) => window.ontask.test.importPackFrom(p), classPath);
-      assert.ok(back.summary.assignments >= 4);
+      assert.equal(back.summary.assignments, 0);
+      assert.equal(back.summary.cards, 0);
+      assert.equal(back.summary.alreadyImported, true);
       const workBack = await page.evaluate((p) => window.ontask.test.importPackFrom(p), workPath);
       assert.equal(workBack.summary.alreadyImported, true);
       await page.evaluate(() => window.ontask.test.setTeacherUnlocked(false));
@@ -530,7 +580,10 @@ async function main() {
         await noHorizontalOverflow(page, '320/' + v);
         if (v === 'today') {
           const heroBtn = await page.locator('.hero-actions .btn').first().boundingBox();
-          assert.ok(heroBtn && heroBtn.y + heroBtn.height <= 640, 'Today focus CTA should be clear of the bottom nav at 320 px, got ' + JSON.stringify(heroBtn));
+          const nav = await page.locator('.mobile-nav').boundingBox();
+          assert.ok(heroBtn && nav && heroBtn.y + heroBtn.height <= nav.y - 8, 'Today focus CTA should be clear of the bottom nav at 320 px, got button ' + JSON.stringify(heroBtn) + ' nav ' + JSON.stringify(nav));
+          const planTitle = await page.locator('.plan-title').first().boundingBox();
+          assert.ok(planTitle && planTitle.height >= 44, 'plan title tap target should be at least 44 px, got ' + JSON.stringify(planTitle));
           await shot(page, '33-mobile-today');
         }
         if (v === 'week') await shot(page, '34-mobile-week');
@@ -539,9 +592,12 @@ async function main() {
         if (v === 'settings') await shot(page, '37-mobile-settings');
       }
       await click(page, '[data-action="go"][data-view="today"]');
-      await click(page, '[data-action="openTask"][data-task-id="task_eng"]');
+      await click(page, '.hero-actions [data-action="openTask"]');
       await page.waitForSelector('.task-modal');
       await noHorizontalOverflow(page, '320/task-modal');
+      await click(page, '[data-action="setTaskTab"][data-tab="practise"]');
+      const stepCheck = await page.locator('.step-check').first().boundingBox();
+      assert.ok(stepCheck && stepCheck.width >= 43.5 && stepCheck.height >= 43.5, 'step checkbox tap target should be at least 44 px, got ' + JSON.stringify(stepCheck));
       await shot(page, '38-mobile-task');
       await click(page, '[data-action="closeModal"]');
       await resize(app, 768, 900);
@@ -589,6 +645,10 @@ async function main() {
       await click(page2, '[data-action="go"][data-view="progress"]');
       await waitText(page2, 'By assignment');
       await waitText(page2, '0 min');
+      await waitText(page2, 'No tasks yet.');
+      assert.ok(await page2.locator('.progress-page [data-action="addTask"]').count() >= 1, 'empty Progress should offer Add task');
+      await page2.evaluate(() => { const s = document.querySelector('.progress-main .section'); if (s) s.scrollIntoView({ block: 'start' }); });
+      await page2.waitForTimeout(200);
       await shot(page2, '42-empty-progress');
       await click(page2, '[data-action="go"][data-view="teacher"]');
       await fill(page2, '#teacher-code', code);
@@ -597,6 +657,45 @@ async function main() {
       await shot(page2, '43-empty-teacher');
       assert.deepEqual(errors2, []);
     } finally { await app2.close(); }
+  });
+
+  await test('practise and summary: equal time matches the plan; a new card is due now and counted once in Week', async () => {
+    const { app: app3, page: page3, errors: errors3 } = await launch({ selector: '.onboard' });
+    try {
+      await click(page3, '[data-action="onboardStart"]');
+      const code = (await page3.locator('[data-testid="setup-code"]').innerText()).trim();
+      await click(page3, '[data-action="onboardWritten"]');
+      await fill(page3, '#ob-code', code);
+      await fill(page3, '#ob-name', 'Shaurjesh');
+      await fill(page3, '#ob-class', 'Year 11');
+      await click(page3, 'form[data-form="onboard"] button[type="submit"]');
+      await page3.waitForSelector('.app-shell', { timeout: 10000 });
+      const taskId = await page3.evaluate(async () => {
+        const t = await window.ontask.saveAssignment({ title: 'Five minute task', estimateMin: 5 }, false);
+        await window.ontask.addCard({ assignmentId: t.id, front: 'One question', back: 'One answer' });
+        return t.id;
+      });
+      await click(page3, '[data-action="go"][data-view="week"]');
+      await waitText(page3, 'card review');
+      const reviews = await page3.locator('.week-col.is-today .week-item-review strong').allInnerTexts();
+      assert.deepEqual(reviews, ['1 card review'], 'a new card with no due date should count once on Today in Week');
+      await page3.evaluate(async (id) => { await window.ontask.startSession({ assignmentId: id, plannedMin: 5 }); }, taskId);
+      await page3.waitForSelector('.lock-screen', { timeout: 10000 });
+      await page3.evaluate(() => window.ontask.test.advance(300));
+      await page3.waitForSelector('.recall-screen', { timeout: 10000 });
+      await fill(page3, '#recall-note', 'One idea from the task.');
+      await fill(page3, '#teach-back', 'I can say it in my own words.');
+      await click(page3, 'form[data-form="recall"] button[type="submit"]');
+      await page3.waitForSelector('.summary-page', { timeout: 10000 });
+      const summaryText = await text(page3);
+      assert.match(summaryText, /Next review\s+Due now/i, 'summary should say Due now when a new card is waiting');
+      await click(page3, '[data-action="goToday"]');
+      await click(page3, '[data-action="openTask"][data-task-id="' + taskId + '"]');
+      await page3.waitForSelector('.task-modal');
+      await click(page3, '[data-action="setTaskTab"][data-tab="practise"]');
+      await waitText(page3, 'That matches your plan.');
+      assert.deepEqual(errors3, []);
+    } finally { await app3.close(); }
   });
 
   const failed = results.filter(r => !r.ok);

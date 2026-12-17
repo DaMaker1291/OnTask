@@ -518,3 +518,86 @@ test('a work pack carries weekly self-checks into a fresh workspace', () => {
   teacher.importWorkPack(newer, NOW + 10 * MIN);
   assert.equal(teacher.state.weeklyChecks[key].note, 'Newer note from the student.');
 });
+
+test('class packs keep and update card reasons, reject empty packs and count only changes', () => {
+  const teacher = fresh();
+  const a = addTeacherTask(teacher);
+  teacher.addCard({ id: 'c1', assignmentId: a.id, front: 'Q', back: 'A', reason: 'Because of the key idea.' }, 'teacher', NOW);
+  const student = fresh();
+  const first = student.importClassPack(teacher.exportClassPack(NOW + 1000), NOW + 2000);
+  assert.equal(first.cards, 1);
+  assert.equal(student.state.cards[0].reason, 'Because of the key idea.');
+  const again = student.importClassPack(teacher.exportClassPack(NOW + 3000), NOW + 4000);
+  assert.deepEqual(again, { assignments: 0, cards: 0, returns: 0 });
+  teacher.updateCard('c1', { reason: 'A clearer reason.' }, NOW + 5000);
+  const changed = student.importClassPack(teacher.exportClassPack(NOW + 6000), NOW + 7000);
+  assert.equal(changed.cards, 1);
+  assert.equal(student.state.cards[0].reason, 'A clearer reason.');
+  assert.throws(() => student.importClassPack({ format: 'ontask-class', version: 1, assignments: [], cards: [], returns: [] }, NOW + 8000), /class pack is empty/);
+});
+
+test('teacher students show imported focus stats and help-only students', () => {
+  const student = fresh();
+  const a = addTeacherTask(student);
+  student.startSession({ assignmentId: a.id, plannedMin: 5 }, NOW);
+  student.tickSession(NOW + 5 * MIN, { onTask: true, appName: 'OnTask' });
+  student.authorizeRecall(NOW + 5 * MIN, 'completed');
+  student.finishSession({ recallNote: 'I remember.', teachBack: 'My words.' }, NOW + 5 * MIN + 1000);
+  student.submitWork({ assignmentId: a.id, text: 'My answer.' }, NOW + 6 * MIN);
+  const work = student.exportWorkPack(NOW + 7 * MIN);
+  const teacher = fresh();
+  teacher.importClassPack(student.exportClassPack(NOW + 7 * MIN), NOW + 8 * MIN);
+  teacher.importWorkPack(work, NOW + 9 * MIN);
+  teacher.state.helpRequests.push({ id: 'h_help_only', assignmentId: a.id, studentName: 'Help Only', text: 'Stuck on step 2.', createdAt: NOW + 10 * MIN, resolvedAt: null });
+  const d = teacher.derive(NOW + 11 * MIN);
+  const sb = d.teacher.students.find(x => x.name === 'Shaurjesh');
+  assert.ok(sb);
+  assert.equal(sb.sessions, 1);
+  assert.equal(Math.round(sb.focusMinutes), 5);
+  assert.equal(sb.leaves, 0);
+  assert.equal(sb.submitted, 1);
+  const help = d.teacher.students.find(x => x.name === 'Help Only');
+  assert.ok(help);
+  assert.equal(help.sessions, 0);
+});
+
+test('re-teach time updates on a new relapse and clears when resolved', () => {
+  const e = fresh();
+  const a = addTeacherTask(e);
+  e.addCard({ id: 'c1', assignmentId: a.id, front: 'Q', back: 'A', reason: 'Why.' }, 'teacher', NOW);
+  e.reviewCard('c1', 'again', NOW + 1000, 'Shaurjesh');
+  e.reviewCard('c1', 'again', NOW + 2000, 'Shaurjesh');
+  e.reviewCard('c1', 'again', NOW + 3000, 'Shaurjesh');
+  assert.equal(e.derive(NOW + 3500).cards[0].progress.reteachAt, NOW + 3000);
+  e.resolveReteach('c1', true, NOW + 4000, 'Shaurjesh');
+  const done = e.derive(NOW + 4500).cards[0].progress;
+  assert.equal(done.reteachAt, null);
+  assert.equal(done.reteachDoneAt, NOW + 4000);
+  e.reviewCard('c1', 'again', NOW + 5000, 'Shaurjesh');
+  e.reviewCard('c1', 'again', NOW + 6000, 'Shaurjesh');
+  e.reviewCard('c1', 'again', NOW + 7000, 'Shaurjesh');
+  assert.equal(e.derive(NOW + 7500).cards[0].progress.reteachAt, NOW + 7000);
+  e.resolveReteach('c1', true, NOW + 8000, 'Shaurjesh');
+  const doneAgain = e.derive(NOW + 8500).cards[0].progress;
+  assert.equal(doneAgain.reteachAt, null);
+  assert.equal(doneAgain.reteachDoneAt, NOW + 8000);
+});
+
+test('work packs count added weekly self-checks and reject spaced or invalid URLs', () => {
+  const e = fresh();
+  const h = Engine.helpers;
+  assert.equal(h.normalizeUrl('not a url'), '');
+  assert.equal(h.normalizeUrl('https://not a url'), '');
+  assert.equal(h.normalizeUrl('https://exa mple.com/path'), '');
+  assert.equal(h.normalizeUrl('https://example.com/a b'), '');
+  assert.equal(h.normalizeUrl('bbc.co.uk/bitesize'), 'https://bbc.co.uk/bitesize');
+  const student = fresh();
+  const weekStart = student.derive(NOW).weekly.weekStart;
+  student.saveWeeklyCheck(weekStart, 'Phone in another room helped.', NOW + 6 * MIN);
+  const work = student.exportWorkPack(NOW + 7 * MIN);
+  const teacher = fresh();
+  const first = teacher.importWorkPack(work, NOW + 8 * MIN);
+  assert.equal(first.weeklyChecks, 1);
+  const second = teacher.importWorkPack(work, NOW + 9 * MIN);
+  assert.equal(second.weeklyChecks, 0);
+});

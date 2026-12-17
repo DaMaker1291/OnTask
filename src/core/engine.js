@@ -120,11 +120,12 @@
   }
   function normalizeUrl(input) {
     let s = String(input || '').trim();
-    if (!s) return '';
+    if (!s || /\s/.test(s)) return '';
     if (!/^[a-z][a-z0-9+.-]*:/i.test(s)) s = 'https://' + s;
     try {
       const u = new URL(s);
       if (u.protocol !== 'http:' && u.protocol !== 'https:') return '';
+      if (!u.hostname || /%/.test(u.hostname)) return '';
       return u.toString();
     } catch (e) { return ''; }
   }
@@ -626,7 +627,10 @@
         p.mistakeAt = t;
         p.mistakeResolvedAt = null;
         p.wrongStreak = (p.wrongStreak || 0) + 1;
-        if (p.wrongStreak >= 3) { p.reteach = true; p.reteachAt = p.reteachAt || t; p.reteachDoneAt = null; }
+        if (p.wrongStreak >= 3) {
+          if (!p.reteach) { p.reteach = true; p.reteachAt = t; }
+          p.reteachDoneAt = null;
+        }
       } else {
         p.wrongStreak = 0;
         if (p.mistake) { p.mistake = false; p.mistakeResolvedAt = t; }
@@ -660,7 +664,7 @@
       const card = this.getCard(cardId);
       const who = studentName || this.studentName();
       const p = ensureCardProgress(this.state, cardId, who, t);
-      p.reteach = !done; p.reteachAt = p.reteach ? (p.reteachAt || t) : p.reteachAt; p.reteachDoneAt = done ? t : null;
+      p.reteach = !done; p.reteachAt = done ? null : (p.reteachAt || t); p.reteachDoneAt = done ? t : null;
       if (done) p.wrongStreak = 0;
       p.updatedAt = t;
       this.touch(t);
@@ -946,6 +950,8 @@
     importClassPack(pack, now) {
       const t = nowMs(now);
       if (!pack || pack.format !== 'ontask-class' || Number(pack.version) !== 1) throw new Error('That file is not an OnTask class pack.');
+      const hasAny = ['assignments', 'cards', 'returns'].some(function (k) { return Array.isArray(pack[k]) && pack[k].length > 0; });
+      if (!hasAny) throw new Error('This class pack is empty. Export it again from Teacher view.');
       const summary = { assignments: 0, cards: 0, returns: 0 };
       if (pack.classId) this.state.meta.classId = String(pack.classId);
       if (pack.className) this.state.meta.className = str(pack.className, 80);
@@ -954,28 +960,37 @@
       (Array.isArray(pack.assignments) ? pack.assignments : []).forEach(function (inc) {
         if (!inc || !inc.id) return;
         const old = this.state.assignments.find(function (a) { return a.id === inc.id; });
-        const clean = cleanAssignment(Object.assign({}, inc, { source: 'teacher', createdBy: 'teacher', createdAt: old ? old.createdAt : (inc.createdAt || t), updatedAt: inc.updatedAt || t }));
+        const clean = cleanAssignment(Object.assign({}, inc, { source: 'teacher', createdBy: 'teacher', createdAt: old ? old.createdAt : (inc.createdAt || t), updatedAt: inc.updatedAt || (old ? old.updatedAt : t) }));
         if (old) {
           clean.studentProgress = normalizeProgress(old.studentProgress);
-          this.state.assignments[this.state.assignments.indexOf(old)] = clean;
+          const before = clone(old); delete before.studentProgress;
+          const after = clone(clean); delete after.studentProgress;
+          if (JSON.stringify(before) !== JSON.stringify(after)) {
+            this.state.assignments[this.state.assignments.indexOf(old)] = clean;
+            summary.assignments += 1;
+          }
         } else {
           clean.studentProgress = defaultProgress();
           this.state.assignments.push(clean);
+          summary.assignments += 1;
         }
-        summary.assignments += 1;
       }, this);
       const validAssignments = {};
       this.state.assignments.forEach(function (a) { validAssignments[a.id] = a; });
       (Array.isArray(pack.cards) ? pack.cards : []).forEach(function (inc) {
         if (!inc || !inc.id || !validAssignments[inc.assignmentId] || inc.source === 'student') return;
-        const clean = cleanCard({ id: inc.id, assignmentId: inc.assignmentId, front: inc.front, back: inc.back, source: 'teacher', createdAt: inc.createdAt || t, updatedAt: inc.updatedAt || t });
+        const clean = cleanCard({ id: inc.id, assignmentId: inc.assignmentId, front: inc.front, back: inc.back, reason: inc.reason, source: 'teacher', createdAt: inc.createdAt || t, updatedAt: inc.updatedAt || t });
         const old = this.state.cards.find(function (c) { return c.id === clean.id; });
         if (old) {
-          old.assignmentId = clean.assignmentId; old.front = clean.front; old.back = clean.back; old.updatedAt = clean.updatedAt;
+          const changed = old.assignmentId !== clean.assignmentId || old.front !== clean.front || old.back !== clean.back || (old.reason || '') !== clean.reason || old.source !== 'teacher';
+          if (changed) {
+            old.assignmentId = clean.assignmentId; old.front = clean.front; old.back = clean.back; old.reason = clean.reason; old.source = 'teacher'; old.updatedAt = clean.updatedAt;
+            summary.cards += 1;
+          }
         } else {
           this.state.cards.push(clean);
+          summary.cards += 1;
         }
-        summary.cards += 1;
       }, this);
       (Array.isArray(pack.returns) ? pack.returns : []).forEach(function (r) {
         if (!r || r.studentName !== who || !validAssignments[r.assignmentId]) return;
@@ -1001,7 +1016,7 @@
       if (!pack || pack.format !== 'ontask-work' || Number(pack.version) !== 1) throw new Error('That file is not an OnTask work pack.');
       const who = str(pack.studentName, 80);
       if (!who) throw new Error('The work pack does not say who did the work.');
-      const summary = { assignments: 0, submissions: 0, sessions: 0, cards: 0, helpRequests: 0, progress: 0, skipped: 0 };
+      const summary = { assignments: 0, submissions: 0, sessions: 0, cards: 0, helpRequests: 0, progress: 0, weeklyChecks: 0, skipped: 0 };
       // A work pack can carry the class assignment definitions, so a teacher with a fresh workspace can still open the work.
       (Array.isArray(pack.assignments) ? pack.assignments : []).forEach(function (inc) {
         if (!inc || !inc.id) return;
@@ -1113,7 +1128,11 @@
       Object.keys(pack.weeklyChecks || {}).forEach(function (k) {
         const inc = pack.weeklyChecks[k]; if (!inc || typeof inc !== 'object') return;
         const cur = this.state.weeklyChecks[k];
-        if (!cur || (Number(inc.savedAt) || 0) >= (Number(cur.savedAt) || 0)) this.state.weeklyChecks[k] = clone(inc);
+        if (!cur || (Number(inc.savedAt) || 0) >= (Number(cur.savedAt) || 0)) {
+          const changed = !cur || cur.note !== inc.note || cur.savedAt !== inc.savedAt;
+          this.state.weeklyChecks[k] = clone(inc);
+          if (changed) summary.weeklyChecks += 1;
+        }
       }, this);
       // count items that could not be matched to a class assignment
       ['progress', 'submissions', 'sessions'].forEach(function (key) {
@@ -1275,12 +1294,13 @@
       const studentsMap = {};
       const addStudent = function (name) { if (!name) return; if (!studentsMap[name]) studentsMap[name] = { name: name }; };
       if (this.state.meta.studentName && completed.length) addStudent(who);
-      this.state.submissions.forEach(function (s) { if (s.studentName !== who || s) addStudent(s.studentName); });
+      this.state.submissions.forEach(function (s) { addStudent(s.studentName); });
       this.state.sessions.forEach(function (s) { addStudent(s.studentName); });
+      this.state.helpRequests.forEach(function (h) { addStudent(h.studentName); });
       const teacherAssignments = this.state.assignments.filter(function (a) { return a.source === 'teacher'; }).map(function (a) { return this.taskView(a, who, t); }, this);
       // Rows per student for each assignment. On a teacher Mac the imported packs supply the students.
       const students = Object.keys(studentsMap).map(function (name) {
-        const sessions = completed.filter(function (s) { return s.studentName === name; });
+        const sessions = this.state.sessions.filter(function (s) { return s.studentName === name; });
         const subs = this.state.submissions.filter(function (s) { return s.studentName === name; });
         return { name: name, focusMinutes: round1(sessions.reduce(function (sum, s) { return sum + s.onTaskSeconds; }, 0) / 60), sessions: sessions.length, leaves: sessions.reduce(function (sum, s) { return sum + s.leaveCount; }, 0), submitted: subs.filter(function (s) { return s.mark !== 'done'; }).length, done: subs.filter(function (s) { return s.mark === 'done'; }).length };
       }, this).sort(function (a, b) { return a.name.localeCompare(b.name); });

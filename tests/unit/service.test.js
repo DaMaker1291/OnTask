@@ -237,7 +237,9 @@ test('packs need the right permissions and round-trip through files', async () =
   const w = await svc.testExportPackTo('work', workPath);
   assert.equal(w.format, 'ontask-work');
   const back = await svc.testImportPackFrom(classPath);
-  assert.ok(back.summary.assignments >= 4);
+  assert.equal(back.summary.assignments, 0);
+  assert.equal(back.summary.cards, 0);
+  assert.equal(back.summary.alreadyImported, true);
   const other = makeService({ dataDir: tmpDir() });
   other.svc.importPack(JSON.parse(fs.readFileSync(classPath, 'utf8')));
   await other.svc.testSetTeacherUnlocked(true);
@@ -364,6 +366,9 @@ test('guard script backs off and uninstall removes the agent cleanly', () => {
   assert.match(script, /WAIT=\$\(\(WAIT \* 2\)\)/);
   assert.match(script, /sleep "\$WAIT"/);
   assert.match(script, /while \[ -f "\$MARKER" \]/);
+  assert.match(script, /RUN=\$\(\(RUN \+ 1\)\)/);
+  assert.match(script, /"\$RUN" -ge 30 \]; then WAIT=1/);
+  assert.match(script, /RUN=0/);
   const plist = guard.buildPlist({ label: guard.LABEL, scriptPath: '/tmp/guard.sh', markerPath: '/tmp/marker', logPath: '/tmp/log' });
   assert.match(plist, /PathState/);
   assert.match(plist, /app\.ontask\.guard/);
@@ -457,4 +462,60 @@ test('confusing and re-teach actions persist and broadcast', () => {
   const p = Object.values(raw.cardProgress).find(x => x.cardId === cardId);
   assert.equal(p.confusing, true);
   assert.equal(p.reteachDoneAt > 0, true);
+});
+
+test('class cards need the unlock code to edit or delete; own cards stay student-owned', () => {
+  const { svc } = seeded();
+  const teacherCard = svc.engine.state.cards.find(c => c.source === 'teacher' && c.assignmentId === 'task_eng');
+  assert.ok(teacherCard);
+  assert.throws(() => svc.updateCard(teacherCard.id, { front: 'Changed' }), /unlock code/);
+  assert.throws(() => svc.deleteCard(teacherCard.id), /unlock code/);
+  assert.throws(() => svc.addCard({ id: teacherCard.id, assignmentId: 'task_eng', front: 'Changed', back: 'Answer' }), /unlock code/);
+  assert.throws(() => svc.addCard({ assignmentId: 'task_eng', front: 'Not unlocked', back: 'Answer' }, true), /unlock code/);
+  const own = svc.addCard({ assignmentId: 'task_eng', front: 'My card', back: 'My answer' });
+  assert.equal(own.source, 'student');
+  assert.equal(svc.unlockTeacher(TEST_CODE).ok, true);
+  const stillOwn = svc.addCard({ assignmentId: 'task_eng', front: 'Student while unlocked', back: 'Answer' });
+  assert.equal(stillOwn.source, 'student');
+  const classCard = svc.addCard({ assignmentId: 'task_eng', front: 'Class card', back: 'Class answer', reason: 'Why.' }, true);
+  assert.equal(classCard.source, 'teacher');
+  assert.throws(() => svc.updateCard(classCard.id, { front: 'Student edit' }, false), /unlock code/);
+  assert.throws(() => svc.deleteCard(classCard.id, false), /unlock code/);
+  svc.updateCard(classCard.id, { front: 'Teacher edit' }, true);
+  assert.equal(svc.engine.getCard(classCard.id).front, 'Teacher edit');
+  svc.lockTeacher();
+  assert.throws(() => svc.updateCard(classCard.id, { front: 'Nope' }, true), /unlock code/);
+  assert.throws(() => svc.deleteCard(classCard.id, true), /unlock code/);
+  svc.unlockTeacher(TEST_CODE);
+  svc.deleteCard(classCard.id, true);
+  assert.equal(svc.engine.state.cards.some(c => c.id === classCard.id), false);
+});
+
+test('class packs reject empty files and report when a re-import changes nothing', () => {
+  const { svc } = seeded();
+  svc.unlockTeacher(TEST_CODE);
+  const empty = { format: 'ontask-class', version: 1, assignments: [], cards: [], returns: [] };
+  assert.throws(() => svc.importPack(empty), /class pack is empty/);
+  const pack = JSON.parse(JSON.stringify(svc.exportPack('class')));
+  const back = svc.importPack(pack);
+  assert.equal(back.alreadyImported, true);
+  assert.equal(back.assignments, 0);
+  assert.equal(back.cards, 0);
+});
+
+test('a work pack that adds a weekly self-check is imported and counted', () => {
+  const student = seeded();
+  const weekStart = student.svc.getSnapshot().derived.weekly.weekStart;
+  student.svc.saveWeeklyCheck(weekStart, 'Phone in another room helped.');
+  const work = student.svc.exportPack('work');
+  const { svc: teacher } = makeService();
+  const { code } = teacher.createSetupCode();
+  teacher.completeSetup({ codeConfirm: code, studentName: 'Ms Patel', className: 'Staff', teacherName: 'Ms Patel' });
+  assert.equal(teacher.unlockTeacher(code).ok, true);
+  const first = teacher.importPack(work);
+  assert.equal(first.weeklyChecks, 1);
+  assert.notEqual(first.alreadyImported, true);
+  const second = teacher.importPack(work);
+  assert.equal(second.weeklyChecks, 0);
+  assert.equal(second.alreadyImported, true);
 });

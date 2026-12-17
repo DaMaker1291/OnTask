@@ -129,6 +129,7 @@ function setLockMode(lock) {
     normalBounds = win.getBounds();
     try {
       win.setResizable(true);
+      win.setMinimizable(false);
       if (IS_MAC) win.setKiosk(true); else win.setFullScreen(true);
       win.setAlwaysOnTop(true, 'screen-saver', 1);
       try { win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true }); } catch (e) {}
@@ -148,6 +149,7 @@ function setLockMode(lock) {
       win.setAlwaysOnTop(false);
       try { win.setVisibleOnAllWorkspaces(false); } catch (e) {}
       win.setResizable(true);
+      try { win.setMinimizable(true); } catch (e) {}
       if (normalBounds) win.setBounds(normalBounds);
       win.show();
       win.focus();
@@ -187,6 +189,13 @@ function createWindow() {
       event.preventDefault();
       ensureFront();
     }
+  });
+  // Keep the lock visible. The window may hide without a session, or hide on purpose for a study app.
+  win.on('minimize', () => {
+    if (!TEST_MODE && lockMode && service && !service.windowHidden) ensureFront();
+  });
+  win.on('hide', () => {
+    if (!TEST_MODE && lockMode && service && !service.windowHidden) ensureFront();
   });
   win.on('closed', () => { win = null; });
   win.webContents.once('did-finish-load', () => {
@@ -328,6 +337,9 @@ app.whenReady().then(() => {
   app.on('activate', () => {
     if (!win) createWindow();
     else { win.show(); if (lockMode || (service && service.hasActiveSession())) ensureFront(); }
+  });
+  app.on('hide', () => {
+    if (!TEST_MODE && lockMode && service && !service.windowHidden) ensureFront();
   });
 });
 

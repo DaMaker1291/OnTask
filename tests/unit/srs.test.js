@@ -59,8 +59,16 @@ test('plain labels say when a card comes back', () => {
   assert.equal(srs.plainLabel(NOW + 10 * DAY, NOW), 'on 24 Dec');
   assert.equal(srs.previewPlain({ stage: 0 }, 'again', NOW), 'in 10 min');
   assert.equal(srs.previewPlain({ stage: 0 }, 'good', NOW), 'tomorrow');
-  assert.equal(srs.previewPlain({ stage: 0 }, 'hard', NOW), 'today');
+  assert.equal(srs.previewPlain({ stage: 0 }, 'hard', NOW), 'in 12 hours');
+  assert.equal(srs.preview({ stage: 0 }, 'hard', NOW), '12 hours');
   assert.equal(srs.previewPlain({ stage: 0 }, 'easy', NOW), 'next on Thursday');
+});
+
+test('Hard and Good previews differ on the first step in the evening', () => {
+  const evening = new Date(2026, 11, 17, 19, 0, 0).getTime();
+  assert.equal(srs.previewPlain({ stage: 0 }, 'good', evening), 'tomorrow');
+  assert.equal(srs.previewPlain({ stage: 0 }, 'hard', evening), 'in 12 hours');
+  assert.notEqual(srs.preview({ stage: 0 }, 'hard', evening), srs.preview({ stage: 0 }, 'good', evening));
 });
 
 test('unknown rating throws', () => {

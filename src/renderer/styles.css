@@ -233,7 +233,7 @@ html.is-mac .mobile-top { padding-left: 78px; }
 .plan-knot.is-mint { background: var(--hero-accent); box-shadow: 0 0 0 4px rgba(106, 217, 186, .18); }
 .plan-main { flex: 1; min-width: 0; }
 .plan-meta { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .11em; color: var(--muted); margin: 0 0 3px; }
-.plan-title { display: block; background: none; border: 0; padding: 0; text-align: left; font-size: 16.5px; font-weight: 630; line-height: 1.35; color: var(--ink); letter-spacing: -0.005em; }
+.plan-title { display: inline-flex; align-items: center; min-height: 44px; max-width: 100%; background: none; border: 0; padding: 0; text-align: left; font-size: 16.5px; font-weight: 630; line-height: 1.35; color: var(--ink); letter-spacing: -0.005em; }
 button.plan-title:hover { color: var(--accent-strong); }
 .plan-title-static { margin: 0; }
 .plan-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 7px; }
@@ -315,7 +315,8 @@ button.plan-title:hover { color: var(--accent-strong); }
 .stat-tile-lead { background: radial-gradient(circle at 90% 10%, rgba(106, 217, 186, .2), transparent 45%), var(--hero-bg); color: var(--hero-ink); border-color: transparent; }
 .stat-tile-lead .stat-label, .stat-tile-lead .stat-note { color: var(--hero-muted); }
 .stat-tile-lead .stat-value { color: var(--hero-ink); }
-.stat-tile .stat-value { font-size: 36px; }
+.stat-tile .stat-value { font-size: clamp(24px, 2.2vw, 36px); white-space: nowrap; }
+.stat-tile .stat-value.stat-value-text { white-space: normal; }
 .stat-value-text { font-size: 26px !important; line-height: 1.15 !important; }
 .mistakes-card { background: color-mix(in srgb, var(--rust-bg) 36%, var(--surface)); border-color: color-mix(in srgb, var(--rust) 24%, var(--line)); }
 .mistakes-card .card-head { flex-wrap: wrap; gap: 10px; }
@@ -575,11 +576,13 @@ button.plan-title:hover { color: var(--accent-strong); }
 .lesson-block .btn { margin-top: 12px; }
 .lesson-foot { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 14px; }
 .step-list { list-style: none; margin: 0 0 14px; padding: 0; background: var(--bg); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
-.step-item { display: flex; align-items: center; gap: 12px; padding: 11px 14px; border-bottom: 1px solid var(--line); }
+.step-item { display: flex; align-items: center; gap: 8px; padding: 4px 14px 4px 4px; border-bottom: 1px solid var(--line); }
 .step-item:last-child { border-bottom: 0; }
-.step-check { width: 24px; height: 24px; border-radius: 8px; border: 1.5px solid var(--line-strong); background: var(--surface); display: grid; place-items: center; cursor: pointer; color: var(--accent-ink); flex-shrink: 0; padding: 0; }
-.step-check:hover { border-color: var(--accent); }
-.step-item.is-done .step-check { background: var(--accent); border-color: var(--accent); }
+.step-check { position: relative; width: 44px; height: 44px; border: 0; background: transparent; display: grid; place-items: center; cursor: pointer; color: var(--accent-ink); flex-shrink: 0; padding: 0; border-radius: 12px; }
+.step-check::before { content: ''; position: absolute; width: 24px; height: 24px; border-radius: 8px; border: 1.5px solid var(--line-strong); background: var(--surface); box-sizing: border-box; }
+.step-check:hover::before { border-color: var(--accent); }
+.step-item.is-done .step-check::before { background: var(--accent); border-color: var(--accent); }
+.step-check .icon { position: relative; z-index: 1; }
 .step-title { flex: 1; font-size: 14.5px; line-height: 1.4; }
 .step-item.is-done .step-title { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--line-strong); }
 .step-est { font-size: 12.5px; color: var(--muted); white-space: nowrap; }
@@ -1231,5 +1234,49 @@ button.plan-title:hover { color: var(--accent-strong); }
   .unscheduled-list { flex-direction: column; }
   .unscheduled-item { width: 100%; }
   .theme-option { flex: 1; justify-content: center; }
+}
+
+/* Very small screens: keep the Today call to action clear of the fixed nav and keep focus screens whole. */
+@media (max-width: 400px) {
+  .today-page .page-head { margin-bottom: 12px; gap: 8px; }
+  .today-page .page-title { font-size: 28px; line-height: 1.06; }
+  .today-page .lede { font-size: 13.5px; line-height: 1.4; }
+  .today-page .hero { padding: 14px; border-radius: 20px; }
+  .today-page .hero-kicker { font-size: 11px; }
+  .today-page .hero-title { font-size: 23px; line-height: 1.14; margin: 6px 0; }
+  .today-page .hero-reason { font-size: 13px; line-height: 1.4; margin-bottom: 8px; }
+  .today-page .meta-row { gap: 5px; }
+  .today-page .meta-row .chip { height: 25px; font-size: 11.5px; padding: 0 7px; }
+  .today-page .hero-actions { margin-top: 10px; gap: 7px; }
+  .today-page .hero-actions .btn { height: 44px; min-height: 44px; }
+  .stat-tile .stat-value { font-size: 22px; letter-spacing: -0.01em; white-space: nowrap; }
+  .lock-main { padding: 2px 12px 8px; }
+  .lock-subject { margin-bottom: 4px; }
+  .lock-title { font-size: 21px; }
+  .lock-step { margin-top: 6px; font-size: 12px; }
+  .lock-ring-wrap { width: 132px; margin: 2px auto 0; }
+  .lock-time-value { font-size: 40px; }
+  .lock-encourage { display: none; }
+  .lock-actions { gap: 6px; margin-top: 4px; }
+  .lock-actions .btn { min-height: 42px; height: 42px; }
+  .lock-tools-wrap { margin-top: 8px; }
+  .lock-tools { gap: 5px; }
+  .lock-tool { height: 38px; padding: 0 9px; font-size: 11.5px; }
+  .lock-foot { padding: 7px 12px 9px; font-size: 10.5px; gap: 4px 10px; }
+  .lock-top { padding: 9px 12px; }
+  .recall-main { padding: 8px 12px 14px; align-items: flex-start; }
+  .recall-card { padding: 16px 12px; border-radius: 20px; }
+  .recall-title { font-size: 23px; margin: 5px 0 6px; }
+  .recall-lede { font-size: 13.5px; line-height: 1.45; margin-bottom: 12px; }
+  .recall-textarea { min-height: 64px; padding: 9px 11px; font-size: 14.5px; }
+  .strict-card { padding: 20px 14px; }
+  .strict-title { font-size: 24px; }
+  .strict-countdown { font-size: 46px; }
+}
+
+@media (max-height: 700px) {
+  .lock-screen, .recall-screen, .strict-screen { scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .3) transparent; }
+  .lock-screen::-webkit-scrollbar, .recall-screen::-webkit-scrollbar, .strict-screen::-webkit-scrollbar { display: block; width: 6px; }
+  .lock-screen::-webkit-scrollbar-thumb, .recall-screen::-webkit-scrollbar-thumb, .strict-screen::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, .28); border-radius: 999px; }
 }
 

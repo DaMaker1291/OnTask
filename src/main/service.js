@@ -419,16 +419,26 @@ class OnTaskService {
     this.engine.setSelfTaskDone(assignmentId, !!done, this.now());
     this._persist(true); this._broadcastState(); return { ok: true };
   }
-  addCard(input) {
-    const source = this.flags.teacherUnlocked ? 'teacher' : 'student';
-    const card = this.engine.addCard(input, source, this.now());
+  addCard(input, asTeacher) {
+    if (asTeacher && !this.flags.teacherUnlocked) throw new Error('Enter the unlock code to change class cards.');
+    const x = input || {};
+    const existing = x.id ? this.engine.state.cards.find((c) => c.id === x.id) : null;
+    if (existing && existing.source === 'teacher' && !(asTeacher && this.flags.teacherUnlocked)) throw new Error('Enter the unlock code to edit class cards.');
+    const source = asTeacher && this.flags.teacherUnlocked ? 'teacher' : 'student';
+    const card = this.engine.addCard(x, source, this.now());
     this._persist(true); this._broadcastState(); return card;
   }
-  updateCard(cardId, patch) {
+  updateCard(cardId, patch, asTeacher) {
+    if (asTeacher && !this.flags.teacherUnlocked) throw new Error('Enter the unlock code to change class cards.');
+    const existing = this.engine.getCard(cardId);
+    if (existing.source === 'teacher' && !(asTeacher && this.flags.teacherUnlocked)) throw new Error('Enter the unlock code to edit class cards.');
     const card = this.engine.updateCard(cardId, patch || {}, this.now());
     this._persist(true); this._broadcastState(); return card;
   }
-  deleteCard(cardId) {
+  deleteCard(cardId, asTeacher) {
+    if (asTeacher && !this.flags.teacherUnlocked) throw new Error('Enter the unlock code to remove class cards.');
+    const existing = this.engine.getCard(cardId);
+    if (existing.source === 'teacher' && !(asTeacher && this.flags.teacherUnlocked)) throw new Error('Enter the unlock code to remove class cards.');
     this.engine.deleteCard(cardId, this.now());
     this._persist(true); this._broadcastState(); return { ok: true };
   }
@@ -545,12 +555,15 @@ class OnTaskService {
   importPack(pack) {
     if (!pack || typeof pack !== 'object') throw new Error('That file is not an OnTask pack.');
     let summary;
-    if (pack.format === 'ontask-class') summary = this.engine.importClassPack(pack, this.now());
-    else if (pack.format === 'ontask-work') {
+    if (pack.format === 'ontask-class') {
+      summary = this.engine.importClassPack(pack, this.now());
+      const total = (summary.assignments || 0) + (summary.cards || 0) + (summary.returns || 0);
+      if (total === 0) summary.alreadyImported = true;
+    } else if (pack.format === 'ontask-work') {
       if (!this.flags.teacherUnlocked) throw new Error('Enter the unlock code to open Teacher view before importing a work pack.');
       summary = this.engine.importWorkPack(pack, this.now());
-      const total = (summary.assignments || 0) + (summary.submissions || 0) + (summary.sessions || 0) + (summary.cards || 0) + (summary.helpRequests || 0) + (summary.progress || 0);
-      const hasContent = ['assignments', 'submissions', 'sessions', 'cards', 'teacherCards', 'helpRequests'].some(k => Array.isArray(pack[k]) && pack[k].length) || Object.keys(pack.progress || {}).length > 0;
+      const total = (summary.assignments || 0) + (summary.submissions || 0) + (summary.sessions || 0) + (summary.cards || 0) + (summary.helpRequests || 0) + (summary.progress || 0) + (summary.weeklyChecks || 0);
+      const hasContent = ['assignments', 'submissions', 'sessions', 'cards', 'teacherCards', 'helpRequests'].some(k => Array.isArray(pack[k]) && pack[k].length) || Object.keys(pack.progress || {}).length > 0 || Object.keys(pack.cardProgress || {}).length > 0 || Object.keys(pack.weeklyChecks || {}).length > 0;
       if (total === 0 && !hasContent) throw new Error('This work pack has no work that matches this class. Import the class pack first, or check that it is the right file.');
       if (total === 0) summary.alreadyImported = true;
     } else throw new Error('That file is not an OnTask pack.');

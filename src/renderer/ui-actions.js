@@ -189,6 +189,7 @@ function taskTabContent(t, tab, teacherMode, cards, raw) {
     const est = t.estimateMin || 0, act = t.focusMinutes || 0, max = Math.max(est, act, 1);
     let compareCopy;
     if (t.sessionCount === 0) compareCopy = 'You planned ' + fmtMin(est) + '. No focus time yet. Start when you are ready.';
+    else if (Math.round(act) === Math.round(est)) compareCopy = 'You planned ' + fmtMin(est) + ' and have focused ' + fmtMin(act) + ' across ' + t.sessionCount + (t.sessionCount === 1 ? ' session' : ' sessions') + '. That matches your plan.';
     else if (act > est) compareCopy = 'You planned ' + fmtMin(est) + ' and have focused ' + fmtMin(act) + ' across ' + t.sessionCount + (t.sessionCount === 1 ? ' session' : ' sessions') + '. That is ' + fmtMin(act - est) + ' more than planned. Big tasks often take longer.';
     else compareCopy = 'You planned ' + fmtMin(est) + ' and have focused ' + fmtMin(act) + ' across ' + t.sessionCount + (t.sessionCount === 1 ? ' session' : ' sessions') + '. That is ' + fmtMin(est - act) + ' less than planned so far. ' + fmtMin(est - act) + ' still to go, or stop when the thinking is done.';
     html += '<div class="compare-card"><p class="eyebrow">Plan and real time</p><p class="compare-copy">' + esc(compareCopy) + '</p><div class="compare-row"><span>Estimate</span><div class="compare-track"><div class="compare-fill is-estimate" style="width:' + Math.max(3, Math.round(est / max * 100)) + '%"></div></div><strong>' + fmtMin(est) + '</strong></div><div class="compare-row"><span>Focused</span><div class="compare-track"><div class="compare-fill is-focus" style="width:' + Math.max(act > 0 ? 3 : 0, Math.round(act / max * 100)) + '%"></div></div><strong>' + fmtMin(act) + '</strong></div></div>';
@@ -208,7 +209,7 @@ function taskTabContent(t, tab, teacherMode, cards, raw) {
   // space
   let html = '<div class="space-intro"><div><p class="eyebrow">Review over time</p><h3 class="subhead-title">Come back at 1, 3, 7, 16, 35 and 60 days.</h3><p class="section-copy">Good moves a card one step along. Easy moves it further. Hard brings it back sooner. A missed card returns in 10 minutes and joins <strong>Mistakes to fix</strong>.</p></div><button type="button" class="btn btn-secondary" data-action="addCardFromTask" data-task-id="' + attr(t.id) + '">' + icon('plus', 17) + 'Add flashcard</button></div>';
     html += '<div class="space-timeline" aria-label="Review intervals">' + [['1', 'day'], ['3', 'days'], ['7', 'days'], ['16', 'days'], ['35', 'days'], ['60', 'days']].map(x => '<div class="space-step"><span class="space-dot"></span><strong>' + x[0] + '</strong><small>' + x[1] + '</small></div>').join('') + '</div>';
-    if (cards.length) html += '<ul class="card-admin-list">' + cards.map(c => '<li class="card-admin-row"><div class="card-admin-copy"><p class="card-admin-front">' + esc(c.front) + '</p><p class="card-admin-back">' + esc(c.back) + '</p></div><div class="card-admin-meta">' + stageDots(c) + '<span class="due-pill' + (c.progress.mistake ? ' is-mistake' : '') + '">' + (c.progress.mistake ? 'Mistake · ' : '') + esc(fmtReviewDue(c.progress.dueAt, now)) + '</span><button type="button" class="icon-btn" data-action="editCardFromTask" data-task-id="' + attr(t.id) + '" data-card-id="' + attr(c.id) + '" aria-label="Edit card"><span>' + icon('edit', 16) + '</span></button></div></li>').join('') + '</ul>';
+    if (cards.length) html += '<ul class="card-admin-list">' + cards.map(c => '<li class="card-admin-row"><div class="card-admin-copy"><p class="card-admin-front">' + esc(c.front) + '</p><p class="card-admin-back">' + esc(c.back) + '</p></div><div class="card-admin-meta">' + stageDots(c) + '<span class="due-pill' + (c.progress.mistake ? ' is-mistake' : '') + '">' + (c.progress.mistake ? 'Mistake · ' : '') + esc(fmtReviewDue(c.progress.dueAt, now)) + '</span>' + (teacherMode || c.source === 'student' ? '<button type="button" class="icon-btn" data-action="editCardFromTask" data-task-id="' + attr(t.id) + '" data-card-id="' + attr(c.id) + '" aria-label="Edit card"><span>' + icon('edit', 16) + '</span></button>' : '') + '</div></li>').join('') + '</ul>';
     else html += '<div class="inline-empty"><p>No flashcards yet. Add one small question to start the reviews over time.</p><button type="button" class="btn btn-primary btn-sm" data-action="addCardFromTask" data-task-id="' + attr(t.id) + '">Add first flashcard</button></div>';
     return html;
 }
@@ -389,7 +390,7 @@ function reviewModalHtml() {
     const total = r.answered;
     const again = r.results.again;
     return '<div class="modal-backdrop"><section class="modal review-modal" role="dialog" aria-modal="true" aria-labelledby="review-title" tabindex="-1"><header class="review-head"><div><p class="eyebrow">Review complete</p><p class="review-count">' + total + (total === 1 ? ' answer' : ' answers') + '</p></div><button type="button" class="icon-btn review-close" data-action="closeReview" aria-label="Close review" data-autofocus>' + icon('x', 22) + '</button></header>' +
-      '<div class="review-body review-done"><div class="review-done-mark">' + icon('check', 28) + '</div><h2 id="review-title" class="review-done-title">' + (r.mode === 'warmup' ? 'Warm-up done. Those mistakes are back in your memory.' : 'Review done. That is how memory grows.') + '</h2><p class="review-done-copy">' + (again ? again + (again === 1 ? ' card' : ' cards') + ' came back as Again and will return sooner.' : 'No cards needed an early return this time.') + ' The next reviews are set.</p>' +
+      '<div class="review-body review-done"><div class="review-done-mark">' + icon('check', 28) + '</div><h2 id="review-title" class="review-done-title">' + (r.mode === 'warmup' ? 'Warm-up done. Those mistakes are back in your memory.' : 'Review done. That is how memory grows.') + '</h2><p class="review-done-copy">' + (again ? again + (again === 1 ? ' card was' : ' cards were') + ' marked Again during this review.' : 'No cards needed an early return this time.') + ' The next reviews are set.</p>' +
       '<div class="review-result-grid"><div><strong>' + r.results.good + '</strong><span>Good</span></div><div><strong>' + r.results.easy + '</strong><span>Easy</span></div><div><strong>' + r.results.hard + '</strong><span>Hard</span></div><div><strong>' + r.results.again + '</strong><span>Again</span></div></div>' +
       '<div class="review-done-actions"><button type="button" class="btn btn-primary btn-lg" data-action="closeReview">' + (S.snap.flags.phase === 'locked' ? 'Back to focus' : 'Back to my day') + '</button>' + (S.snap.derived.mistakes.length ? '<button type="button" class="btn btn-secondary" data-action="reviewAgainMistakes">Practice remaining mistakes · ' + S.snap.derived.mistakes.length + '</button>' : '') + '</div></div></section></div>';
   }
@@ -472,7 +473,7 @@ function studyWebHtml() {
   } else {
     body = '<div class="studyweb-frame-wrap"><webview id="study-webview" class="studyweb-frame" partition="ontask-study" src="' + attr(st.url) + '" webpreferences="contextIsolation=yes,nodeIntegration=no,sandbox=yes"></webview><div id="studyweb-loading" class="studyweb-loading" role="status">Loading ' + esc(hostOfUrl(st.url)) + '…</div><p class="studyweb-error" id="studyweb-error" hidden></p></div>';
   }
-  return '<div class="studyweb-shell"><header class="studyweb-bar"><div class="studyweb-brand">' + logoMark(28) + '<span>Study web</span></div><form class="studyweb-form" data-form="studyWeb" novalidate><label class="sr-only" for="study-web-url">Web address</label><input class="input studyweb-url" id="study-web-url" name="url" type="text" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Type a web address, for example bbc.co.uk/bitesize" value="' + attr(st.status === 'blocked' ? '' : st.url) + '" data-autofocus><button type="submit" class="btn btn-lock-primary btn-sm">Open</button></form><button type="button" class="btn btn-lock-ghost btn-sm" data-action="studyWebClose">' + icon('x', 16) + 'Back to focus</button></header>' + warning + '<div class="studyweb-body">' + body + '</div><p class="studyweb-error" id="studyweb-error-global" role="alert" hidden></p></div>';
+  return '<div class="studyweb-shell"><header class="studyweb-bar"><div class="studyweb-brand">' + logoMark(28) + '<span>Study web</span></div><form class="studyweb-form" data-form="studyWeb" novalidate><label class="sr-only" for="study-web-url">Web address</label><input class="input studyweb-url" id="study-web-url" name="url" type="text" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Type a web address" value="' + attr(st.status === 'blocked' ? '' : st.url) + '" data-autofocus><button type="submit" class="btn btn-lock-primary btn-sm">Open</button></form><button type="button" class="btn btn-lock-ghost btn-sm" data-action="studyWebClose">' + icon('x', 16) + 'Back to focus</button></header>' + warning + '<div class="studyweb-body">' + body + '</div><p class="studyweb-error" id="studyweb-error-global" role="alert" hidden></p></div>';
 }
 function attachStudyWeb() {
   const wv = document.getElementById('study-webview'); if (!wv) return;
@@ -610,7 +611,11 @@ const actions = {
   },
   async onboardRestartCode(btn) { busyButton(btn, true); try { const res = await api.createSetupCode(); UI.onboard.code = res.code; UI.onboard.error = ''; UI.onboard.step = 2; renderOnboarding(); } catch (e) { UI.onboard.error = errText(e); renderOnboarding(); } },
   onboardWritten() { UI.onboard.step = 3; UI.onboard.error = ''; renderOnboarding(); const el = document.getElementById('ob-code'); if (el) el.focus(); },
-  onboardShowCode() { UI.onboard.step = 2; UI.onboard.error = ''; renderOnboarding(); },
+  onboardShowCode() {
+    const form = document.querySelector('form[data-form="onboard"]');
+    if (form && UI.onboard) UI.onboard.fields = { studentName: formVal(form, 'studentName'), className: formVal(form, 'className'), teacherName: formVal(form, 'teacherName') };
+    UI.onboard.step = 2; UI.onboard.error = ''; renderOnboarding();
+  },
   async onboardSample(btn) {
     busyButton(btn, true, 'Opening sample…');
     try { await api.startSample(); UI.onboard = null; await syncSnapshot(); }
@@ -674,7 +679,7 @@ const actions = {
   async deleteCard(btn) {
     if (!btn.dataset.confirmed) { btn.dataset.confirmed = '1'; btn.textContent = 'Tap again to delete'; return; }
     const m = UI.modal; if (!m || m.type !== 'cardEdit') return;
-    try { await api.deleteCard(btn.dataset.cardId); toast('Flashcard deleted.'); const ret = m.returnToTask; UI.modal = null; await syncSnapshot(); if (ret && taskById(ret.taskId)) openTask(ret.taskId, ret.tab, ret.teacherMode); else closeModal(); }
+    try { await api.deleteCard(btn.dataset.cardId, !!m.teacherMode); toast('Flashcard deleted.'); const ret = m.returnToTask; UI.modal = null; await syncSnapshot(); if (ret && taskById(ret.taskId)) openTask(ret.taskId, ret.tab, ret.teacherMode); else closeModal(); }
     catch (e) { setFormError(btn.closest('form'), errText(e)); }
   },
   async startReviewFromTask(btn) {
@@ -728,7 +733,7 @@ const actions = {
       const res = await api.importPack();
       if (res.canceled) return;
       const s = res.summary || {};
-      if (s.alreadyImported) { toast('This work pack is already up to date. Nothing new to import.'); return; }
+      if (s.alreadyImported) { toast('This pack is already up to date. Nothing new to import.'); return; }
       const bits = [];
       if (s.assignments) bits.push(plural(s.assignments, 'assignment'));
       if (s.cards) bits.push(plural(s.cards, 'card'));
@@ -736,6 +741,8 @@ const actions = {
       if (s.sessions) bits.push(plural(s.sessions, 'session'));
       if (s.helpRequests) bits.push(plural(s.helpRequests, 'help note'));
       if (s.progress) bits.push(plural(s.progress, 'progress update'));
+      if (s.weeklyChecks) bits.push(plural(s.weeklyChecks, 'weekly check'));
+      if (s.returns) bits.push(plural(s.returns, 'returned marking'));
       if (s.skipped) bits.push(plural(s.skipped, 'item') + ' skipped');
       toast('Imported ' + (bits.length ? bits.join(', ') : 'the pack') + '.');
     } catch (e) { toast(errText(e), 'error'); }
@@ -890,7 +897,7 @@ const forms = {
     if (!back) { setFormError(form, 'Add the answer for the back of the card.'); focusField(form, '#card-back'); return; }
     const btn = form.querySelector('button[type="submit"]'); busyButton(btn, true, 'Saving…');
     try {
-      await api.addCard({ id: m.cardId || undefined, assignmentId: m.assignmentId, front: front, back: back, reason: reason });
+      await api.addCard({ id: m.cardId || undefined, assignmentId: m.assignmentId, front: front, back: back, reason: reason }, !!m.teacherMode && !!(S.snap.flags && S.snap.flags.teacherUnlocked));
       await syncSnapshot();
       const ret = m.returnToTask; UI.modal = null;
       if (ret && taskById(ret.taskId)) openTask(ret.taskId, ret.tab, ret.teacherMode); else closeModal();
@@ -909,7 +916,7 @@ const forms = {
     const btn = form.querySelector('button[type="submit"]'); busyButton(btn, true, 'Sending…');
     try {
       await api.submitWork(payload);
-      UI.workDraft = {}; UI.workFile = null; UI.workDraft[taskId] = ''; persistDrafts();
+      delete UI.workDraft[taskId]; UI.workFile = null; persistDrafts();
       await syncSnapshot();
       toast('Work submitted with your focus and recall notes.');
       const ta = document.getElementById('work-text'); if (ta) ta.blur();
@@ -1068,6 +1075,12 @@ function handleTick(p) {
   const prevPhase = S.snap.flags.phase, prevRequires = S.snap.flags.requiresCode, prevWarning = JSON.stringify(S.snap.flags.warning || null);
   if (p.active) S.snap.data.activeSession = p.active;
   S.snap.flags.phase = p.phase; S.snap.flags.warning = p.warning; S.snap.flags.serverNow = p.serverNow; S.snap.flags.requiresCode = p.requiresCode; S.snap.flags.strictUntil = p.strictUntil; S.snap.flags.windowHidden = !!p.windowHidden;
+  if (p.phase === 'locked' && UI.studyWeb.open && p.warning && p.warning.kind === 'site') {
+    // A link inside Study web was blocked by the main process. Show the calm blocked page, not just a banner.
+    UI.studyWeb = { open: true, url: '', status: 'blocked', host: p.warning.appName, message: '' };
+    renderLock();
+    return;
+  }
   if (p.phase !== prevPhase) { renderApp(); return; }
   if (p.phase === 'locked' || p.phase === 'strictWait') {
     if ((p.requiresCode !== prevRequires) || (JSON.stringify(p.warning || null) !== prevWarning && !lockRoot.querySelector('[data-timer]') && p.phase === 'locked' && !UI.studyWeb.open)) { renderLock(); return; }
