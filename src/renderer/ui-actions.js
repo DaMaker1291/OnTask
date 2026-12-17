@@ -137,7 +137,7 @@ function taskModalHtml() {
     { key: 'learn', label: 'Learn', sub: 'The idea', done: ls.learn },
     { key: 'practise', label: 'Practise', sub: 'Try it', done: ls.practise },
     { key: 'recall', label: 'Recall', sub: 'Book closed', done: ls.recall },
-    { key: 'space', label: 'Space', sub: 'Spaced review', done: ls.space }
+    { key: 'space', label: 'Space', sub: 'Review over time', done: ls.space }
   ];
   const loopTabs = '<div class="loop-tabs" role="tablist" aria-label="Learning loop">' + tabs.map((x, i) => '<button type="button" role="tab" id="looptab-' + x.key + '" class="loop-tab' + (tab === x.key ? ' is-active' : '') + (x.done === 'done' || x.done === 'active' ? ' is-done' : '') + '" aria-selected="' + (tab === x.key) + '" aria-controls="loop-panel" data-action="setTaskTab" data-tab="' + x.key + '" data-focus-key="tab-' + x.key + '"><span class="loop-step">' + (x.done === 'done' || x.done === 'active' ? icon('check', 15) : (i + 1)) + '</span><span class="loop-tab-copy"><strong>' + x.label + '</strong><small>' + x.sub + '</small></span></button>').join('') + '</div>';
   const learnContent = '<div class="loop-panel" id="loop-panel" role="tabpanel" aria-labelledby="looptab-' + tab + '">' + taskTabContent(t, tab, teacherMode, cards, raw) + '</div>';
@@ -164,7 +164,7 @@ function taskTabContent(t, tab, teacherMode, cards, raw) {
       if (learn.explanation) html += '<div class="lesson-block"><p class="lesson-label">The idea</p><p class="lesson-text">' + nl2br(learn.explanation) + '</p></div>';
       if (learn.workedExample) html += '<div class="lesson-block worked"><p class="lesson-label">' + icon('spark', 16) + 'Worked example</p><p class="lesson-text">' + nl2br(learn.workedExample) + '</p></div>';
       if (learn.faded && learn.faded.length) {
-        html += '<div class="faded-practice"><p class="lesson-label">' + icon('target', 16) + 'Faded practice</p><p class="form-hint">Try the same skill with less help each time. The support fades, so the thinking becomes yours.</p>' + learn.faded.map((f, i) => '<div class="faded-step"><p class="faded-step-label">Step ' + (i + 1) + ' · ' + (i === 0 ? 'With support' : i === 1 ? 'Less support' : 'On your own') + '</p><p class="faded-prompt">' + esc(f.prompt) + '</p>' + (f.hint ? (i === 0 ? '<p class="faded-hint">' + icon('spark', 14) + 'Hint: ' + esc(f.hint) + '</p>' : '<details class="faded-details"><summary>Show hint</summary><p>' + esc(f.hint) + '</p></details>') : '') + '</div>').join('') + (!teacherMode ? '<button type="button" class="btn ' + (t.progress.fadedDoneAt ? 'btn-secondary' : 'btn-primary') + ' btn-sm" data-action="toggleLearn" data-task-id="' + attr(t.id) + '" data-phase="faded" data-done="' + (t.progress.fadedDoneAt ? '0' : '1') + '" data-focus-key="faded-done">' + icon('check', 15) + (t.progress.fadedDoneAt ? 'Faded practice done' : 'I tried the faded practice') + '</button>' : '') + '</div>';
+        html += '<div class="faded-practice"><p class="lesson-label">' + icon('target', 16) + 'Practice with less help</p><p class="form-hint">Try the same skill with less help each time. The support fades, so the thinking becomes yours.</p>' + learn.faded.map((f, i) => '<div class="faded-step"><p class="faded-step-label">Step ' + (i + 1) + ' · ' + (i === 0 ? 'With support' : i === 1 ? 'Less support' : 'On your own') + '</p><p class="faded-prompt">' + esc(f.prompt) + '</p>' + (f.hint && i < 2 ? (i === 0 ? '<p class="faded-hint">' + icon('spark', 14) + 'Hint: ' + esc(f.hint) + '</p>' : '<details class="faded-details"><summary>Show hint</summary><p>' + esc(f.hint) + '</p></details>') : '') + '</div>').join('') + (!teacherMode ? '<button type="button" class="btn ' + (t.progress.fadedDoneAt ? 'btn-secondary' : 'btn-primary') + ' btn-sm" data-action="toggleLearn" data-task-id="' + attr(t.id) + '" data-phase="faded" data-done="' + (t.progress.fadedDoneAt ? '0' : '1') + '" data-focus-key="faded-done">' + icon('check', 15) + (t.progress.fadedDoneAt ? 'Practice done' : 'I tried the practice') + '</button>' : '') + '</div>';
       }
       if (learn.practice) html += '<div class="lesson-block practice"><p class="lesson-label">Your turn</p><p class="lesson-text">' + nl2br(learn.practice) + '</p>' + (!teacherMode ? '<button type="button" class="btn ' + (t.progress.practiceDoneAt ? 'btn-secondary' : 'btn-primary') + ' btn-sm" data-action="toggleLearn" data-task-id="' + attr(t.id) + '" data-phase="practice" data-done="' + (t.progress.practiceDoneAt ? '0' : '1') + '" data-focus-key="practice-done">' + icon('check', 15) + (t.progress.practiceDoneAt ? 'Practice done' : 'I did the practice') + '</button>' : '') + '</div>';
       if (!teacherMode) html += '<div class="lesson-foot"><button type="button" class="btn ' + (t.progress.learnDoneAt ? 'btn-secondary' : 'btn-primary') + '" data-action="toggleLearn" data-task-id="' + attr(t.id) + '" data-phase="learn" data-done="' + (t.progress.learnDoneAt ? '0' : '1') + '" data-focus-key="learn-done">' + icon('check', 16) + (t.progress.learnDoneAt ? 'Lesson read' : 'I have read this') + '</button><button type="button" class="btn btn-ghost btn-sm" data-action="openTaskEditFromModal" data-task-id="' + attr(t.id) + '">' + icon('edit', 15) + (teacherMode ? 'Edit lesson' : 'Edit lesson notes') + '</button></div>';
@@ -206,10 +206,10 @@ function taskTabContent(t, tab, teacherMode, cards, raw) {
     return html;
   }
   // space
-  let html = '<div class="space-intro"><div><p class="eyebrow">Spaced review</p><h3 class="subhead-title">Come back at 1, 3, 7, 16, 35 and 60 days.</h3><p class="section-copy">Good moves a card one step along. Easy moves it further. Hard brings it back sooner. A missed card returns in 10 minutes and joins <strong>Mistakes to fix</strong>.</p></div><button type="button" class="btn btn-secondary" data-action="addCardFromTask" data-task-id="' + attr(t.id) + '">' + icon('plus', 17) + 'Add flashcard</button></div>';
+  let html = '<div class="space-intro"><div><p class="eyebrow">Review over time</p><h3 class="subhead-title">Come back at 1, 3, 7, 16, 35 and 60 days.</h3><p class="section-copy">Good moves a card one step along. Easy moves it further. Hard brings it back sooner. A missed card returns in 10 minutes and joins <strong>Mistakes to fix</strong>.</p></div><button type="button" class="btn btn-secondary" data-action="addCardFromTask" data-task-id="' + attr(t.id) + '">' + icon('plus', 17) + 'Add flashcard</button></div>';
     html += '<div class="space-timeline" aria-label="Review intervals">' + [['1', 'day'], ['3', 'days'], ['7', 'days'], ['16', 'days'], ['35', 'days'], ['60', 'days']].map(x => '<div class="space-step"><span class="space-dot"></span><strong>' + x[0] + '</strong><small>' + x[1] + '</small></div>').join('') + '</div>';
     if (cards.length) html += '<ul class="card-admin-list">' + cards.map(c => '<li class="card-admin-row"><div class="card-admin-copy"><p class="card-admin-front">' + esc(c.front) + '</p><p class="card-admin-back">' + esc(c.back) + '</p></div><div class="card-admin-meta">' + stageDots(c) + '<span class="due-pill' + (c.progress.mistake ? ' is-mistake' : '') + '">' + (c.progress.mistake ? 'Mistake · ' : '') + esc(fmtReviewDue(c.progress.dueAt, now)) + '</span><button type="button" class="icon-btn" data-action="editCardFromTask" data-task-id="' + attr(t.id) + '" data-card-id="' + attr(c.id) + '" aria-label="Edit card"><span>' + icon('edit', 16) + '</span></button></div></li>').join('') + '</ul>';
-    else html += '<div class="inline-empty"><p>No flashcards yet. Add one small question to start the spaced reviews.</p><button type="button" class="btn btn-primary btn-sm" data-action="addCardFromTask" data-task-id="' + attr(t.id) + '">Add first flashcard</button></div>';
+    else html += '<div class="inline-empty"><p>No flashcards yet. Add one small question to start the reviews over time.</p><button type="button" class="btn btn-primary btn-sm" data-action="addCardFromTask" data-task-id="' + attr(t.id) + '">Add first flashcard</button></div>';
     return html;
 }
 function workSectionHtml(t, sub) {
@@ -280,7 +280,7 @@ function taskEditModalHtml() {
       '<div class="field"><label for="te-explanation">The idea <span class="label-quiet">(short explanation)</span></label><textarea class="textarea" id="te-explanation" name="explanation" rows="3" maxlength="4000" placeholder="Three or four sentences that explain the main idea."' + (m.mode === 'learning' ? ' data-autofocus' : '') + '>' + esc(learn.explanation) + '</textarea></div>' +
       '<div class="field"><label for="te-worked">Worked example</label><textarea class="textarea" id="te-worked" name="workedExample" rows="4" maxlength="5000" placeholder="Show one example, step by step.">' + esc(learn.workedExample) + '</textarea></div>' +
       '<div class="field"><label for="te-practice">Your turn <span class="label-quiet">(practice prompt)</span></label><textarea class="textarea" id="te-practice" name="practice" rows="2" maxlength="3000" placeholder="One small question or task to try next.">' + esc(learn.practice) + '</textarea></div>' +
-      '<div class="faded-editor"><p class="field-label">Faded practice <span class="label-quiet">(optional, up to 3 steps)</span></p><p class="form-hint">Step 1 shows a hint. Step 2 hides it behind a button. Step 3 is on their own.</p>' + [0, 1, 2].map(i => { const f = (learn.faded && learn.faded[i]) || { prompt: '', hint: '' }; return '<div class="faded-edit-row"><label class="sr-only" for="faded-prompt-' + i + '">Faded practice step ' + (i + 1) + ' prompt</label><input class="input" id="faded-prompt-' + i + '" name="fadedPrompt" type="text" maxlength="1200" value="' + attr(f.prompt) + '" placeholder="Step ' + (i + 1) + ' prompt"><label class="sr-only" for="faded-hint-' + i + '">Hint for step ' + (i + 1) + '</label><input class="input" id="faded-hint-' + i + '" name="fadedHint" type="text" maxlength="800" value="' + attr(f.hint) + '" placeholder="Hint (optional)"></div>'; }).join('') + '</div></fieldset>' +
+      '<div class="faded-editor"><p class="field-label">Practice with less help <span class="label-quiet">(optional, up to 3 steps)</span></p><p class="form-hint">Step 1 shows a hint. Step 2 hides it behind a button. Step 3 is on their own.</p>' + [0, 1, 2].map(i => { const f = (learn.faded && learn.faded[i]) || { prompt: '', hint: '' }; return '<div class="faded-edit-row"><label class="sr-only" for="faded-prompt-' + i + '">Practice step ' + (i + 1) + ' prompt</label><input class="input" id="faded-prompt-' + i + '" name="fadedPrompt" type="text" maxlength="1200" value="' + attr(f.prompt) + '" placeholder="Step ' + (i + 1) + ' prompt"><label class="sr-only" for="faded-hint-' + i + '">Hint for step ' + (i + 1) + '</label><input class="input" id="faded-hint-' + i + '" name="fadedHint" type="text" maxlength="800" value="' + attr(f.hint) + '" placeholder="Hint (optional)"></div>'; }).join('') + '</div></fieldset>' +
     '<fieldset class="editor-section"><legend>Steps and estimate</legend><p class="form-hint">Small steps make a big task feel possible. Add minutes to each step.</p><div id="steps-editor" class="steps-editor">' + stepRows + '</div><button type="button" class="btn btn-secondary btn-sm" data-action="addStepRow">' + icon('plus', 16) + 'Add step</button>' +
       '<div class="field field-narrow" id="te-estimate-field"' + (steps.some(s => s.title && s.title.trim()) ? ' hidden' : '') + '><label for="te-estimate">Overall estimate if there are no steps</label><div class="input-suffix"><input class="input" id="te-estimate" name="estimateMin" type="number" min="1" max="600" value="' + (existing ? existing.estimateMin : 25) + '"><span>minutes</span></div></div></fieldset>' +
     (full ? '<fieldset class="editor-section"><legend>Resources <span class="label-quiet">(optional)</span></legend><ul class="resource-list" id="edit-resource-list">' + (resources || '<li class="resource-empty">No resources yet.</li>') + '</ul>' +
@@ -352,7 +352,7 @@ function rulesModalHtml() {
     '<fieldset class="editor-section"><legend>Always blocked apps</legend><p class="form-hint">These close as soon as they come to the front. Any app not on the study list closes too.</p><div class="app-check-grid">' + blockApps.map(a => '<label class="app-check"><input type="checkbox" name="blockedApp" value="' + attr(a.bundleId) + '"' + (blocked.has(a.bundleId) ? ' checked' : '') + '><span>' + esc(a.name) + '</span></label>').join('') + '</div></fieldset>' +
     '<fieldset class="editor-section"><legend>Blocked sites in Study web</legend><p class="form-hint">One site per line. Subdomains are blocked too. Study web is the only browser during focus.</p><div class="field"><label class="sr-only" for="rules-sites">Blocked sites</label><textarea class="textarea code-textarea" id="rules-sites" name="blockedSites" rows="5" spellcheck="false">' + esc(st.blockedSites.join('\n')) + '</textarea></div></fieldset>' +
     '<fieldset class="editor-section"><legend>Strict wait</legend><label class="check-row"><input type="checkbox" name="strictMode"' + (st.strictMode ? ' checked' : '') + '><span><strong>Add a wait after the correct code</strong><small>Useful when stopping quickly is the problem. It can add a little friction before an early end.</small></span></label><div class="field field-narrow"><label for="rules-wait">Wait length (seconds)</label><div class="input-suffix"><input class="input" id="rules-wait" name="strictWaitSeconds" type="number" min="15" max="300" step="15" value="' + st.strictWaitSeconds + '"><span>seconds</span></div></div></fieldset>' +
-    '<div class="field"><label for="rules-code">Unlock code</label><input class="input code-input" id="rules-code" name="code" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="20 characters" required><p class="form-hint">Needed to save these focus rules. OnTask will check the code and save only if it is correct.</p></div>' +
+    '<div class="field"><label for="rules-code">Unlock code</label><input class="input code-input" id="rules-code" name="code" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="20 letters and numbers" required><p class="form-hint">Needed to save these focus rules. OnTask will check the code and save only if it is correct.</p></div>' +
     '<p class="form-error" role="alert" hidden></p></div><div class="modal-foot"><button type="button" class="btn btn-ghost" data-action="closeModal">Cancel</button><button type="submit" class="btn btn-primary">' + icon('lock', 17) + 'Save focus rules</button></div></form></section></div>';
 }
 function howCardsModalHtml() {
@@ -367,6 +367,8 @@ function startReview(opts) {
   if (o.mode === 'card') ids = [o.cardId];
   else if (o.mode === 'warmup') ids = (o.ids || []).slice();
   else if (o.mode === 'mistakes') ids = d.mistakes.map(c => c.id);
+  else if (o.mode === 'confusing') ids = d.confusingCards.map(c => c.id);
+  else if (o.mode === 'reteach') ids = d.reteachCards.map(c => c.id);
   else if (o.mode === 'assignmentDue') ids = d.cards.filter(c => c.assignmentId === o.assignmentId && !c.progress.dueAt || c.assignmentId === o.assignmentId && c.progress.dueAt <= d.now).map(c => c.id);
   else if (o.mode === 'assignmentAll') ids = d.cards.filter(c => c.assignmentId === o.assignmentId).map(c => c.id);
   else if (o.mode === 'all') ids = d.cards.slice().sort((a, b) => (a.progress.dueAt || 0) - (b.progress.dueAt || 0)).map(c => c.id);
@@ -374,7 +376,7 @@ function startReview(opts) {
   if ((o.mode === 'evening') && !ids.length) ids = d.cards.slice().sort((a, b) => (a.progress.dueAt || 0) - (b.progress.dueAt || 0)).map(c => c.id);
   ids = ids.filter(id => !!cardById(id));
   if (o.mode === 'assignmentDue') { ids = d.cards.filter(c => c.assignmentId === o.assignmentId && (!c.progress.dueAt || c.progress.dueAt <= d.now)).map(c => c.id); }
-  if (!ids.length) { toast(o.mode === 'mistakes' || o.mode === 'warmup' ? 'No mistakes to fix right now.' : 'No cards are due right now.'); return; }
+  if (!ids.length) { toast(o.mode === 'mistakes' || o.mode === 'warmup' ? 'No mistakes to fix right now.' : o.mode === 'confusing' ? 'No cards are marked as still confusing.' : o.mode === 'reteach' ? 'No cards need re-teaching right now.' : 'No cards are due right now.'); return; }
   const first = cardById(ids[0]);
   UI.reviewOpener = document.activeElement;
   UI.review = { ids: ids, idx: 0, shown: false, results: { again: 0, hard: 0, good: 0, easy: 0 }, answered: 0, requeued: {}, done: false, title: first ? first.assignmentTitle : 'Review', mode: o.mode || 'due', busy: false };
@@ -400,7 +402,10 @@ function reviewModalHtml() {
     body = '<div class="review-body"><p class="review-label">' + esc(c.assignmentSubject || 'Question') + '</p><h2 id="review-title" class="review-front">' + esc(c.front) + '</h2><p class="review-hint">Say the answer in your head first. Then check.</p><button type="button" class="btn btn-primary btn-lg review-show" data-action="reviewShowAnswer" data-autofocus>Show answer</button><p class="review-key-hint">Press Space to show the answer. Press Esc to stop for now.</p></div>';
   } else {
     const ratings = [['again', 'Again', '1'], ['hard', 'Hard', '2'], ['good', 'Good', '3'], ['easy', 'Easy', '4']];
-    body = '<div class="review-body"><p class="review-label">' + esc(c.assignmentSubject || 'Question') + '</p><p class="review-front-small">' + esc(c.front) + '</p><div class="review-answer" role="region" aria-label="Answer"><p class="review-label">Answer</p><p class="review-back">' + esc(c.back) + '</p></div><div class="review-reason"><p class="review-label">Why this is right</p><p>' + esc(c.reason || 'This answer matches the key idea on the card. Add a reason when you edit the card to make it clearer next time.') + '</p></div><p class="review-rating-q">How well did you remember?</p><div class="rating-grid">' + ratings.map(x => '<button type="button" class="rating-btn is-' + x[0] + '" data-action="rateCard" data-rating="' + x[0] + '"' + (x[0] === 'again' ? ' data-autofocus' : '') + ' aria-label="' + x[1] + ', next review: ' + attr(intervalText(c, x[0])) + '"><span class="rating-key">' + x[2] + '</span><span class="rating-name">' + x[1] + '</span><small>' + esc(intervalText(c, x[0])) + '</small></button>').join('') + '</div><p class="review-key-hint">Use keys 1–4 to rate. Be honest. A hard card is useful information.</p></div>';
+    body = '<div class="review-body"><p class="review-label">' + esc(c.assignmentSubject || 'Question') + '</p><p class="review-front-small">' + esc(c.front) + '</p><div class="review-answer" role="region" aria-label="Answer"><p class="review-label">Answer</p><p class="review-back">' + esc(c.back) + '</p></div><div class="review-reason"><p class="review-label">Why this is right</p><p>' + esc(c.reason || 'This answer matches the key idea on the card. Add a reason when you edit the card to make it clearer next time.') + '</p></div>' +
+      ((c.progress.confusing || c.progress.reteach) && (c.assignmentWorkedExample || c.assignmentExplanation) ? '<details class="review-worked"' + (c.progress.reteach ? ' open' : '') + '><summary>Worked example for this idea</summary><p>' + esc(c.assignmentWorkedExample || c.assignmentExplanation) + '</p></details>' : '') +
+      '<div class="review-flag-row"><button type="button" class="btn btn-ghost btn-sm review-confusing-toggle" data-action="toggleConfusing" data-card-id="' + attr(c.id) + '" data-confusing="' + (c.progress.confusing ? '1' : '0') + '" aria-pressed="' + (c.progress.confusing ? 'true' : 'false') + '">' + (c.progress.confusing ? 'Not confusing now' : 'Still confusing') + '</button>' + (c.progress.reteach ? '<span class="review-reteach-note">' + icon('rotate', 14) + 'Flagged for re-teaching</span>' : '') + '</div>' +
+      '<p class="review-rating-q">How well did you remember?</p><div class="rating-grid">' + ratings.map(x => '<button type="button" class="rating-btn is-' + x[0] + '" data-action="rateCard" data-rating="' + x[0] + '"' + (x[0] === 'again' ? ' data-autofocus' : '') + ' aria-label="' + x[1] + ', next review: ' + attr(intervalText(c, x[0])) + '"><span class="rating-key">' + x[2] + '</span><span class="rating-name">' + x[1] + '</span><small>' + esc(intervalText(c, x[0])) + '</small></button>').join('') + '</div><p class="review-key-hint">Use keys 1–4 to rate. Be honest. A hard card is useful information.</p></div>';
   }
   return '<div class="modal-backdrop"><section class="modal review-modal" role="dialog" aria-modal="true" aria-labelledby="review-title" tabindex="-1"><header class="review-head"><div><p class="eyebrow">' + (r.mode === 'mistakes' ? 'Fixing mistakes' : r.mode === 'warmup' ? 'Warm-up · mistakes to fix' : r.mode === 'all' || r.mode === 'evening' ? 'Review' : 'Active recall') + ' · ' + esc(c.assignmentTitle || r.title || 'Review') + '</p><p class="review-count">Card ' + (r.idx + 1) + ' of ' + total + (S.snap.flags.phase === 'locked' ? ' · your focus timer is running' : '') + '</p></div><button type="button" class="icon-btn review-close" data-action="closeReview" aria-label="Close review">' + icon('x', 22) + '</button></header><div class="review-progress" aria-hidden="true"><span style="width:' + pct + '%"></span></div>' + body + '</section></div>';
 }
@@ -504,7 +509,7 @@ function lockDialogHtml() {
   const title = S.snap.flags.requiresCode ? 'Time is up. Enter your unlock code.' : 'End this session early?';
   const copy = S.snap.flags.requiresCode ? 'The timer ended while OnTask was not running. Enter the code to close this session and write your recall note.' : 'Type the unlock code from your paper. If the code is correct, you can write your recall note and finish early.' + (a && a.strict ? ' Strict mode adds a ' + S.snap.data.settings.strictWaitSeconds + '-second wait first.' : '');
   return '<div class="lock-dialog-backdrop" data-lock-backdrop="1"><section class="lock-dialog" role="dialog" aria-modal="true" aria-labelledby="lock-dialog-title" tabindex="-1"><div class="lock-dialog-head"><div><p class="eyebrow">Unlock code</p><h2 id="lock-dialog-title">' + title + '</h2></div><button type="button" class="icon-btn" data-action="closeLockDialog" aria-label="Close">' + icon('x', 22) + '</button></div><p class="lock-dialog-copy">' + esc(copy) + '</p>' +
-    '<form class="lock-dialog-form" data-form="unlockSession" novalidate><div class="field"><label for="unlock-code">Unlock code</label><input class="input code-input" id="unlock-code" name="code" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="20 characters" data-autofocus required><p class="form-hint">Letters and numbers only. Dashes are optional.</p></div>' + err + '<div class="lock-dialog-actions"><button type="button" class="btn btn-ghost" data-action="closeLockDialog">Keep working</button><button type="submit" class="btn btn-primary">Check code</button></div></form></section></div>';
+    '<form class="lock-dialog-form" data-form="unlockSession" novalidate><div class="field"><label for="unlock-code">Unlock code</label><input class="input code-input" id="unlock-code" name="code" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="20 letters and numbers" data-autofocus required><p class="form-hint">Letters and numbers only. Dashes are optional.</p></div>' + err + '<div class="lock-dialog-actions"><button type="button" class="btn btn-ghost" data-action="closeLockDialog">Keep working</button><button type="submit" class="btn btn-primary">Check code</button></div></form></section></div>';
 }
 function renderLock() {
   const f = S.snap.flags, a = S.snap.data.activeSession;
@@ -514,7 +519,9 @@ function renderLock() {
   else if (f.phase === 'strictWait') html = strictWaitHtml();
   else if (UI.studyWeb.open) html = studyWebHtml();
   else html = focusLockHtml();
+  const dlgRoot = UI.lockDialog ? document.getElementById('lock-dialog-root') : null;
   lockRoot.innerHTML = html;
+  if (dlgRoot && UI.lockDialog && f.phase === 'locked') lockRoot.appendChild(dlgRoot);
   if (f.phase === 'locked' && UI.studyWeb.open && UI.studyWeb.url && UI.studyWeb.status === 'loading') attachStudyWeb();
   updateLockDialog(false);
 }
@@ -604,6 +611,16 @@ const actions = {
   async onboardRestartCode(btn) { busyButton(btn, true); try { const res = await api.createSetupCode(); UI.onboard.code = res.code; UI.onboard.error = ''; UI.onboard.step = 2; renderOnboarding(); } catch (e) { UI.onboard.error = errText(e); renderOnboarding(); } },
   onboardWritten() { UI.onboard.step = 3; UI.onboard.error = ''; renderOnboarding(); const el = document.getElementById('ob-code'); if (el) el.focus(); },
   onboardShowCode() { UI.onboard.step = 2; UI.onboard.error = ''; renderOnboarding(); },
+  async onboardSample(btn) {
+    busyButton(btn, true, 'Opening sample…');
+    try { await api.startSample(); UI.onboard = null; await syncSnapshot(); }
+    catch (e) { busyButton(btn, false); UI.onboard.error = errText(e); renderOnboarding(); }
+  },
+  async resetSample(btn) {
+    if (btn.dataset.confirm !== '1') { btn.dataset.confirm = '1'; btn.textContent = 'Tap again to clear the sample'; return; }
+    try { await api.resetSample(); UI.onboard = null; UI.view = 'today'; await syncSnapshot(); toast('Sample cleared. Set up your own workspace.'); }
+    catch (e) { toast(errText(e), 'error'); }
+  },
   addTask() { openTaskEdit({ new: true, forTeacher: false, mode: 'full' }); },
   addTeacherTask() { openTaskEdit({ new: true, forTeacher: true, mode: 'full' }); },
   openTask(btn) { openTask(btn.dataset.taskId, btn.dataset.tab || null, btn.dataset.teacher === '1' || UI.view === 'teacher' && btn.closest('.teacher-list')); },
@@ -688,6 +705,22 @@ const actions = {
     if (wasOpen && UI.overlayOpener && UI.overlayOpener.isConnected && !UI.modal) { try { UI.overlayOpener.focus({ preventScroll: true }); } catch (e) {} }
   },
   reviewAgainMistakes() { UI.review = null; startReview({ mode: 'mistakes' }); },
+  async toggleConfusing(btn) {
+    const on = btn.dataset.set !== undefined ? btn.dataset.set === '1' : btn.dataset.confusing !== '1';
+    try {
+      await api.setCardConfusing(btn.dataset.cardId, on);
+      await syncSnapshot();
+      if (UI.review && overlayRoot.contains(btn)) {
+        btn.dataset.confusing = on ? '1' : '0';
+        btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+        btn.textContent = on ? 'Not confusing now' : 'Still confusing';
+      } else { toast(on ? 'Marked as still confusing. Find it in Review.' : 'Marked as clear.'); }
+    } catch (e) { toast(errText(e), 'error'); }
+  },
+  async resolveReteach(btn) {
+    try { await api.resolveReteach(btn.dataset.cardId, btn.dataset.done === '1'); await syncSnapshot(); toast('Re-teaching marked done. The card will still come back for review.'); }
+    catch (e) { toast(errText(e), 'error'); }
+  },
   openSummary(btn) { UI.summaryId = btn.dataset.sessionId; UI.summaryFrom = 'progress'; UI.view = 'summary'; closeAllOverlays(); renderApp(); },
   async exportPack(btn) { try { const res = await api.exportPack(btn.dataset.kind); if (!res.canceled) toast('Pack saved to ' + (res.path || 'your chosen folder') + '.'); } catch (e) { toast(errText(e), 'error'); } },
   async importPack(btn) {

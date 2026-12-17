@@ -410,3 +410,51 @@ test('re-importing the same work pack reports that it is already up to date', ()
   assert.equal(second.alreadyImported, true);
   assert.equal(second.submissions, 0);
 });
+
+
+test('adding a help request broadcasts state so an open Teacher view updates', () => {
+  const { svc, calls } = seeded();
+  const before = calls.state;
+  const res = svc.addHelpRequest({ assignmentId: 'task_eng', text: 'I need help with the second quote.' });
+  assert.ok(res.id);
+  assert.equal(calls.state, before + 1);
+  assert.equal(svc.getSnapshot().derived.teacher.helpRequests[0].text, 'I need help with the second quote.');
+});
+
+test('a student can skip setup, try the sample workspace and reset it', () => {
+  const { svc, calls } = makeService();
+  assert.equal(svc.getSnapshot().data.meta.onboardingComplete, false);
+  const res = svc.startSample();
+  assert.equal(res.code, 'SAMPLE-2026');
+  let snap = svc.getSnapshot();
+  assert.equal(snap.data.meta.onboardingComplete, true);
+  assert.equal(snap.data.meta.isSample, true);
+  assert.equal(snap.derived.tasks.length, 3);
+  assert.equal(snap.derived.cards.length, 4);
+  assert.equal(svc.unlockTeacher('SAMPLE-2026').ok, true);
+  assert.equal(calls.state > 0, true);
+  assert.throws(() => svc.startSample(), /already set up/);
+  svc.resetSample();
+  snap = svc.getSnapshot();
+  assert.equal(snap.data.meta.onboardingComplete, false);
+  assert.equal(snap.data.meta.isSample, false);
+  assert.equal(snap.derived.tasks.length, 0);
+  assert.equal(svc.unlockTeacher('SAMPLE-2026').ok, false);
+  assert.equal(svc.startSample().code, 'SAMPLE-2026');
+});
+
+test('confusing and re-teach actions persist and broadcast', () => {
+  const { svc, calls } = seeded();
+  const cardId = svc.getSnapshot().derived.cards[0].id;
+  const before = calls.state;
+  svc.setCardConfusing(cardId, true);
+  assert.equal(calls.state, before + 1);
+  assert.equal(svc.getSnapshot().derived.confusingCards.length, 1);
+  svc.resolveReteach(cardId, true);
+  assert.equal(calls.state, before + 2);
+  assert.equal(svc.getSnapshot().derived.reteachCards.length, 0);
+  const raw = JSON.parse(fs.readFileSync(svc.statePath, 'utf8'));
+  const p = Object.values(raw.cardProgress).find(x => x.cardId === cardId);
+  assert.equal(p.confusing, true);
+  assert.equal(p.reteachDoneAt > 0, true);
+});

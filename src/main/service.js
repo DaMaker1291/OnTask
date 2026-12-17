@@ -8,6 +8,7 @@ const path = require('path');
 const Engine = require('../core/engine');
 const unlock = require('../core/unlock');
 const srs = require('../core/srs');
+const { buildSample, SAMPLE_CODE } = require('../core/seed');
 
 const PROTECTED_BUNDLE_IDS = Engine.helpers.PROTECTED_BUNDLE_IDS;
 const PROTECTED_NAMES = Engine.helpers.PROTECTED_NAMES;
@@ -303,6 +304,26 @@ class OnTaskService {
     }
     return this.getSnapshot();
   }
+  startSample() {
+    if (this.engine.state.meta.onboardingComplete) throw new Error('OnTask is already set up.');
+    this.engine = new Engine(buildSample(this.now()), this.now());
+    this.pendingSetup = null;
+    this.flags.phase = 'idle';
+    this.flags.teacherUnlocked = false;
+    this._persist(true);
+    this._broadcastState();
+    return { ok: true, code: SAMPLE_CODE };
+  }
+  resetSample() {
+    if (!this.engine.state.meta.isSample) throw new Error('This is not a sample workspace.');
+    this.engine = new Engine(null, this.now());
+    this.pendingSetup = null;
+    this.flags.phase = 'idle';
+    this.flags.teacherUnlocked = false;
+    this._persist(true);
+    this._broadcastState();
+    return { ok: true };
+  }
   _verify(code) { return unlock.verifyCode(code, { codeHash: this.engine.state.security.codeHash, codeSalt: this.engine.state.security.codeSalt }); }
   verifyUnlockCode(code) {
     const active = this.engine.state.activeSession;
@@ -420,6 +441,14 @@ class OnTaskService {
     this.engine.resolveMistake(cardId, !!fixed, this.now(), this.engine.studentName());
     this._persist(true); this._broadcastState(); return { ok: true };
   }
+  setCardConfusing(cardId, confusing) {
+    this.engine.setCardConfusing(cardId, !!confusing, this.now(), this.engine.studentName());
+    this._persist(true); this._broadcastState(); return { ok: true };
+  }
+  resolveReteach(cardId, done) {
+    this.engine.resolveReteach(cardId, !!done, this.now(), this.engine.studentName());
+    this._persist(true); this._broadcastState(); return { ok: true };
+  }
   submitWork(input) {
     const sub = this.engine.submitWork(input, this.now());
     this._persist(true); this._broadcastState(); return { id: sub.id };
@@ -432,6 +461,7 @@ class OnTaskService {
   addHelpRequest(input) {
     const h = this.engine.addHelpRequest(input, this.now());
     this._persist(true);
+    this._broadcastState();
     return { id: h.id };
   }
   resolveHelp(id) {

@@ -47,8 +47,10 @@ async function resize(app, w, h) {
 async function shot(page, name) {
   fs.mkdirSync(SHOTS, { recursive: true });
   await page.waitForTimeout(250);
-  await page.evaluate(() => { const t = document.getElementById('toast-root'); if (t) t.className = 'toast'; });
+  await page.evaluate(() => { const t = document.getElementById('toast-root'); if (t) { t.className = 'toast'; t.style.display = 'none'; } });
+  await page.waitForTimeout(80);
   await page.screenshot({ path: path.join(SHOTS, name + '.png') });
+  await page.evaluate(() => { const t = document.getElementById('toast-root'); if (t) t.style.display = ''; });
 }
 
 async function click(page, sel) {
@@ -133,6 +135,27 @@ async function main() {
     } finally { await app.close(); }
   });
 
+  await test('onboarding: skip setup and try a small sample workspace', async () => {
+    const { app, page, dataDir, errors } = await launch({ selector: '.onboard' });
+    try {
+      await waitText(page, 'Try a sample workspace');
+      await click(page, '[data-action="onboardSample"]');
+      await page.waitForSelector('.app-shell', { timeout: 10000 });
+      await waitText(page, 'This is a sample workspace');
+      await waitText(page, 'Sample student');
+      await waitText(page, 'An Inspector Calls');
+      await shot(page, '46-sample-today');
+      await click(page, '[data-action="go"][data-view="settings"]');
+      await waitText(page, 'Set up my own workspace');
+      await click(page, '[data-action="resetSample"]');
+      await waitText(page, 'Tap again to clear the sample');
+      await click(page, '[data-action="resetSample"]');
+      await page.waitForSelector('.onboard', { timeout: 10000 });
+      await waitText(page, 'Set up OnTask');
+      assert.deepEqual(errors, []);
+    } finally { await app.close(); }
+  });
+
   /* ---------- 2. Seeded student workspace ---------- */
   const seeded = await launch({ seed: true });
   const { app, page, dataDir, errors } = seeded;
@@ -165,7 +188,7 @@ async function main() {
       await click(page, '[data-action="openTask"][data-task-id="task_eng"]');
       await page.waitForSelector('.task-modal');
       await click(page, '[data-action="setTaskTab"][data-tab="learn"]');
-      await waitText(page, 'Faded practice');
+      await waitText(page, 'Practice with less help');
       await shot(page, '09-task-learn');
       await click(page, '[data-action="setTaskTab"][data-tab="practise"]');
       await waitText(page, 'Steps and time');
@@ -226,6 +249,28 @@ async function main() {
       const body = await text(page);
       assert.match(body, /1 card to see again/);
       await shot(page, '16-review-mistakes');
+      assert.deepEqual(errors, []);
+    });
+
+    await test('review: still confusing and three wrong answers flag a card for re-teaching', async () => {
+      await click(page, '[data-action="go"][data-view="review"]');
+      await waitText(page, 'All cards');
+      const ids = await page.evaluate(async () => (await window.ontask.test.getDerived()).cards.map(c => c.id));
+      assert.ok(ids.length >= 2, 'need at least two cards');
+      await page.evaluate(async (id) => { await window.ontask.setCardConfusing(id, true); }, ids[0]);
+      await page.evaluate(async (id) => { for (let i = 0; i < 3; i++) await window.ontask.reviewCard(id, 'again'); }, ids[1]);
+      await waitText(page, 'Still confusing');
+      await waitText(page, 'Needs re-teaching');
+      await waitText(page, 'Worked example');
+      const body = await text(page);
+      assert.match(body, /Missed 3 times in a row/);
+      assert.match(body, /I understand it now/);
+      assert.match(body, /I have re-read the worked example/);
+      await shot(page, '47-review-flags');
+      await click(page, '[data-action="toggleConfusing"][data-set="0"]');
+      await page.waitForFunction(() => !document.body.innerText.includes('card you marked as confusing'));
+      await click(page, '[data-action="resolveReteach"][data-done="1"]');
+      await page.waitForFunction(() => !document.body.innerText.includes('Needs re-teaching'));
       assert.deepEqual(errors, []);
     });
 
@@ -341,6 +386,8 @@ async function main() {
       await waitText(page, 'Enzymes core practical');
       await click(page, '[data-action="selectTeacherStudent"]');
       await page.waitForSelector('form[data-form="mark"]');
+      await page.locator('form[data-form="mark"]').scrollIntoViewIfNeeded();
+      await page.waitForTimeout(200);
       await shot(page, '27-teacher-marking');
       await page.locator('form[data-form="mark"] input[name="mark"][value="needs_work"]').check();
       await fill(page, '#mark-feedback', 'Clear method and results. Link the conclusion to the active site.');
@@ -360,6 +407,19 @@ async function main() {
       assert.match(body, /Next revision:/);
       await shot(page, '29-student-feedback');
       await click(page, '[data-action="closeModal"]');
+      assert.deepEqual(errors, []);
+    });
+
+    await test('teacher: a new help request appears at once in an open Teacher view', async () => {
+      await click(page, '[data-action="go"][data-view="teacher"]');
+      await waitText(page, 'Teacher view is locked');
+      await fill(page, '#teacher-code', CODE);
+      await click(page, 'form[data-form="unlockTeacher"] button[type="submit"]');
+      await waitText(page, 'Waiting to mark');
+      await page.evaluate(async () => { await window.ontask.addHelpRequest({ assignmentId: 'task_eng', text: 'Live help note from the student.' }); });
+      await waitText(page, 'Live help note from the student.');
+      await click(page, '[data-action="lockTeacher"]');
+      await waitText(page, 'Teacher view is locked');
       assert.deepEqual(errors, []);
     });
 
@@ -440,9 +500,8 @@ async function main() {
       await page.waitForSelector('form[data-form="rules"]', { state: 'detached' });
       const dbg = await page.evaluate(() => ({ title: (document.querySelector('.page-title') || {}).textContent, themes: Array.from(document.querySelectorAll('[data-action="setTheme"]')).map(x => x.dataset.theme + ':' + (x.offsetParent !== null)), modal: !!document.querySelector('.modal-backdrop') }));
       if (!dbg.themes.some(x => x.startsWith('light:true'))) { await shot(page, 'debug-settings'); throw new Error('settings view missing after rules save: ' + JSON.stringify(dbg)); }
-      await click(page, '[data-action="setTheme"][data-theme="light"]');
-      await page.waitForFunction(() => document.documentElement.getAttribute('data-theme') === 'light');
       await click(page, '[data-action="go"][data-view="today"]');
+      await page.waitForFunction(() => document.documentElement.getAttribute('data-theme') === 'dark');
       await shot(page, '32-today-dark');
       await click(page, '[data-action="go"][data-view="settings"]');
       await click(page, '[data-action="setTheme"][data-theme="light"]');

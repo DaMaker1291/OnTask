@@ -221,4 +221,112 @@ function buildSeed(nowInput) {
   return state;
 }
 
-module.exports = { buildSeed, TEST_CODE };
+const SAMPLE_CODE = 'SAMPLE-2026';
+
+/* A small sample workspace for the "Try a sample" button on first run. */
+function buildSample(nowInput) {
+  const now = Number.isFinite(nowInput) ? nowInput : Date.now();
+  const DAY = srs.DAY, MIN = srs.MINUTE, HOUR = 3600000;
+  const e = new Engine(Engine.createInitialState(now), now);
+  const state = e.state;
+  const security = unlock.createRecord(SAMPLE_CODE);
+  state.security = { codeHash: security.codeHash, codeSalt: security.codeSalt };
+  e.completeSetup({ studentName: 'Sample student', className: 'Year 11', teacherName: 'Ms Patel' }, now - 2 * DAY);
+  state.meta.isSample = true;
+  const who = 'Sample student';
+
+  e.saveAssignment({
+    id: 'sample_eng', source: 'teacher', title: 'An Inspector Calls: guilt and responsibility', subject: 'English Literature', priority: 'high', dueAt: now + 20 * HOUR,
+    instructions: 'Write one short paragraph that answers: How does Priestley use the Inspector to teach us about responsibility? Use one quote.',
+    steps: [
+      { id: 'sample_eng_1', title: 'Choose one quote about guilt', estimateMin: 8 },
+      { id: 'sample_eng_2', title: 'Write one short paragraph', estimateMin: 17 },
+      { id: 'sample_eng_3', title: 'Check it against the success criteria', estimateMin: 5 }
+    ],
+    learn: {
+      explanation: 'Priestley wrote the play in 1945, just after the Second World War. He sets it in 1912 to show a society that ignored its responsibilities. The Inspector speaks for Priestley. His final speech says that everyone is connected: “We are members of one body.”',
+      workedExample: 'Priestley presents the Inspector as a moral force. When he says “We are members of one body”, the pronoun “we” includes everyone on stage and in the audience. This teaches the audience that responsibility is shared, not something one person can pass on.',
+      practice: 'Write one sentence that explains what the Inspector means by “We are members of one body”. Use the word “shared”.',
+      faded: [
+        { prompt: 'What does the Inspector mean by “We are members of one body”?', hint: 'He means that every person is connected to every other person.' },
+        { prompt: 'Write one sentence about what the Inspector teaches us about responsibility.', hint: 'Start with: The Inspector teaches us that responsibility is...' },
+        { prompt: 'Explain how Priestley uses the Inspector to teach us about responsibility, using one quote.', hint: 'Name the quote, then say what it shows.' }
+      ]
+    }
+  }, 'teacher', now - 2 * DAY);
+  e.saveAssignment({
+    id: 'sample_bio', source: 'teacher', title: 'Enzymes core practical', subject: 'Biology', priority: 'normal', dueAt: now + 3 * DAY,
+    instructions: 'Write a short method and conclusion for the enzyme and pH practical.',
+    steps: [
+      { id: 'sample_bio_1', title: 'Write the method', estimateMin: 10 },
+      { id: 'sample_bio_2', title: 'Write the conclusion', estimateMin: 10 }
+    ],
+    learn: {
+      explanation: 'Enzymes are proteins that speed up reactions. Each enzyme has an active site that fits one substrate. If the pH is too high or too low, the enzyme changes shape and stops working. We say it has denatured.',
+      workedExample: 'At pH 7, amylase breaks down starch quickly. At pH 10, the active site changes shape, so starch no longer fits and the reaction slows. This shows the enzyme has denatured.',
+      practice: 'Explain why the reaction slows down at pH 10. Use the words “active site” and “denatured”.',
+      faded: []
+    }
+  }, 'teacher', now - 2 * DAY);
+  e.saveAssignment({
+    id: 'sample_math', source: 'student', title: 'Revise fractions for Friday', subject: 'Maths', priority: 'normal', dueAt: now + 2 * DAY,
+    instructions: 'Practise adding and subtracting fractions with different denominators.',
+    steps: [
+      { id: 'sample_math_1', title: 'Do five adding fractions questions', estimateMin: 12 },
+      { id: 'sample_math_2', title: 'Do five subtracting fractions questions', estimateMin: 12 }
+    ],
+    learn: {
+      explanation: 'To add or subtract fractions, the denominators must be the same. Find a common denominator, change each fraction, then add or subtract the numerators. Keep the denominator the same.',
+      workedExample: '1/3 + 1/4. The common denominator is 12. 1/3 = 4/12 and 1/4 = 3/12. So 1/3 + 1/4 = 4/12 + 3/12 = 7/12.',
+      practice: 'Work out 1/2 + 1/5. Show the common denominator first.',
+      faded: []
+    }
+  }, 'student', now - 1 * DAY);
+
+  function addCard(id, assignmentId, front, back, reason, source) {
+    return e.addCard({ id: id, assignmentId: assignmentId, front: front, back: back, reason: reason }, source || 'teacher', now - 2 * DAY);
+  }
+  addCard('sample_card_eng_1', 'sample_eng', 'What does the Inspector mean by “We are members of one body”?', 'Everyone is connected, so we are all responsible for each other.', 'The Inspector says “we” to include everyone. He teaches that responsibility is shared, not passed on.');
+  addCard('sample_card_eng_2', 'sample_eng', 'How does Priestley use the Inspector in An Inspector Calls?', 'As a moral voice who makes the family face their responsibility.', 'Priestley wrote the play after the Second World War. He uses the Inspector to speak for his own message about shared responsibility.');
+  addCard('sample_card_bio_1', 'sample_bio', 'Why does an enzyme stop working at a very high pH?', 'Its active site changes shape, so the substrate no longer fits. The enzyme has denatured.', 'The active site fits only one substrate. A large pH change breaks the shape, so the reaction slows or stops.');
+  addCard('sample_card_math_1', 'sample_math', 'What must be the same before you add two fractions?', 'The denominators.', 'You can only add the numerators when the denominators match. Change each fraction to a common denominator first.', 'student');
+
+  function setProgress(cardId, p) {
+    state.cardProgress[who + '::' + cardId] = Object.assign(Engine.helpers.defaultCardProgress(cardId, who), {
+      createdAt: now - 2 * DAY, updatedAt: now - (p.daysAgo || 0) * DAY
+    }, p, { studentName: who, cardId: cardId });
+  }
+  setProgress('sample_card_eng_1', { stage: 0, dueAt: now - 10 * MIN, reviews: 0, lapses: 0, lastRating: null, lastReviewedAt: null, mistake: false, daysAgo: 1 });
+  setProgress('sample_card_eng_2', { stage: 1, dueAt: now + 2 * DAY, reviews: 1, lapses: 0, lastRating: 'good', lastReviewedAt: now - 1 * DAY, mistake: false, daysAgo: 1 });
+  setProgress('sample_card_bio_1', { stage: 0, dueAt: now - 5 * MIN, reviews: 0, lapses: 0, lastRating: null, lastReviewedAt: null, mistake: false, daysAgo: 1 });
+  setProgress('sample_card_math_1', { stage: 0, dueAt: now + 1 * DAY, reviews: 0, lapses: 0, lastRating: null, lastReviewedAt: null, mistake: false, daysAgo: 1 });
+
+  // One finished focus session on the English task.
+  const endedAt = now - 1 * HOUR;
+  state.sessions.push(Engine.helpers.cleanSession({
+    id: 'sample_session_1', assignmentId: 'sample_eng', stepId: 'sample_eng_1', kind: 'task', studentName: who,
+    startedAt: endedAt - 25 * MIN, endedAt: endedAt, plannedSeconds: 25 * 60, actualSeconds: 25 * 60,
+    onTaskSeconds: 24 * 60, offTaskSeconds: 60, leaveCount: 0, attempts: [], appsUsed: {},
+    score: 96, endReason: 'completed', strict: false,
+    recallNote: 'The Inspector says we are all connected.', teachBack: 'Priestley uses the Inspector to show that everyone shares responsibility for other people.', hadInterruption: false
+  }));
+  state.assignments.find(function (a) { return a.id === 'sample_eng'; }).studentProgress.stepsDone = { sample_eng_1: endedAt - 10 * MIN };
+
+  // One submitted piece of work so Teacher view has something to mark.
+  e.submitWork({
+    assignmentId: 'sample_bio',
+    text: 'Method: I cut potato into equal pieces and placed them in pH solutions from 4 to 10. I added hydrogen peroxide and timed the bubbles. Conclusion: the reaction was fastest at pH 7. At pH 10 the active site changed shape and the enzyme denatured.',
+    recallNote: 'Enzymes have an active site that fits one substrate.',
+    teachBack: 'The enzyme works fastest at the pH that fits its active site. At pH 10 the active site changes shape and the enzyme denatures.'
+  }, now - 3 * HOUR);
+  const sampleSub = state.submissions.find(function (sub) { return sub.assignmentId === 'sample_bio'; });
+  if (sampleSub) {
+    sampleSub.recallNote = 'Enzymes have an active site that fits one substrate.';
+    sampleSub.teachBack = 'The enzyme works fastest at the pH that fits its active site. At pH 10 the active site changes shape and the enzyme denatures.';
+  }
+
+  state.meta.updatedAt = now - 1 * HOUR;
+  return state;
+}
+
+module.exports = { buildSeed, buildSample, TEST_CODE, SAMPLE_CODE };

@@ -15,28 +15,34 @@ OnTask is a local Electron app. It has no account, no server and no online sync.
 **Learning loop on every task.**
 - **Learn**: a short explanation, one worked example, then faded practice with less help at each step (hint shown, hint behind a button, then on your own).
 - **Practise**: a small prompt, plus steps and time estimates. The task compares your estimate with real focus time and says how far off it was.
-- **Recall**: flashcards with Show answer and Again / Hard / Good / Easy. Every card can carry a short **reason why the answer is right**, shown after the answer. The rating sets the next review in plain words ("in 10 min", "today", "tomorrow", "next on Friday").
-- **Space**: adaptive spacing at 1, 3, 7, 16, 35 and 60 days. Good moves one step along, Easy skips a step, Hard stays at the previous spacing, and Again returns in 10 minutes and drops a step. Missed cards go to **Mistakes to fix** and leave that list when answered well.
+- **Recall**: flashcards with Show answer and Again / Hard / Good / Easy. Every card can carry a short **reason why the answer is right**, shown after the answer. The rating sets the next review in plain words ("in 10 min", "today", "tomorrow", "next on Friday"). You can mark any card **Still confusing**. Those cards appear together on the Review page with the worked example for that idea, and you clear the mark when it makes sense.
+- **Space**: adaptive spacing at 1, 3, 7, 16, 35 and 60 days. Good moves one step along, Easy skips a step, Hard stays at the previous spacing, and Again returns in 10 minutes and drops a step. Missed cards go to **Mistakes to fix** and leave that list when answered well. A card answered wrong **three times in a row** is flagged **Needs re-teaching**: it stays on the Review page with its worked example until you have re-read it and mark the re-teaching done. It is not only shown sooner.
 - **Warm-up**: the next focus session offers your mistakes as a checked warm-up review, so they come back automatically before new work.
 - **After a focus session**: one quick "What do you remember?" box and a required "Explain it back in your own words" box, saved with the session and carried with your next submission. The recap shows planned vs actual time, the next review and one next step.
 - **Weekly self-check**: Progress compares planned session time with actual focus time, shows task estimates due this week, and saves one short note about what helped or got in the way.
 - **Planner**: a daily plan with all open tasks (including tasks with no due date), a short evening review offer, interleaving across subjects, an overbooked-day warning, and a **Start Here** card that picks the next task by deadline, weak cards and last focus time.
 
+**Try it in under a minute.** On first run you can skip setup with **Try a sample workspace**. It opens a small sample with three tasks, four cards, one focus session and one submission to mark. The sample unlock code is `SAMPLE-2026`, shown in a banner on Today. Settings has a two-tap **Set up my own workspace** button that clears the sample and returns to normal setup.
+
 **Teacher view.** Behind the same unlock code: class overview, help notes, marking with feedback and next step, and import/export of `.ontask` class and work packs.
 
 ## Install on a Mac (unsigned build)
 
-Two unsigned zips are built in `out/mac/`:
+Download these files from `files/` at the top of the workspace. They are copies of the built files, with simple names:
 
-| Mac | File |
-| --- | --- |
-| Apple silicon (M1–M4) | `out/mac/OnTask-arm64.zip` |
-| Intel | `out/mac/OnTask-x64.zip` |
+| Mac | Download file | Built copy |
+| --- | --- | --- |
+| Apple silicon (M1–M4) | `files/OnTask-arm64.zip` | `out/mac/OnTask-arm64.zip` |
+| Intel | `files/OnTask-x64.zip` | `out/mac/OnTask-x64.zip` |
+| Screenshots | `files/OnTask-screenshots.pdf` | `docs/OnTask-screenshots.pdf` |
+| This guide | `files/OnTask-README.md` | `README.md` |
+
+To find your chip: open **About This Mac** and look at **Chip**. If it says Apple M1, M2, M3 or M4, use `OnTask-arm64.zip`. If it says Intel, use `OnTask-x64.zip`. The SHA-256 of each file in `files/` matches its original. Checksums for the zips are also in `out/mac/SHA256SUMS.txt`.
 
 1. Unzip the file. You get `OnTask.app`.
 2. Drag `OnTask.app` to Applications.
 3. Because the app is unsigned, macOS will block a normal double-click the first time. Right-click `OnTask.app` and choose **Open**, then **Open** again. If macOS still blocks it, run `xattr -dr com.apple.quarantine /Applications/OnTask.app` in Terminal and open it again.
-4. On first run, write the unlock code on paper, type it to confirm, and enter your name, class and teacher. The code is shown only during setup. OnTask stores only a salted one-way hash (scrypt). There is no in-app recovery.
+4. On first run, either set up in about a minute (write the unlock code on paper, type it to confirm, and enter your name, class and teacher) or press **Try a sample workspace** to skip setup. The code is shown only during setup. OnTask stores only a salted one-way hash (scrypt). There is no in-app recovery.
 5. No Accessibility, Screen Recording, Full Disk Access or admin rights are needed.
 
 Checksums are in `out/mac/SHA256SUMS.txt`.
@@ -46,8 +52,8 @@ Checksums are in `out/mac/SHA256SUMS.txt`.
 ```sh
 npm install
 npm start                 # run the app
-npm test                  # 64 logic tests (Node test runner)
-npm run test:ui           # 16 Electron UI tests; needs a display (on Linux: xvfb-run -a npm run test:ui)
+npm test                  # 72 logic tests (Node test runner)
+npm run test:ui           # 19 Electron UI tests; needs a display (on Linux: xvfb-run -a npm run test:ui)
 npm run screenshots       # copy screenshots to docs/, build contact sheet and PDF
 npm run pack:linux        # Linux app in out/linux/
 npm run pack:mac          # unsigned macOS arm64 + x64 zips in out/mac/
@@ -71,6 +77,8 @@ Each feature maps to a method with good evidence. The app keeps the wording plai
 | "What do you remember?" and required "Explain it back in your own words" after each session | Retrieval and self-explanation; making learning visible to the teacher | Roediger & Karpicke (2006); Chi et al. (1994) |
 | A short reason why each answer is right, shown after the card | Feedback that explains why is more useful than right/wrong alone | Hattie & Timperley (2007), *Review of Educational Research* 77(1), 81–112. [doi:10.3102/003465430298487](https://doi.org/10.3102/003465430298487) |
 | Mistakes to fix feed the next session as a warm-up | Retrieving errors and correcting them strengthens later recall | Kornell, Hays & Bjork (2009), *Journal of Experimental Psychology: Learning, Memory, and Cognition* 35(4), 989–998. [doi:10.1037/a0015729](https://doi.org/10.1037/a0015729) |
+| A card can be marked "Still confusing" and is listed with its worked example | Judgements of learning help learners monitor what they do not yet understand and steer study time there | Bjork, Dunlosky & Kornell (2013), *Annual Review of Psychology* 64, 417–444. [doi:10.1146/annurev-psych-113011-143823](https://doi.org/10.1146/annurev-psych-113011-143823) |
+| Three wrong answers in a row flag a card for re-teaching with its worked example, not only a sooner review | Repeated errors call for re-study and corrective feedback; worked examples and feedback explain the idea again | Kornell, Hays & Bjork (2009); Hattie & Timperley (2007); Renkl, Atkinson, Maier & Staley (2002) |
 | Weekly self-check: planned time vs actual focus, plus one note | Self-regulated learning: monitoring progress and reflecting improves planning and effort | Zimmerman (2002), *Theory Into Practice* 41(2), 64–70. [doi:10.1207/s15430421tip4102_2](https://doi.org/10.1207/s15430421tip4102_2) |
 | Overbooked-day warning and estimate vs actual difference | Planning fallacy: people underestimate task time; feedback on estimates improves planning | Buehler, Griffin & Ross (1994), *Journal of Personality and Social Psychology* 67(3), 366–381. [doi:10.1037/0022-3514.67.3.366](https://doi.org/10.1037/0022-3514.67.3.366) |
 | One feedback line and one next step | Feedback works best when it tells the learner where to go next | Hattie & Timperley (2007), *Review of Educational Research* 77(1), 81–112. [doi:10.3102/003465430298487](https://doi.org/10.3102/003465430298487); Wiliam (2011), *Embedded Formative Assessment* |
@@ -110,7 +118,7 @@ These sources support the design choices. OnTask is a study tool, not a clinical
 No online sync. Files move by AirDrop, email or a shared folder.
 
 - **Class pack** (`format: "ontask-class"`, version 1): teacher assignments, teacher cards (with reasons), and marked returns with feedback, next step and next revision date. Export from Teacher view. Import on the student's Mac from Teacher view (or the import button).
-- **Work pack** (`format: "ontask-work"`, version 1): the student's progress (including faded practice), self-made cards, card progress, submissions, focus sessions (including warm-up cards and teach-back), and help notes. It also carries the teacher assignment definitions and teacher cards, so a fresh teacher workspace can import a student's work pack without importing the class pack first. Export from the student's Mac. Import in Teacher view (needs the unlock code).
+- **Work pack** (`format: "ontask-work"`, version 1): the student's progress (including practice with less help), self-made cards, card progress (including Still confusing and Needs re-teaching flags), submissions, focus sessions (including warm-up cards and teach-back), weekly self-checks and help notes. It also carries the teacher assignment definitions and teacher cards, so a fresh teacher workspace can import a student's work pack without importing the class pack first. Export from the student's Mac. Import in Teacher view (needs the unlock code).
 - Importing a pack merges by id and keeps local work. Re-importing the same pack is safe and says it is already up to date. An empty pack, or one with nothing for this class, gives a clear error. Files are JSON with an `.ontask` extension. A pack can contain submitted text and attached file data, so share it only with your teacher.
 
 ## Data and privacy
@@ -121,20 +129,21 @@ No online sync. Files move by AirDrop, email or a shared folder.
 
 ## Screenshots
 
-- [Contact sheet PDF](docs/OnTask-screenshots.pdf) (45 screens)
+- [Contact sheet PDF](docs/OnTask-screenshots.pdf) (47 screens)
 - [Contact sheet HTML](docs/contact-sheet.html)
 - [Full-size PNGs](docs/screenshots/)
 
-The screenshots are captured by the Electron UI tests under a virtual display. They cover onboarding (desktop and 320 px), Today, Week, Review, Progress with the weekly self-check, Settings, all four task tabs with faded practice, active recall with reasons and plain-word intervals, warm-up review, focus lock, warnings, help, strict wait, recall and summary, teacher marking, dark mode, 320 px, tablet, 1920 px and empty states.
+The screenshots are captured by the Electron UI tests under a virtual display. They cover onboarding (desktop and 320 px), the sample workspace, Today, Week, Review with Still confusing and Needs re-teaching, Progress with the weekly self-check, Settings, all four task tabs with practice with less help, active recall with reasons and plain-word intervals, warm-up review, focus lock, warnings, help, strict wait, recall and summary, teacher marking, dark mode, 320 px, tablet, 1920 px and empty states.
 
 ## Tests and what was checked
 
 Run here (Linux container, Electron 45.8.0 under Xvfb):
 
-- **Logic tests**: 64 passed, 0 failed (`node --test tests/unit/*.test.js`). Covers adaptive SRS scheduling and plain-word labels, unlock hashing, engine rules (sessions, warnings, marking, packs, planner, progress, card reasons, faded practice, warm-up cards, weekly self-check, overbooked days, estimate differences, task deletion, fresh-teacher work-pack import), and the service layer (helper mapping, relaunch backoff, sleep/wake, guard script, pack errors, weekly check).
-- **Electron UI tests**: 16 passed, 0 failed (`tests/ui/run-ui-tests.js`). Covers onboarding (including 320 px CTA above the fold), every main view, weekly self-check save, task modal with faded practice and card reasons, active recall with reasons and distinct plain-word intervals, focus lock with warm-up review and a blocked app, wrong and right code, recall with required teach-back, summary with next review/next step, strict wait, teacher marking, new assignment selection, self-task delete with two-tap confirm, packs (including already-up-to-date re-import), dark mode, rules modal, keyboard Escape, 320 px overflow and tap targets on every main screen, 1920 px, and empty workspace.
+- **Logic tests**: 72 passed, 0 failed (`node --test tests/unit/*.test.js`). Covers adaptive SRS scheduling and plain-word labels, unlock hashing, engine rules (sessions, warnings, marking, packs, planner, progress, card reasons, practice with less help, warm-up cards, weekly self-check, overbooked days, estimate differences, task deletion, fresh-teacher work-pack import, Still confusing, three wrong answers and re-teaching, weekly-check pack merge, sample workspace), and the service layer (helper mapping, relaunch backoff, sleep/wake, guard script, pack errors, weekly check, help-request broadcast, sample start/reset, flag persistence).
+- **Electron UI tests**: 19 passed, 0 failed (`tests/ui/run-ui-tests.js`). Covers onboarding (including 320 px CTA above the fold), skip-setup sample workspace and reset, every main view, weekly self-check save, task modal with practice with less help and card reasons, active recall with reasons and distinct plain-word intervals, Still confusing and re-teaching flow, focus lock with warm-up review and a blocked app, live help-request update in an open Teacher view, wrong and right code, recall with required teach-back, summary with next review/next step, strict wait, teacher marking, new assignment selection, self-task delete with two-tap confirm, packs (including already-up-to-date re-import), dark mode, rules modal, keyboard Escape, 320 px overflow and tap targets on every main screen, 1920 px, and empty workspace.
 - **Packaged Linux app smoke test**: `out/linux/OnTask-linux-x64/OnTask` launched, rendered Today and reported no page errors.
 - **Unsigned macOS zips**: built for arm64 and x64 on Linux. The bundles contain `OnTask.app`, `app.asar` with `src/` and `assets/`, the icon, `CFBundleIdentifier com.ontask.app`, and `LSMinimumSystemVersion 11.0`. They were **not** launched on macOS here.
+- **Round 3 independent playtests (6 fresh agents, then 6 fresh verification agents)**. First round: new student 41/41 passed; 320 px student 34/41 (5 distinct layout issues); learning student 15/15 with minor notes; teacher 19/19 with minor notes; accessibility/design 42/42; data 31/32 (weekly self-check not merged on work-pack import). Fixes: stacked "Switch it up" and recent-session rows at 320 px; readable 11.5 px metric labels; 44 px task title target; task tabs as a 2 x 2 grid; section headings stack at 320 px; duration grid 2 columns at 400 px; singular "Review this card"; step 3 has no hint; toast moved to top centre; short sessions show "No score yet"; weekly self-checks merge on work-pack import; help-request broadcast keeps the lock help dialog open; Teacher view opens on waiting work; sample submission includes recall and teach-back notes; sample-ready toast removed; five small labels raised to 11 px. Verification round: new student 18/18, 320 px 32/32, learning 36/36, teacher 15/15, data 20/20, accessibility 19/20 with the one finding (five labels below 11 px) fixed.
 - **Round 2 independent playtests (6 fresh agents)**: four student personas (distractible Year 11 mid-mock-season, ADHD-type reader at 320 px, weekly planner, 25-minute focus-lock user) and two teacher personas (class pack + marking, importing a student work pack). After fixes, the reruns passed: student mock 30/30, ADHD 320 px 51/51, planner 21/21, focus 23/23, teacher pack 16/16, teacher import 13/13. Fixes from these runs include: work drafts kept on modal close and across restarts; card reasons shown after the answer; faded practice; warm-up mistakes checked by default and started automatically; adaptive plain-word intervals with distinct Hard and Good; required teach-back; recap planned-vs-actual, next review and next step; weekly self-check; overbooked-day warning; all open tasks shown in Today including no-due-date tasks; self-task edit/delete with two-tap confirm; teacher new assignment selected after save; list badge counts only submitted work; saved revision date shown as text; fresh teacher work-pack import; pluralised import toast and already-up-to-date re-import; 320 px hero buttons, tap targets, onboarding placeholder, teacher unlock button and lock-screen scrollbar; custom duration input selects the custom option; warm-up review shows that the timer is running.
 
 ### Mac-only checklist (not verified on Linux)
@@ -142,6 +151,7 @@ Run here (Linux container, Electron 45.8.0 under Xvfb):
 These need a real Mac and are the first things to check after installing:
 
 - [ ] First launch of the unsigned app (right-click Open) and the icon in the Dock.
+- [ ] First-run **Try a sample workspace** opens the sample, `SAMPLE-2026` unlocks Teacher view, and **Set up my own workspace** clears it.
 - [ ] Real front-app detection with `lsappinfo`; closing a blocked app such as Safari or Discord; protected system apps are never closed.
 - [ ] Helper process mapping: open Chrome or Safari, trigger a helper process, and confirm the parent app closes instead of only the helper.
 - [ ] Relaunch loop backoff: reopen a blocked app twice quickly and confirm OnTask waits longer before closing it again.
@@ -153,6 +163,7 @@ These need a real Mac and are the first things to check after installing:
 - [ ] Sleep and wake during a session: time asleep counts as off task, OnTask comes back to the front, and waking after the timer ended asks for the unlock code.
 - [ ] File dialogs for exporting/importing `.ontask` packs, attaching a resource file and saving a submitted file.
 - [ ] macOS system fonts (SF Pro / New York) and the menu bar and tray countdown.
+- [ ] The marking "Next revision date" field uses the Mac's date format (Linux test screens show `mm/dd/yyyy`).
 - [ ] Multiple displays and Stage Manager during a locked session.
 - [ ] No sound at any point, including Study web.
 
@@ -172,7 +183,7 @@ docs/           contact sheet, PDF, screenshots
 
 ## What sb needs to do
 
-1. On the Mac, download the zip that matches the chip (Apple silicon: `OnTask-arm64.zip`; Intel: `OnTask-x64.zip`), unzip, and right-click **Open** `OnTask.app`.
+1. On the Mac, download the zip that matches the chip from `files/` (Apple silicon: `files/OnTask-arm64.zip`; Intel: `files/OnTask-x64.zip`), unzip, and right-click **Open** `OnTask.app`. Check **About This Mac -> Chip** if you are not sure.
 2. Write the unlock code on paper during setup and give it to a study partner or teacher. OnTask cannot show it again.
 3. Check the Mac-only checklist above, starting with a short 5-minute test session using Calculator or Notes and one blocked site.
 4. Add real study apps and blocked sites in Settings, then add real tasks or import the teacher's class pack.

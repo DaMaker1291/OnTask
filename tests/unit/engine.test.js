@@ -435,3 +435,86 @@ test('a fresh teacher workspace can import a student work pack on its own', () =
   assert.equal(d.teacher.assignments[0].rows[0].studentName, 'Shaurjesh');
   assert.equal(teacher.state.cards.find(c => c.id === 'tc1').reason, 'Why.');
 });
+
+
+test('a card can be marked still confusing and cleared again', () => {
+  const e = fresh();
+  const a = addTeacherTask(e);
+  e.addCard({ id: 'c1', assignmentId: a.id, front: 'Q', back: 'A', reason: 'Why.' }, 'teacher', NOW);
+  e.setCardConfusing('c1', true, NOW + 1000, 'Shaurjesh');
+  let d = e.derive(NOW + 2000);
+  assert.equal(d.confusingCards.length, 1);
+  assert.equal(d.confusingCards[0].assignmentWorkedExample, 'A worked example.');
+  assert.equal(d.tasks[0].confusingCount, 1);
+  e.setCardConfusing('c1', false, NOW + 3000, 'Shaurjesh');
+  d = e.derive(NOW + 4000);
+  assert.equal(d.confusingCards.length, 0);
+});
+
+test('three wrong answers in a row flag a card for re-teaching', () => {
+  const e = fresh();
+  const a = addTeacherTask(e);
+  e.addCard({ id: 'c1', assignmentId: a.id, front: 'Q', back: 'A', reason: 'Why.' }, 'teacher', NOW);
+  e.reviewCard('c1', 'again', NOW + 1000, 'Shaurjesh');
+  e.reviewCard('c1', 'again', NOW + 2000, 'Shaurjesh');
+  assert.equal(e.derive(NOW + 2500).reteachCards.length, 0);
+  e.reviewCard('c1', 'again', NOW + 3000, 'Shaurjesh');
+  let d = e.derive(NOW + 3500);
+  assert.equal(d.reteachCards.length, 1);
+  assert.equal(d.reteachCards[0].progress.wrongStreak, 3);
+  assert.equal(d.reteachCards[0].progress.reteach, true);
+  assert.equal(d.tasks[0].reteachCount, 1);
+  e.resolveReteach('c1', true, NOW + 4000, 'Shaurjesh');
+  d = e.derive(NOW + 4500);
+  assert.equal(d.reteachCards.length, 0);
+  assert.equal(d.cards[0].progress.wrongStreak, 0);
+  assert.equal(d.cards[0].progress.reteachDoneAt, NOW + 4000);
+});
+
+test('a correct answer resets the wrong streak before three in a row', () => {
+  const e = fresh();
+  const a = addTeacherTask(e);
+  e.addCard({ id: 'c1', assignmentId: a.id, front: 'Q', back: 'A', reason: 'Why.' }, 'teacher', NOW);
+  e.reviewCard('c1', 'again', NOW + 1000, 'Shaurjesh');
+  e.reviewCard('c1', 'again', NOW + 2000, 'Shaurjesh');
+  e.reviewCard('c1', 'good', NOW + 3000, 'Shaurjesh');
+  e.reviewCard('c1', 'again', NOW + 4000, 'Shaurjesh');
+  const d = e.derive(NOW + 4500);
+  assert.equal(d.reteachCards.length, 0);
+  assert.equal(d.cards[0].progress.wrongStreak, 1);
+});
+
+test('the sample workspace is small, complete and marked as a sample', () => {
+  const { buildSample, SAMPLE_CODE } = require('../../src/core/seed');
+  const state = buildSample(NOW);
+  const e = new Engine(state, NOW);
+  const d = e.derive(NOW);
+  assert.equal(state.meta.isSample, true);
+  assert.equal(state.meta.onboardingComplete, true);
+  assert.equal(SAMPLE_CODE, 'SAMPLE-2026');
+  assert.equal(d.tasks.length, 3);
+  assert.equal(d.cards.length, 4);
+  assert.equal(d.dueCards.length, 2);
+  assert.equal(state.sessions.length, 1);
+  assert.equal(state.submissions.length, 1);
+  assert.ok(d.cards.every(c => c.assignmentWorkedExample));
+  assert.equal(d.teacher.assignments.length, 2);
+});
+
+
+test('a work pack carries weekly self-checks into a fresh workspace', () => {
+  const student = fresh();
+  const a = addTeacherTask(student);
+  const weekStart = student.derive(NOW).weekly.weekStart;
+  student.saveWeeklyCheck(weekStart, 'Phone in another room helped.', NOW + 6 * MIN);
+  const work = student.exportWorkPack(NOW + 7 * MIN);
+  const teacher = fresh();
+  teacher.importWorkPack(work, NOW + 8 * MIN);
+  const key = Object.keys(teacher.state.weeklyChecks)[0];
+  assert.ok(key);
+  assert.equal(teacher.state.weeklyChecks[key].note, 'Phone in another room helped.');
+  const newer = teacher.exportWorkPack(NOW + 9 * MIN);
+  newer.weeklyChecks[key] = Object.assign({}, newer.weeklyChecks[key], { note: 'Newer note from the student.', savedAt: NOW + 9 * MIN });
+  teacher.importWorkPack(newer, NOW + 10 * MIN);
+  assert.equal(teacher.state.weeklyChecks[key].note, 'Newer note from the student.');
+});

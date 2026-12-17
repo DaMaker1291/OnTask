@@ -250,6 +250,7 @@
     return {
       cardId: cardId, studentName: studentName, stage: 0, dueAt: null, reviews: 0, lapses: 0,
       lastRating: null, lastReviewedAt: null, mistake: false, mistakeAt: null, mistakeResolvedAt: null,
+      confusing: false, confusingAt: null, wrongStreak: 0, reteach: false, reteachAt: null, reteachDoneAt: null,
       createdAt: null, updatedAt: null
     };
   }
@@ -333,7 +334,7 @@
     const t = nowMs(now);
     return {
       schema: 1,
-      meta: { createdAt: t, updatedAt: t, classId: uid('class'), className: '', teacherName: '', studentName: '', onboardingComplete: false },
+      meta: { createdAt: t, updatedAt: t, classId: uid('class'), className: '', teacherName: '', studentName: '', onboardingComplete: false, isSample: false },
       security: { codeHash: null, codeSalt: null },
       settings: {
         theme: 'system', strictMode: false, strictWaitSeconds: 60, reviewReminders: true,
@@ -395,12 +396,14 @@
 
   function cardWithProgress(state, card, studentName) {
     const p = state.cardProgress[progressKey(studentName, card.id)] || defaultCardProgress(card.id, studentName);
-    return Object.assign({}, card, { progress: clone(p) });
+    return Object.assign({}, card, { progress: Object.assign(defaultCardProgress(card.id, studentName), clone(p)) });
   }
   function getCardView(state, card, studentName) {
     const a = state.assignments.find(function (x) { return x.id === card.assignmentId; });
+    const learn = a && a.learn ? a.learn : {};
     return Object.assign(cardWithProgress(state, card, studentName), {
-      assignmentTitle: a ? a.title : 'Task', assignmentSubject: a ? a.subject : '', assignmentSource: a ? a.source : 'self'
+      assignmentTitle: a ? a.title : 'Task', assignmentSubject: a ? a.subject : '', assignmentSource: a ? a.source : 'self',
+      assignmentWorkedExample: learn.workedExample || '', assignmentExplanation: learn.explanation || ''
     });
   }
   function ensureCardProgress(state, cardId, studentName, now) {
@@ -622,9 +625,11 @@
         p.mistake = true;
         p.mistakeAt = t;
         p.mistakeResolvedAt = null;
-      } else if (p.mistake) {
-        p.mistake = false;
-        p.mistakeResolvedAt = t;
+        p.wrongStreak = (p.wrongStreak || 0) + 1;
+        if (p.wrongStreak >= 3) { p.reteach = true; p.reteachAt = p.reteachAt || t; p.reteachDoneAt = null; }
+      } else {
+        p.wrongStreak = 0;
+        if (p.mistake) { p.mistake = false; p.mistakeResolvedAt = t; }
       }
       this.state.cardProgress[progressKey(who, cardId)] = p;
       const review = { id: uid('rev'), cardId: cardId, assignmentId: card.assignmentId, studentName: who, rating: rating, at: t, previousStage: previousStage, nextStage: next.stage, nextDueAt: next.dueAt };
@@ -638,6 +643,26 @@
       const who = studentName || this.studentName();
       const p = ensureCardProgress(this.state, cardId, who, t);
       p.mistake = !fixed; p.mistakeAt = p.mistake ? t : p.mistakeAt; p.mistakeResolvedAt = fixed ? t : null; p.updatedAt = t;
+      this.touch(t);
+      return card;
+    }
+    setCardConfusing(cardId, confusing, now, studentName) {
+      const t = nowMs(now);
+      const card = this.getCard(cardId);
+      const who = studentName || this.studentName();
+      const p = ensureCardProgress(this.state, cardId, who, t);
+      p.confusing = !!confusing; p.confusingAt = p.confusing ? t : null; p.updatedAt = t;
+      this.touch(t);
+      return card;
+    }
+    resolveReteach(cardId, done, now, studentName) {
+      const t = nowMs(now);
+      const card = this.getCard(cardId);
+      const who = studentName || this.studentName();
+      const p = ensureCardProgress(this.state, cardId, who, t);
+      p.reteach = !done; p.reteachAt = p.reteach ? (p.reteachAt || t) : p.reteachAt; p.reteachDoneAt = done ? t : null;
+      if (done) p.wrongStreak = 0;
+      p.updatedAt = t;
       this.touch(t);
       return card;
     }
@@ -1084,6 +1109,12 @@
         else if (old.resolvedAt && !clean.resolvedAt) old.resolvedAt = old.resolvedAt; // keep a local resolution
         else if (!old.resolvedAt && clean.resolvedAt) old.resolvedAt = clean.resolvedAt;
       }, this);
+      // weekly self-checks (merge by week key, newest saved note wins)
+      Object.keys(pack.weeklyChecks || {}).forEach(function (k) {
+        const inc = pack.weeklyChecks[k]; if (!inc || typeof inc !== 'object') return;
+        const cur = this.state.weeklyChecks[k];
+        if (!cur || (Number(inc.savedAt) || 0) >= (Number(cur.savedAt) || 0)) this.state.weeklyChecks[k] = clone(inc);
+      }, this);
       // count items that could not be matched to a class assignment
       ['progress', 'submissions', 'sessions'].forEach(function (key) {
         const list = key === 'progress' ? Object.keys(pack.progress || {}) : (Array.isArray(pack[key]) ? pack[key] : []);
@@ -1110,6 +1141,8 @@
       const lastSessionAt = latestSession ? latestSession.endedAt : null;
       const dueCards = cards.filter(function (c) { return srs.isDue(c.progress, now); }).sort(function (x, y) { return (x.progress.dueAt || 0) - (y.progress.dueAt || 0); });
       const mistakes = cards.filter(function (c) { return c.progress.mistake; });
+      const confusing = cards.filter(function (c) { return c.progress.confusing; });
+      const reteach = cards.filter(function (c) { return c.progress.reteach; });
       const reviewed = cards.filter(function (c) { return c.progress.reviews > 0; });
       const nextDueAt = cards.filter(function (c) { return c.progress.dueAt; }).map(function (c) { return c.progress.dueAt; }).sort(function (x, y) { return x - y; })[0] || null;
       const avgScore = latestSession ? latestSession.score : null;
@@ -1122,7 +1155,7 @@
         status: status, statusLabel: STATUS_LABELS[status], isOverdue: !!(a.dueAt && a.dueAt < now && status !== 'done'),
         focusMinutes: round1(focusSeconds / 60), focusSeconds: focusSeconds, sessionCount: sessions.length, leaveCount: sessions.reduce(function (sum, s) { return sum + s.leaveCount; }, 0),
         lastSessionAt: lastSessionAt, lastScore: avgScore, lastRecallNote: latestSession ? latestSession.recallNote : '', lastTeachBack: latestSession ? latestSession.teachBack : '',
-        cardsTotal: cards.length, dueCardsCount: dueCards.length, dueCardIds: dueCards.map(function (c) { return c.id; }), mistakesCount: mistakes.length, reviewedCards: reviewed.length, nextDueCardAt: nextDueAt,
+        cardsTotal: cards.length, dueCardsCount: dueCards.length, dueCardIds: dueCards.map(function (c) { return c.id; }), mistakesCount: mistakes.length, confusingCount: confusing.length, reteachCount: reteach.length, reviewedCards: reviewed.length, nextDueCardAt: nextDueAt,
         submissionId: sub ? sub.id : null, mark: sub ? sub.mark : null, feedback: sub ? sub.feedback : '', nextStep: sub ? sub.nextStep : '', nextRevisionAt: sub ? sub.nextRevisionAt : null,
         submittedAt: sub ? sub.submittedAt : null, updatedSubmissionAt: sub ? sub.updatedAt : null, feedbackAt: sub ? sub.feedbackAt : null,
         recallNote: sub ? sub.recallNote : '', teachBack: sub ? sub.teachBack : ''
@@ -1175,6 +1208,8 @@
       }, this).sort(function (x, y) { return (x.progress.dueAt || 0) - (y.progress.dueAt || 0) || x.front.localeCompare(y.front); });
       const dueCards = allCards.filter(function (c) { return srs.isDue(c.progress, t); });
       const mistakes = allCards.filter(function (c) { return c.progress.mistake; });
+      const confusingCards = allCards.filter(function (c) { return c.progress.confusing; });
+      const reteachCards = allCards.filter(function (c) { return c.progress.reteach; });
       const rec = this.recommend(t);
       let interleave = null;
       if (rec && rec.candidates.length >= 2) {
@@ -1271,7 +1306,7 @@
         return Object.assign({}, h, { assignmentTitle: a ? a.title : 'Task' });
       }, this).sort(function (a, b) { return b.createdAt - a.createdAt; });
       return {
-        now: t, tasks: tasks, cards: allCards, dueCards: dueCards, mistakes: mistakes, startHere: rec ? rec.task : null, startHereReason: rec ? rec.reason : '', interleave: interleave,
+        now: t, tasks: tasks, cards: allCards, dueCards: dueCards, mistakes: mistakes, confusingCards: confusingCards, reteachCards: reteachCards, startHere: rec ? rec.task : null, startHereReason: rec ? rec.reason : '', interleave: interleave,
         plan: { dueToday: dueToday, overdue: overdue, revisionsToday: revisionsToday, openTasks: openTasks, noDueDate: noDueDate, todayLoad: todayLoad, dayLoad: dayLoadMap, nextUp: openTasks.filter(function (v) { return !rec || v.id !== rec.task.id; }).sort(function (a, b) { const ad = a.dueAt == null ? Infinity : a.dueAt; const bd = b.dueAt == null ? Infinity : b.dueAt; return ad - bd || (b.priority === 'high' ? 1 : 0) - (a.priority === 'high' ? 1 : 0); }), eveningReview: eveningReview }, weekly: { thisWeek: thisWeek, prevWeek: prevWeek, days: days, weekStart: weekStart, focusByDate: focusByDate, reviewsByDate: reviewsByDate, weekCheck: weeklyCheck },
         teacher: { assignments: teacherRows, students: students, helpRequests: helpRequests }
       };

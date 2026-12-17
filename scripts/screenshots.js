@@ -9,6 +9,7 @@ const DEST = path.join(DOCS, 'screenshots');
 const GROUPS = [
   ['First run', [
     ['01-onboarding-welcome', 'Welcome and the three promises'],
+    ['46-sample-today', 'Skip setup: a small sample workspace with its own unlock code'],
     ['02-onboarding-code', 'Setup shows the unlock code once'],
     ['03-onboarding-mismatch', 'Confirmation catches a mistyped code']
   ]],
@@ -30,7 +31,8 @@ const GROUPS = [
     ['14-review-answer', 'Card back with a reason and plain-word intervals'],
     ['15-review-complete', 'Review complete'],
     ['45-warmup-review', 'Warm-up review starts the session with mistakes to fix'],
-    ['16-review-mistakes', 'Mistakes to fix list']
+    ['16-review-mistakes', 'Mistakes to fix list'],
+    ['47-review-flags', 'Still confusing and needs re-teaching, with the worked example']
   ]],
   ['Focus lock', [
     ['17-session-setup', 'Session setup: estimate, next step, warm-up and strict wait'],
