@@ -9,6 +9,9 @@
   'use strict';
   const { int, pick, gcd, round, num, makeLesson } = U;
   const NOTE = 'Generated olympiad-style practice with fresh numbers. Work through the method and check rounding or notation with your teacher, textbook or Freebuff.';
+  function K_typed(prompt, accept, why, reteach, hint) {
+    return { type: 'typed', prompt: prompt, accept: Array.isArray(accept) ? accept : [accept], why: why || '', reteach: reteach || '', hint: hint || '' };
+  }
 
   function powmod(a, e, m) { let r = 1; a = a % m; while (e > 0) { if (e & 1) r = (r * a) % m; a = (a * a) % m; e = Math.floor(e / 2); } return r; }
   function invmod(a, m) { for (let x = 1; x < m; x++) if ((a * x) % m === 1) return x; return 0; }
@@ -177,8 +180,86 @@
     }
   ];
 
-  function familiesFor(track) { return track === 'imo' ? IMO : track === 'icho' ? ICHO : []; }
-  function allFamilies() { return IMO.concat(ICHO); }
+  const BIO = [
+    {
+      key: 'number-bases', title: 'Number bases', keywords: ['number base', 'number bases', 'binary', 'hexadecimal', 'base 2', 'base 16', 'denary', 'bio number bases'],
+      build: function (rng, ctx) {
+        const n = int(rng, 20, 250); const bin = n.toString(2); const hex = n.toString(16).toUpperCase();
+        const steps = [
+          { title: 'Decimal to binary', teach: 'To convert a decimal integer to binary, divide by 2 repeatedly and record the remainders from the bottom up. Each remainder is one bit, and the last remainder is the most significant bit.', example: '13 = 2×6 + 1, 6 = 2×3 + 0, 3 = 2×1 + 1, 1 = 2×0 + 1, so 13 is 1101 in binary.', question: K_typed('Write ' + n + ' in binary.', [bin], n + ' in binary is ' + bin + '.', 'Divide ' + n + ' by 2 repeatedly and read the remainders from last to first.', 'Start with ' + n + ' ÷ 2 and note the remainder.') },
+          { title: 'Decimal to hexadecimal', teach: 'Hexadecimal uses sixteen digits: 0–9 and A–F for 10–15. Convert from binary by grouping bits in fours from the right, or divide the decimal number by 16 and read quotient and remainder.', example: '255 = 15×16 + 15, and 15 is F, so 255 is FF in hexadecimal.', question: K_typed('Write ' + n + ' in hexadecimal (no 0x prefix).', [hex, hex.toLowerCase()], n + ' is ' + hex + ' in hexadecimal.', 'Convert to binary, group the bits in fours from the right, then write each group as a hex digit.', 'What is ' + n + ' divided by 16, and what is the remainder?') }
+        ];
+        const next = n + 1;
+        return makeLesson({ title: 'BIO practice: number bases', subject: 'Computer Science', category: 'computer-science', level: 'A', track: 'bio', unitTitle: 'Random BIO practice', generator: 'olympiad-bio:number-bases', accuracyNote: NOTE, keywords: ['bio', 'olympiad', 'number bases', 'binary', 'hexadecimal', ctx.topicLabel.toLowerCase()], summary: 'Convert decimal integers to binary and hexadecimal.', glossary: [{ term: 'binary', definition: 'Base 2, using only the digits 0 and 1.' }, { term: 'hexadecimal', definition: 'Base 16, using digits 0–9 and A–F.' }], steps: steps, recap: ['Divide by 2 repeatedly; read remainders bottom up for binary.', 'Four binary bits make one hexadecimal digit.'], final: K_typed('Final check: write ' + next + ' in binary.', [next.toString(2)], next + ' is ' + next.toString(2) + ' in binary.', 'Add 1 to the binary form of ' + n + ' and carry when a bit is already 1.', 'Rewrite ' + n + ' in binary first, then add one.') });
+      }
+    },
+    {
+      key: 'modular-power', title: 'Modular exponentiation', keywords: ['modular arithmetic', 'modular exponent', 'power mod', 'mod', 'bio modular'],
+      build: function (rng, ctx) {
+        const m = pick(rng, [7, 11, 13, 17]); const a = int(rng, 2, m - 1); const e = int(rng, 5, 25); const a2 = (a * a) % m; const ans = powmod(a, e, m); const ans2 = powmod(a, e + 1, m);
+        const steps = [
+          { title: 'Square modulo m', teach: 'To compute a large power modulo m, use repeated squaring: a^2 mod m, then a^4 = (a^2)^2 mod m, and so on. Keep every intermediate result reduced modulo m.', example: 'For 3^5 mod 7: 3^2 = 9 ≡ 2, 3^4 ≡ 4, so 3^5 = 3^4 × 3 ≡ 4 × 3 = 12 ≡ 5 (mod 7).', question: num('Compute ' + a + '^2 mod ' + m + '.', a2, { tolerance: 0, why: a + '^2 = ' + (a * a) + ' ≡ ' + a2 + ' (mod ' + m + ').', reteach: 'Square ' + a + ' then take the remainder modulo ' + m + '.', hint: 'Work out ' + a + ' × ' + a + ' first.' }) },
+          { title: 'Build the exponent from powers of two', teach: 'Write e in binary and multiply the matching squared powers modulo m. This takes O(log e) multiplications instead of e.', example: '3^5: 5 = 4 + 1, so 3^5 = 3^4 × 3^1 ≡ 4 × 3 = 5 (mod 7).', question: num('Compute ' + a + '^' + e + ' mod ' + m + '. Give a remainder from 0 to ' + (m - 1) + '.', ans, { tolerance: 0, why: 'Repeated squaring gives ' + a + '^' + e + ' ≡ ' + ans + ' (mod ' + m + ').', reteach: 'Write ' + e + ' as a sum of powers of 2 and multiply the matching residues modulo ' + m + '.', hint: 'What is ' + e + ' in binary?' }) }
+        ];
+        return makeLesson({ title: 'BIO practice: modular exponentiation', subject: 'Computer Science', category: 'computer-science', level: 'A', track: 'bio', unitTitle: 'Random BIO practice', generator: 'olympiad-bio:modular-power', accuracyNote: NOTE, keywords: ['bio', 'olympiad', 'modular arithmetic', 'repeated squaring', ctx.topicLabel.toLowerCase()], summary: 'Compute large powers modulo m with repeated squaring.', glossary: [{ term: 'modular exponentiation', definition: 'Computing a^e mod m efficiently by repeated squaring.' }, { term: 'repeated squaring', definition: 'Squaring a residue to double its exponent modulo m.' }], steps: steps, recap: ['Reduce after every squaring step.', 'Split the exponent into powers of two.'], final: num('Final check: compute ' + a + '^' + (e + 1) + ' mod ' + m + '.', ans2, { tolerance: 0, why: 'Multiply the previous residue ' + ans + ' by ' + a + ' modulo ' + m + ' to get ' + ans2 + '.', reteach: 'Use ' + a + '^' + (e + 1) + ' = ' + a + '^' + e + ' × ' + a + ' and reduce modulo ' + m + '.', hint: 'Multiply your last answer by ' + a + ' and reduce mod ' + m + '.' }) });
+      }
+    },
+    {
+      key: 'greedy-intervals', title: 'Greedy interval scheduling', keywords: ['greedy', 'interval', 'intervals', 'scheduling', 'activity selection', 'bio greedy'],
+      build: function (rng, ctx) {
+        const ivs = []; for (let i = 0; i < 4; i++) { const s = int(rng, 0, 11); const len = int(rng, 1, 3); ivs.push([s, s + len]); }
+        const sorted = ivs.slice().sort(function (x, y) { return x[1] - y[1] || x[0] - y[0]; });
+        let count = 0, lastEnd = -Infinity; sorted.forEach(function (x) { if (x[0] > lastEnd) { count++; lastEnd = x[1]; } });
+        const extra = [int(rng, 0, 11), 0]; extra[1] = extra[0] + int(rng, 1, 3); const all2 = ivs.concat([extra]);
+        const s2 = all2.slice().sort(function (x, y) { return x[1] - y[1] || x[0] - y[0]; }); let c2 = 0, le = -Infinity; s2.forEach(function (x) { if (x[0] > le) { c2++; le = x[1]; } });
+        const txt = function (arr) { return arr.map(function (x) { return '[' + x[0] + ', ' + x[1] + ']'; }).join(', '); };
+        const steps = [
+          { title: 'Earliest finish wins', teach: 'For interval scheduling, greedily choose the compatible interval that finishes earliest. This leaves the most room for later intervals, so one pass after sorting by finish time is optimal.', example: 'For [1, 4], [3, 5], [6, 8], [7, 9]: sort by finish time and pick [1, 4], then [6, 8], giving 2 intervals.', question: num('Intervals: ' + txt(ivs) + '. Two intervals conflict if they share any point. What is the maximum number of non-conflicting intervals?', count, { tolerance: 0, why: 'Sorting by finishing time and taking each compatible interval gives ' + count + ' intervals.', reteach: 'Sort by finish time, pick the first, then take the next interval whose start is after the last finish.', hint: 'Which interval finishes first?' }) },
+          { title: 'A second greedy pass', teach: 'Greedy works because after choosing the earliest-finishing interval, any optimal solution can swap its first interval for this one without losing compatibility.', example: 'Whenever a new interval starts after the last chosen finish, selecting it never hurts later choices.', question: num('Add ' + '[' + extra[0] + ', ' + extra[1] + ']' + '. Intervals: ' + txt(all2) + '. What is the maximum number of non-conflicting intervals now?', c2, { tolerance: 0, why: 'The earliest-finish greedy pass on the five intervals chooses ' + c2 + ' intervals.', reteach: 'Sort all five intervals by finish time and count the compatible choices.', hint: 'Repeat the same earliest-finish pass.' }) }
+        ];
+        return makeLesson({ title: 'BIO practice: greedy interval scheduling', subject: 'Computer Science', category: 'computer-science', level: 'A', track: 'bio', unitTitle: 'Random BIO practice', generator: 'olympiad-bio:greedy-intervals', accuracyNote: NOTE, keywords: ['bio', 'olympiad', 'greedy', 'intervals', 'scheduling', ctx.topicLabel.toLowerCase()], summary: 'Use earliest-finish greedy to find the largest set of non-overlapping intervals.', glossary: [{ term: 'greedy algorithm', definition: 'An algorithm that makes the locally best choice at each step and never undoes it.' }, { term: 'interval scheduling', definition: 'Choosing the largest set of intervals that do not overlap.' }], steps: steps, recap: ['Sort intervals by finishing time.', 'Take an interval whenever it starts after the last finish.'], final: num('Final check: if all intervals started at 0, what is the largest number of pairwise non-conflicting intervals?', 1, { tolerance: 0, why: 'If every interval starts at 0, all of them share the point 0, so at most one can be chosen.', reteach: 'All intervals overlap at 0, so choose just one.', hint: 'Do the intervals share any point?' }) });
+      }
+    },
+    {
+      key: 'graph-bfs', title: 'Graph search and BFS', keywords: ['graph', 'bfs', 'breadth first', 'shortest path', 'tree', 'bio graph'],
+      build: function (rng, ctx) {
+        const n = int(rng, 5, 7); const parent = [-1]; const edges = []; for (let i = 1; i < n; i++) { const p = int(rng, 0, i - 1); parent.push(p); edges.push([p, i]); }
+        const adj = Array.from({ length: n }, function () { return []; }); edges.forEach(function (e) { adj[e[0]].push(e[1]); adj[e[1]].push(e[0]); }); adj.forEach(function (a) { a.sort(function (x, y) { return x - y; }); });
+        const order = [], dist = Array(n).fill(-1); const q = [0]; dist[0] = 0; while (q.length) { const v = q.shift(); order.push(v); adj[v].forEach(function (w) { if (dist[w] < 0) { dist[w] = dist[v] + 1; q.push(w); } }); }
+        const target = n - 1; const edgeTxt = edges.map(function (e) { return e[0] + '-' + e[1]; }).join(', ');
+        const steps = [
+          { title: 'Trees and edges', teach: 'A tree is a connected graph with no cycles. Adding each new vertex with exactly one edge to an earlier vertex always builds a tree, and a tree with n vertices has n − 1 edges.', example: 'A tree on 5 vertices has 4 edges. Removing any edge disconnects it, and adding any edge creates a cycle.', question: num('A tree has ' + n + ' vertices. How many edges does it have?', n - 1, { tolerance: 0, why: 'A tree with n vertices has n − 1 edges: ' + n + ' − 1 = ' + (n - 1) + '.', reteach: 'Every vertex except the root has exactly one parent edge.', hint: 'Use edges = vertices − 1.' }) },
+          { title: 'Breadth-first search', teach: 'BFS starts at the source, visits all vertices at distance 1, then distance 2, and so on, using a queue. The first time a vertex is discovered gives its shortest-path distance in edges.', example: 'In a path 0-1-2-3, BFS from 0 discovers distances 0, 1, 2, 3 in order.', question: num('Tree edges: ' + edgeTxt + '. What is the BFS distance from vertex 0 to vertex ' + target + '?', dist[target], { tolerance: 0, why: 'BFS from 0 reaches vertex ' + target + ' at distance ' + dist[target] + '.', reteach: 'Trace the queue from 0 and count the levels until you reach ' + target + '.', hint: 'Find the unique path from 0 to ' + target + ' and count its edges.' }) }
+        ];
+        return makeLesson({ title: 'BIO practice: graph BFS', subject: 'Computer Science', category: 'computer-science', level: 'A', track: 'bio', unitTitle: 'Random BIO practice', generator: 'olympiad-bio:graph-bfs', accuracyNote: NOTE, keywords: ['bio', 'olympiad', 'graph', 'bfs', 'breadth first', ctx.topicLabel.toLowerCase()], summary: 'Count tree edges and trace BFS distances from vertex 0.', glossary: [{ term: 'BFS', definition: 'Breadth-first search: explore vertices level by level with a queue.' }, { term: 'tree', definition: 'A connected graph with no cycles; n vertices and n − 1 edges.' }], steps: steps, recap: ['A tree on n vertices has n − 1 edges.', 'BFS discovers vertices in order of fewest edges from the start.'], final: num('Final check: in the same tree, how many vertices are at distance 1 from vertex 0?', adj[0].length, { tolerance: 0, why: 'Vertex 0 has ' + adj[0].length + ' neighbours, all at distance 1.', reteach: 'Count the edges leaving vertex 0.', hint: 'Count the neighbours of vertex 0.' }) });
+      }
+    },
+    {
+      key: 'binary-bigint', title: 'Binary and big integers', keywords: ['big integer', 'big integers', 'bigint', 'big integer arithmetic', 'binary addition', 'bit', 'overflow', 'bio big integer', 'bio big integers'],
+      build: function (rng, ctx) {
+        const a = int(rng, 120, 899), b = int(rng, 120, 899); const sum = a + b; const bits = Math.ceil(Math.log2(sum + 1)); const bin = sum.toString(2);
+        const steps = [
+          { title: 'Column addition and carries', teach: 'To add big integers, add digits from right to left and carry when a column is 10 or more. The same rule works for any base; in binary a carry happens when a column total reaches 2.', example: 'Add 478 + 365: units 8+5=13 write 3 carry 1; tens 7+6+1=14 write 4 carry 1; hundreds 4+3+1=8, so the sum is 843.', question: num('Add ' + a + ' + ' + b + '.', sum, { tolerance: 0, why: a + ' + ' + b + ' = ' + sum + '.', reteach: 'Add from right to left and carry whenever a column is 10 or more.', hint: 'Add the units, tens and hundreds digits separately.' }) },
+          { title: 'Storing an integer in bits', teach: 'A non-negative integer N needs floor(log2 N) + 1 bits, which is the number of binary digits in N. For example, 8 = 1000 in binary needs 4 bits.', example: '13 in binary is 1101, 4 bits; 2^4 = 16, so all numbers 8 to 15 fit in 4 bits.', question: num('How many bits are needed to store ' + sum + ' in binary?', bits, { tolerance: 0, why: sum + ' in binary is ' + bin + ', which has ' + bits + ' bits.', reteach: 'Write the number in binary and count the digits.', hint: 'Find the largest power of 2 not greater than ' + sum + '.' }) }
+        ];
+        return makeLesson({ title: 'BIO practice: binary and big integers', subject: 'Computer Science', category: 'computer-science', level: 'A', track: 'bio', unitTitle: 'Random BIO practice', generator: 'olympiad-bio:binary-bigint', accuracyNote: NOTE, keywords: ['bio', 'olympiad', 'big integers', 'binary', 'carry', ctx.topicLabel.toLowerCase()], summary: 'Add integers with carries and count the bits needed to store a sum.', glossary: [{ term: 'big integer', definition: 'An integer too large for a fixed machine word, stored as digits and added column by column.' }, { term: 'carry', definition: 'The extra 1 passed to the next column when a digit sum reaches the base.' }], steps: steps, recap: ['Add right to left with a carry when the column reaches the base.', 'The bit length is the number of binary digits.'], final: K_typed('Final check: write ' + sum + ' in binary.', [bin], sum + ' in binary is ' + bin + '.', 'Convert ' + sum + ' by repeated division by 2, or convert both numbers to binary and add with carries.', 'Compare with the powers of 2: 128, 64, 32, 16, 8, 4, 2, 1.') });
+      }
+    },
+    {
+      key: 'complexity-growth', title: 'Complexity estimation', keywords: ['complexity', 'big o', 'time complexity', 'growth', 'operations', 'binary search', 'bio complexity'],
+      build: function (rng, ctx) {
+        const c = pick(rng, [2, 3]); const p = pick(rng, [2, 3]); const baseOps = pick(rng, [100, 200, 400]); const opsLarge = baseOps * Math.pow(p, c); const linear = baseOps * p;
+        const steps = [
+          { title: 'How running time grows', teach: 'Big-O ignores constants and describes how the number of operations grows with n. If n is multiplied by p, an O(n) algorithm multiplies its work by p, while an O(n²) algorithm multiplies its work by p².', example: 'If an O(n²) program takes 100 operations at n = 100, then at n = 300 (three times larger) it takes about 100 × 3² = 900 operations.', question: num('An O(n) algorithm performs ' + baseOps + ' operations for n = 100. About how many operations for n = ' + (100 * p) + '?', linear, { tolerance: 1, why: 'n is multiplied by ' + p + ', so the work is ' + baseOps + ' × ' + p + ' = ' + linear + ' operations.', reteach: 'Multiply the work by the same factor as n for a linear algorithm.', hint: 'How many times larger is the new n?' }) },
+          { title: 'Quadratic growth', teach: 'For O(n²), multiplying n by p multiplies the work by p². This is why algorithms with nested loops over the input become slow for large inputs.', example: 'An O(n²) algorithm taking 100 operations at n = 100 takes about 100 × 4 = 400 operations at n = 200.', question: num('An O(n^' + c + ') algorithm performs ' + baseOps + ' operations for n = 100. About how many operations for n = ' + (100 * p) + '?', opsLarge, { tolerance: 2, why: 'n is multiplied by ' + p + ', so the work is ' + baseOps + ' × ' + p + '^' + c + ' = ' + opsLarge + ' operations.', reteach: 'Multiply the work by the factor p raised to the power ' + c + '.', hint: 'Raise the scale factor to the power in the Big-O.' }) }
+        ];
+        return makeLesson({ title: 'BIO practice: complexity estimation', subject: 'Computer Science', category: 'computer-science', level: 'A', track: 'bio', unitTitle: 'Random BIO practice', generator: 'olympiad-bio:complexity-growth', accuracyNote: NOTE, keywords: ['bio', 'olympiad', 'complexity', 'big o', 'growth', ctx.topicLabel.toLowerCase()], summary: 'Estimate how operation counts scale for linear and polynomial algorithms.', glossary: [{ term: 'Big-O', definition: 'A description of how running time grows with input size, ignoring constants.' }, { term: 'quadratic', definition: 'O(n²) growth: doubling n multiplies the work by about four.' }], steps: steps, recap: ['O(n) scales by the same factor as n.', 'O(n^k) scales by the input factor raised to the power k.'], final: num('Final check: an O(n^' + c + ') algorithm takes 50 operations at n = 10. About how many at n = 30?', 50 * Math.pow(3, c), { tolerance: 2, why: 'n is 3 times larger, so the work is 50 × 3^' + c + ' = ' + (50 * Math.pow(3, c)) + ' operations.', reteach: 'Multiply 50 by 3^' + c + '.', hint: 'The scale factor for n is 3.' }) });
+      }
+    }
+  ];
+
+  function familiesFor(track) { return track === 'imo' ? IMO : track === 'icho' ? ICHO : track === 'bio' ? BIO : []; }
+  function allFamilies() { return IMO.concat(ICHO, BIO); }
   function matchFamily(track, query) {
     const q = ' ' + String(query || '').toLowerCase().replace(/[^a-z0-9+\s-]/g, ' ').replace(/\s+/g, ' ').trim() + ' ';
     let best = null;
@@ -206,8 +287,8 @@
     raw.level = 'A';
     raw.generator = 'olympiad-' + track + ':' + fam.key;
     raw.accuracyNote = raw.accuracyNote || NOTE;
-    raw.keywords = (raw.keywords || []).concat(['olympiad', track === 'imo' ? 'imo' : 'icho']);
+    raw.keywords = (raw.keywords || []).concat(['olympiad', track === 'imo' ? 'imo' : track === 'icho' ? 'icho' : 'bio']);
     return raw;
   }
-  return { IMO_FAMILIES: IMO, ICHO_FAMILIES: ICHO, familiesFor: familiesFor, allFamilies: allFamilies, matchFamily: matchFamily, generate: generate, NOTE: NOTE };
+  return { IMO_FAMILIES: IMO, ICHO_FAMILIES: ICHO, BIO_FAMILIES: BIO, familiesFor: familiesFor, allFamilies: allFamilies, matchFamily: matchFamily, generate: generate, NOTE: NOTE };
 });

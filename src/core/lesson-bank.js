@@ -32,7 +32,10 @@
       require('./lessons/olympiad-icho-a'),
       require('./lessons/olympiad-icho-b'),
       require('./lessons/olympiad-bio-a'),
-      require('./lessons/olympiad-bio-b')
+      require('./lessons/olympiad-bio-b'),
+      require('./lessons/olympiad-hard-imo'),
+      require('./lessons/olympiad-hard-icho'),
+      require('./lessons/olympiad-hard-bio')
     ]);
   } else {
     root.OnTaskLessonBank = factory(root.OnTaskLessonBankParts || []);

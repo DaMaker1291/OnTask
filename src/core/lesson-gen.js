@@ -108,6 +108,11 @@
   function detectOlympiadTrack(query) {
     const q = ' ' + normPhrase(query) + ' ';
     if (!q.trim()) return '';
+    const hasBio = /\bbio\b/.test(q) || hasPhrase(q, 'british informatics olympiad') || hasPhrase(q, 'informatics olympiad') || hasPhrase(q, 'bio olympiad') || hasPhrase(q, 'bio round 1');
+    if (hasBio) {
+      const bioCompute = /\b(number base|number bases|modular|greedy|interval|intervals|graph|bfs|binary|big integer|big integers|complexity|programming|python|c\+\+|algorithm|algorithms|code|coding|informatics|computer|search|tree|sort|sorting|bit|bits|carry|operations|exponent|exponents|power|powers)\b/.test(q);
+      if (bioCompute || hasPhrase(q, 'british informatics olympiad') || hasPhrase(q, 'informatics olympiad') || hasPhrase(q, 'bio olympiad') || hasPhrase(q, 'bio round 1') || q.trim() === 'bio') return 'bio';
+    }
     if (/\bicho\b/.test(q) || hasPhrase(q, 'chemistry olympiad')) return 'icho';
     if (/\bimo\b/.test(q) || /\bbmo[12]?\b/.test(q) || hasPhrase(q, 'maths olympiad') || hasPhrase(q, 'math olympiad')) return 'imo';
     if (hasPhrase(q, 'olympiad')) return /\bchem/.test(q) ? 'icho' : (/\bmath/.test(q) ? 'imo' : '');
@@ -124,9 +129,9 @@
     const olympiadTrack = detectOlympiadTrack(text);
     if (olympiadTrack && OlympiadGen) {
       const fam = OlympiadGen.matchFamily(olympiadTrack, text) || OlympiadGen.familiesFor(olympiadTrack)[0];
-      const okey = olympiadTrack === 'imo' ? 'maths' : 'chemistry';
+      const okey = olympiadTrack === 'imo' ? 'maths' : olympiadTrack === 'icho' ? 'chemistry' : 'computer-science';
       const ometa = subjectMeta(okey);
-      return { ok: true, kind: 'olympiad', track: olympiadTrack, family: fam, subjectKey: okey, meta: ometa, level: chosenLevel, topicLabel: topicLabel, generator: 'olympiad-' + olympiadTrack + ':' + fam.key, generatorLabel: (olympiadTrack === 'imo' ? 'IMO' : 'IChO') + ' random problem generator', accuracyNote: OlympiadGen.NOTE, matching: true };
+      return { ok: true, kind: 'olympiad', track: olympiadTrack, family: fam, subjectKey: okey, meta: ometa, level: chosenLevel, topicLabel: topicLabel, generator: 'olympiad-' + olympiadTrack + ':' + fam.key, generatorLabel: (olympiadTrack === 'imo' ? 'IMO' : olympiadTrack === 'icho' ? 'IChO' : 'BIO') + ' random problem generator', accuracyNote: OlympiadGen.NOTE, matching: true };
     }
     const subjectKey = detectSubject(text) || 'general';
     const meta = subjectMeta(subjectKey);
@@ -155,7 +160,7 @@
       subjectKey: c.subjectKey, subject: c.meta.subject, category: c.meta.category, subjectLabel: c.meta.label,
       kind: c.kind, generator: c.generator, generatorLabel: c.generatorLabel, accuracyNote: c.accuracyNote,
       matching: c.matching, canGenerate: true,
-      matchLabel: c.kind === 'olympiad' ? (c.track === 'imo' ? 'IMO' : 'IChO') + ' random problem with worked steps, hints and checks' : c.kind === 'procedural' ? 'New random practice with worked steps and unit checks' : c.kind === 'card' ? 'Curated topic card from the offline library' : c.kind === 'generic' ? 'Core practice with new numbers (no dedicated generator for this topic yet)' : 'Study-frame lesson from the reliable subject library (no curated facts for this exact topic)'
+      matchLabel: c.kind === 'olympiad' ? (c.track === 'imo' ? 'IMO' : c.track === 'icho' ? 'IChO' : 'BIO') + ' random problem with worked steps, hints and checks' : c.kind === 'procedural' ? 'New random practice with worked steps and unit checks' : c.kind === 'card' ? 'Curated topic card from the offline library' : c.kind === 'generic' ? 'Core practice with new numbers (no dedicated generator for this topic yet)' : 'Study-frame lesson from the reliable subject library (no curated facts for this exact topic)'
     };
   }
 
@@ -178,8 +183,8 @@
       raw.source = 'generated';
       raw.subject = c.meta.subject; raw.category = c.meta.category; raw.level = c.level;
       raw.generator = generator; raw.accuracyNote = accuracyNote || raw.accuracyNote || '';
-      raw.title = (c.track === 'imo' ? 'IMO practice: ' : 'IChO practice: ') + c.family.title;
-      raw.summary = 'Generated ' + (c.track === 'imo' ? 'IMO maths' : 'IChO chemistry') + ' practice for "' + c.topicLabel + '" with fresh numbers, worked steps, hints and checks.';
+      raw.title = (c.track === 'imo' ? 'IMO practice: ' : c.track === 'icho' ? 'IChO practice: ' : 'BIO practice: ') + c.family.title;
+      raw.summary = 'Generated ' + (c.track === 'imo' ? 'IMO maths' : c.track === 'icho' ? 'IChO chemistry' : 'BIO informatics') + ' practice for "' + c.topicLabel + '" with fresh numbers, worked steps, hints and checks.';
     } else if (c.kind === 'procedural' || c.kind === 'generic') {
       raw = c.family.build(rng, { topic: String(topic), topicLabel: c.topicLabel, level: c.level });
       raw.source = 'generated';

@@ -116,7 +116,7 @@ const GROUPS = [
     ['80-lesson-geography', 'Geography lesson: built-in lesson in Lesson Lock']
   ]],
   ['Olympiad hub, IMO/IChO/BIO lessons and Ask tutor', [
-    ['81-olympiad-hub', 'Olympiad hub: IMO, IChO and BIO tracks with progress, units, prerequisites and 36 ordered topics'],
+    ['81-olympiad-hub', 'Olympiad hub: IMO, IChO and BIO tracks with progress, 36 taught topics plus a hard problem set per unit'],
     ['82-olympiad-imo-lesson', 'IMO lesson in Lesson Lock with the Ask box open'],
     ['83-ask-panel', 'Ask panel during an IMO lesson: local answer from the lesson glossary with a worked example'],
     ['84-olympiad-icho-lesson', 'IChO chemistry lesson in Lesson Lock with Ask'],
@@ -124,7 +124,10 @@ const GROUPS = [
     ['86-olympiad-hub-320', 'Olympiad hub at 320 px'],
     ['87-ask-320-light', 'Ask panel at 320 px, light mode'],
     ['88-ask-320-dark', 'Ask panel at 320 px, dark mode'],
-    ['89-ask-1920', 'Ask panel at 1920 px, light mode']
+    ['89-ask-1920', 'Ask panel at 1920 px, light mode'],
+    ['90-olympiad-study-today', 'Round 8 hub: Study today card with next lesson and nearest mock paper date, plus timed mock papers'],
+    ['91-mock-paper-timer', 'Timed mock paper in Lesson Lock: visible countdown timer, question path and Freebuff handoff'],
+    ['92-mock-score-report-redo', 'Mock paper score report: score, time taken, per-topic weaknesses, key points and redo missed topic button']
   ]]
 ];
 // Lesson flow at every size and theme: 320, 390, 900 and 1920 px in light and dark.

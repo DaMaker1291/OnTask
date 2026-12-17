@@ -23,6 +23,57 @@
     const p = norm(phrase); if (!p) return false;
     return (' ' + norm(text) + ' ').indexOf(' ' + p + ' ') >= 0;
   }
+  function editDist(a, b) {
+    if (a === b) return 0;
+    const m = a.length, n = b.length;
+    if (Math.abs(m - n) > 2) return 3;
+    const d = [];
+    for (let i = 0; i <= m; i++) { d[i] = [i]; }
+    for (let j = 0; j <= n; j++) { d[0][j] = j; }
+    for (let i = 1; i <= m; i++) {
+      for (let j = 1; j <= n; j++) {
+        const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+        d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + cost);
+        if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+      }
+    }
+    return d[m][n];
+  }
+  const COMMON_WORDS = new Set(['start', 'begin', 'first', 'another', 'way', 'method', 'alternative', 'different', 'explain', 'simple', 'simply', 'understand', 'name', 'called', 'stand', 'synonym', 'other', 'word', 'reason', 'true', 'happen', 'happens', 'correct', 'wrong', 'stuck', 'hint', 'clue', 'example', 'again', 'mean', 'meant', 'stands', 'tell', 'show', 'give', 'look', 'try', 'solve', 'answer', 'question', 'step', 'lesson', 'topic', 'maths', 'chemistry', 'informatics', 'computer', 'science', 'olympiad', 'board', 'exam', 'paper', 'question']);
+  function vocabFor(lesson) {
+    const words = new Set();
+    const add = function (text) { tokens(text).forEach(function (w) { if (w.length >= 4) { words.add(w); if (w.length >= 5 && /s$/.test(w)) words.add(w.slice(0, -1)); } }); };
+    COMMON_WORDS.forEach(function (w) { words.add(w); });
+    const gl = (lesson && Array.isArray(lesson.glossary)) ? lesson.glossary : [];
+    gl.forEach(function (g) { add(g.term || ''); tokens(g.term || '').forEach(function (w) { words.add(w); }); });
+    const steps = (lesson && Array.isArray(lesson.steps)) ? lesson.steps : [];
+    steps.forEach(function (s) { add(s.title || ''); });
+    ENTRIES.forEach(function (e) {
+      (e.terms || []).forEach(function (t) { add(t); tokens(t).forEach(function (w) { if (w.length >= 4) words.add(w); }); });
+      add(e.title || '');
+    });
+    return words;
+  }
+  function correctQuery(raw, lesson) {
+    const words = vocabFor(lesson);
+    const base = norm(raw);
+    if (!base) return '';
+    const list = Array.from(words);
+    return base.split(' ').map(function (w) {
+      if (w.length < 5 || words.has(w) || STOP.has(w)) return w;
+      const max = w.length >= 9 ? 2 : 1;
+      let best = '', bestD = max + 1;
+      for (let i = 0; i < list.length; i++) {
+        const v = list[i];
+        if (Math.abs(v.length - w.length) > max) continue;
+        if (v[0] !== w[0] && w.length < 7) continue;
+        const d = editDist(w, v);
+        const closer = Math.abs(v.length - w.length) - Math.abs(best.length - w.length);
+        if (d < bestD || (d === bestD && (closer < 0 || (closer === 0 && v.length > best.length)))) { bestD = d; best = v; }
+      }
+      return best && bestD <= max ? best : w;
+    }).join(' ');
+  }
   function overlap(aTokens, bTokens) {
     const set = new Set(bTokens);
     return aTokens.filter(function (t) { return set.has(t); }).length;
@@ -49,33 +100,57 @@
     if (c.stage === 'final' || c.stage === 'finalFeedback') return { q: lesson && lesson.finalCheck ? lesson.finalCheck : null, step: cur.step, index: cur.index, isFinal: true };
     return { q: cur.step ? cur.step.question : null, step: cur.step, index: cur.index, isFinal: false };
   }
+  function leaksAnswer(lesson, ctx, text) {
+    const cur = currentQuestion(lesson, ctx);
+    const q = cur.q || {};
+    const h = String(text || '');
+    if (!h) return false;
+    const answer = q ? String(Lesson.displayAnswer(q) || '').trim() : '';
+    const escapeRe = function (s) { return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); };
+    const nh = norm(h), na = norm(answer);
+    if (na && na.length > 1 && nh.indexOf(na) >= 0) return true;
+    if (q.type === 'numeric' && Number.isFinite(q.answer)) {
+      const re = new RegExp('(^|[^0-9.])' + escapeRe(q.answer) + '([^0-9.]|$)');
+      if (re.test(h)) return true;
+    }
+    if (q.type === 'typed' && answer && answer.length <= 4) {
+      const re = new RegExp('(^|[^a-z0-9])' + escapeRe(answer) + '([^a-z0-9]|$)', 'i');
+      if (re.test(h)) return true;
+    }
+    if (q.type === 'choice' && q.options && q.options[q.answer] && hasPhrase(h, q.options[q.answer])) return true;
+    if (q.type === 'written' && q.model && norm(q.model).length > 20 && nh.indexOf(norm(q.model).slice(0, 30)) >= 0) return true;
+    return false;
+  }
   function safeHint(lesson, ctx) {
     const cur = currentQuestion(lesson, ctx);
     const q = cur.q || {};
     const step = cur.step || { title: 'this step', teach: '', example: '' };
     let hint = q.hint ? String(q.hint).trim() : '';
-    const answer = q ? String(Lesson.displayAnswer(q) || '').trim() : '';
-    const escapeRe = function (s) { return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); };
-    const leak = function (h) {
-      if (!h) return false;
-      const nh = norm(h), na = norm(answer);
-      if (na && na.length > 1 && nh.indexOf(na) >= 0) return true;
-      if (q.type === 'numeric' && Number.isFinite(q.answer)) {
-        const re = new RegExp('(^|[^0-9.])' + escapeRe(q.answer) + '([^0-9.]|$)');
-        if (re.test(h)) return true;
-      }
-      if (q.type === 'typed' && answer && answer.length <= 4) {
-        const re = new RegExp('(^|[^a-z0-9])' + escapeRe(answer) + '([^a-z0-9]|$)', 'i');
-        if (re.test(h)) return true;
-      }
-      if (q.type === 'choice' && q.options && q.options[q.answer] && hasPhrase(h, q.options[q.answer])) return true;
-      if (q.type === 'written' && q.model && norm(q.model).length > 20 && nh.indexOf(norm(q.model).slice(0, 30)) >= 0) return true;
-      return false;
-    };
-    if (!hint || leak(hint)) {
+    if (!hint || leaksAnswer(lesson, ctx, hint)) {
       hint = 'Re-read the worked example for “' + step.title + '”. Ask yourself what the question is testing, then try the first small step on your own.';
     }
     return { hint: hint, step: step, index: cur.index, isFinal: cur.isFinal };
+  }
+  function anotherWay(lesson, ctx) {
+    const cur = currentQuestion(lesson, ctx);
+    const q = cur.q || {};
+    const step = cur.step || {};
+    const steps = (lesson && Array.isArray(lesson.steps)) ? lesson.steps : [];
+    const candidates = [];
+    if (q.reteach) candidates.push(String(q.reteach).trim());
+    if (q.hint) candidates.push(String(q.hint).trim());
+    const other = steps.find(function (s, i) { return i !== cur.index && s.teach; });
+    if (other) candidates.push(firstSentences(other.teach, 1));
+    if (step.teach) candidates.push(firstSentences(step.teach, 1));
+    const recap = lesson && lesson.recap && Array.isArray(lesson.recap.points) ? lesson.recap.points : [];
+    recap.forEach(function (p) { candidates.push(String(p || '').trim()); });
+    for (let i = 0; i < candidates.length; i++) {
+      const c = candidates[i];
+      if (c && c.length > 12 && !leaksAnswer(lesson, ctx, c)) {
+        return { ok: true, text: c, from: other && c === firstSentences(other.teach, 1) ? 'another step' : 'this lesson' };
+      }
+    }
+    return { ok: true, text: 'Re-read the worked example for “' + (step.title || 'this step') + '” and try the same method on the question one step at a time.', from: 'this lesson' };
   }
   function entryScore(entry, query, qTokens) {
     let score = 0;
@@ -142,18 +217,22 @@
   function extractTerm(query) {
     let q = String(query || '').trim().replace(/[?!.]+$/g, '').trim();
     const patterns = [
-      /^what\s+(?:is|are)\s+(?:a\s+|an\s+|the\s+)?(.+?)(?:\s+in\s+(?:this lesson|maths|chemistry|informatics|computer science|olympiads?))?$/i,
-      /^what\s+does\s+(.+?)\s+mean(?:\s+in\s+.*)?$/i,
-      /^what\s+do\s+you\s+mean\s+by\s+(.+)$/i,
+      /^(?:what(?:'s| is)?\s+)?(?:another\s+(?:name|word)|other\s+(?:name|word)|synonym|term)\s+for\s+(.+)$/i,
+      /^what\s+(?:is|are)\s+(?:a\s+|an\s+|the\s+)?(.+?)(?:\s+in\s+(?:simple|plain)\s+(?:words|terms|english))?(?:\s+in\s+(?:this lesson|maths|chemistry|informatics|computer science|olympiads?))?$/i,
+      /^what\s+does\s+(.+?)\s+(?:mean|stand\s+for|refer\s+to)(?:\s+in\s+.*)?$/i,
+      /^what\s+do\s+(?:you|we)\s+(?:mean\s+by|call)\s+(.+)$/i,
+      /^what\s+is\s+meant\s+by\s+(.+)$/i,
       /^(?:define|definition of|meaning of)\s+(.+)$/i,
-      /^explain\s+(?:what\s+)?(?:a\s+|an\s+|the\s+)?(.+?)(?:\s+is)?$/i,
+      /^(?:can you\s+)?explain\s+(?:what\s+)?(?:a\s+|an\s+|the\s+)?(.+?)(?:\s+(?:is|in simple terms|simply|to me))?$/i,
+      /^help\s+me\s+(?:understand|with)\s+(.+)$/i,
       /^tell\s+me\s+about\s+(.+)$/i,
       /^how\s+does\s+(.+?)\s+work(?:\s+in\s+.*)?$/i,
-      /^how\s+do\s+(?:i|you)\s+(?:use|do|apply)\s+(.+)$/i
+      /^how\s+do\s+(?:i|you)\s+(?:use|do|apply)\s+(.+)$/i,
+      /^why\s+(?:is|are|does|do)\s+(.+?)(?:\s+(?:true|work|happen|happens|correct))?(?:\s+in\s+.*)?$/i
     ];
     for (const re of patterns) {
       const m = re.exec(q);
-      if (m && m[1]) return m[1].trim();
+      if (m && m[1]) return m[1].trim().replace(/\s+(?:in simple terms|simply|is true|is correct|work|happen|happens)$/i, '').trim();
     }
     return q;
   }
@@ -194,13 +273,22 @@
     if (!lesson || !Array.isArray(lesson.steps) || !lesson.steps.length) {
       return { ok: false, canAnswer: false, kind: 'unsupported', query: raw, title: 'No lesson is open', answer: 'Open a lesson first, then ask a question about it.', example: '', source: 'none', suggestions: [] };
     }
-    const q = norm(raw);
-    const qTokens = tokens(raw);
+    const queryText = correctQuery(raw, lesson);
+    const q = queryText || norm(raw);
+    const qNorm = norm(raw);
+    const intentText = qNorm + ' ' + q;
+    const qTokens = tokens(queryText || raw);
     const cur = currentStep(lesson, ctx);
-    const curQ = currentQuestion(lesson, ctx);
     const track = lesson.track || '';
-    const answerRequest = /\b(give me (?:the )?answer|what(?:'s| is) the answer|tell me the answer|answer to (?:this|the) question|solve (?:it|this) for me|just tell me)\b/.test(q);
-    const hintRequest = /\b(hint|clue|stuck|help me|i don'?t know|what do i do|next step|how do i start|how do i begin|where do i start|can you help)\b/.test(q) || answerRequest;
+    const answerRequest = /\b(give me (?:the )?answer|what(?:'s| is) the answer|tell me the answer|answer to (?:this|the) question|solve (?:it|this) for me|just tell me|show me the answer)\b/.test(intentText);
+    const altRequest = !answerRequest && /\b(another way|another method|different way|different method|alternative (?:way|method|approach)|explain (?:it )?(?:differently|another way|in another way)|simpler way|easier way|other method|show me (?:a|another) way)\b/.test(intentText);
+    if (altRequest) {
+      const alt = anotherWay(lesson, ctx);
+      const h = safeHint(lesson, ctx);
+      const ex = h.step && h.step.example ? h.step.example : '';
+      return makeAnswer('alternative', 'Another way to think about it', alt.text , ex, 'lesson', h.step.title, h.index, { hint: h.hint, stepTitle: h.step.title, stepIndex: h.index, alternativeFrom: alt.from });
+    }
+    const hintRequest = /\b(hint|clue|stuck|help me|i don'?t know|what do i do|next step|how do i start|how do i begin|where do i (?:start|begin)|how to start|how to begin|first step|how (?:do|should) i (?:approach|get started)|can you help|give me a clue)\b/.test(intentText) || answerRequest;
     if (hintRequest) {
       const h = safeHint(lesson, ctx);
       const title = answerRequest ? 'I will not give the marked answer — here is a hint' : 'Hint for this step';
@@ -209,16 +297,16 @@
         : h.hint;
       return makeAnswer('hint', title, answer, '', 'lesson', h.step.title, h.index, { hint: h.hint, isFinal: h.isFinal, stepTitle: h.step.title, stepIndex: h.index });
     }
-    const isWhy = /^(why|how come|for what reason|what is the reason)\b/.test(q) || /\bwhy\b/.test(q);
-    const isHow = /^(how do|how does|how can|how to|how would)\b/.test(q) || /\bhow (?:do|does|can|to)\b/.test(q);
-    const term = extractTerm(raw);
+    const isWhy = /^(why|how come|for what reason|what is the reason)\b/.test(q) || /\bwhy\b/.test(qNorm);
+    const isHow = /^(how do|how does|how can|how to|how would)\b/.test(q) || /\bhow (?:do|does|can|to)\b/.test(qNorm);
+    const term = extractTerm(queryText || raw);
     const termTokens = tokens(term);
     const searchTokens = termTokens.length ? termTokens : qTokens;
 
     // 1. Current lesson glossary (closest to the lesson the student is reading).
-    const gl = bestGlossary(lesson, raw, searchTokens.length ? searchTokens : qTokens);
-    const kb = bestEntry(raw, searchTokens.length ? searchTokens : qTokens, track);
-    const st = bestStep(lesson, raw, searchTokens.length ? searchTokens : qTokens);
+    const gl = bestGlossary(lesson, queryText || raw, searchTokens.length ? searchTokens : qTokens);
+    const kb = bestEntry(queryText || raw, searchTokens.length ? searchTokens : qTokens, track);
+    const st = bestStep(lesson, queryText || raw, searchTokens.length ? searchTokens : qTokens);
     // Prefer a glossary hit when it is clearly about the asked term; otherwise compare KB and lesson.
     if (gl && (!kb || gl.score >= kb.score - 4)) {
       const step = st && st.score >= 2 ? st : { step: cur.step, index: cur.index };
@@ -241,24 +329,29 @@
       return makeAnswer(isWhy ? 'why' : (isHow ? 'how' : 'explanation'), step.title, answer, step.example || '', 'lesson', step.title, st.index, { term: step.title });
     }
     // 2. Try the full query against lesson text (for open questions like "why does this step use a modulus?").
-    const fullStep = bestStep(lesson, raw, qTokens);
+    const fullStep = bestStep(lesson, queryText || raw, qTokens);
     if (fullStep && fullStep.score >= 4) {
       const step = fullStep.step;
       return makeAnswer(isWhy ? 'why' : 'explanation', step.title, firstSentences(step.teach, 2), step.example || '', 'lesson', step.title, fullStep.index, { term: step.title });
     }
     // 3. Try a glossary term mentioned inside the query even when the question is long.
-    const glAny = bestGlossary(lesson, raw, qTokens);
+    const glAny = bestGlossary(lesson, queryText || raw, qTokens);
     if (glAny && glAny.score >= 14) {
       return makeAnswer(isWhy ? 'why' : 'definition', glAny.term, glAny.definition, cur.step ? cur.step.example : '', 'glossary', cur.step ? cur.step.title : '', cur.index, { term: glAny.term });
     }
-    const kbAny = bestEntry(raw, qTokens, track);
+    const kbAny = bestEntry(queryText || raw, qTokens, track);
     if (kbAny && kbAny.score >= 10) {
       const e = kbAny.entry;
       return makeAnswer(isWhy ? 'why' : 'definition', e.title, e.definition + (e.how ? ' ' + e.how : ''), e.example, 'knowledge-base', '', cur.index, { term: e.title });
+    }
+    const genericWhy = isWhy && /^(why|how come|for what reason|what is the reason)\b/.test(qNorm) && /\b(this|it|that|the step|this step)\b/.test(qNorm) && /\b(work|works|true|happen|happens|correct|make sense)\b/.test(qNorm);
+    if (genericWhy && cur.step) {
+      const ss = firstSentences(cur.step.teach, 2);
+      return makeAnswer('why', cur.step.title || 'Why this step works', ss, cur.step.example || '', 'lesson', cur.step.title || '', cur.index, { term: cur.step.title || '' });
     }
     const bestIdx = fullStep ? fullStep.index : (st ? st.index : cur.index);
     return unsupported(lesson, ctx, raw, bestIdx);
   }
 
-  return { ask: ask, extractTerm: extractTerm, tokens: tokens, norm: norm, KB_COUNT: ENTRIES.length };
+  return { ask: ask, extractTerm: extractTerm, tokens: tokens, norm: norm, correctQuery: correctQuery, editDist: editDist, KB_COUNT: ENTRIES.length };
 });

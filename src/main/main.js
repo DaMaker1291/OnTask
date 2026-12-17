@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, dialog, Menu, Tray, nativeImage, shell, session: electronSession, powerMonitor } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, Menu, Tray, nativeImage, shell, session: electronSession, powerMonitor, clipboard } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -243,6 +243,10 @@ function setupStudyWeb() {
 }
 
 function registerIpc() {
+  ipcMain.handle('ontask:copyText', async (_event, text) => {
+    try { clipboard.writeText(String(text == null ? '' : text).slice(0, 4000)); return { ok: true, value: { copied: true } }; }
+    catch (err) { return { ok: false, error: 'Could not copy the Freebuff message.' }; }
+  });
   ipcMain.handle('ontask:call', async (_event, method, args) => {
     const a = Array.isArray(args) ? args : [];
     try {
@@ -308,6 +312,7 @@ function registerIpc() {
     if (!TEST_MODE) return { ok: false, error: 'Test hooks are off.' };
     const a = Array.isArray(args) ? args : [];
     try {
+      if (method === 'readClipboard') { const text = await clipboard.readText(); return { ok: true, value: { text: String(text == null ? '' : text) } }; }
       const map = { advance: 'testAdvance', setFront: 'testSetFront', getFront: 'testGetFront', adapterLog: 'testAdapterLog', exportPackTo: 'testExportPackTo', importPackFrom: 'testImportPackFrom', importLessonFrom: 'testImportLessonFrom', setTeacherUnlocked: 'testSetTeacherUnlocked', getDerived: 'testGetDerived' };
       const fn = map[method];
       if (!fn) throw new Error('Unknown test hook.');

@@ -3,9 +3,9 @@
  * No Electron, no file access, no network.
  */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('./srs'), require('./lesson'), require('./lesson-gen'));
-  else root.OnTaskEngine = factory(root.OnTaskSrs, root.OnTaskLesson, root.OnTaskLessonGen);
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (srs, Lesson, LessonGen) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./srs'), require('./lesson'), require('./lesson-gen'), require('./mock-papers'));
+  else root.OnTaskEngine = factory(root.OnTaskSrs, root.OnTaskLesson, root.OnTaskLessonGen, root.OnTaskMockPapers);
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (srs, Lesson, LessonGen, MockPapers) {
   'use strict';
 
   const DAY = srs.DAY;
@@ -1008,13 +1008,129 @@
     _lessonForActive() {
       const active = this.state.activeSession;
       if (!active || active.mode !== 'lesson') throw new Error('No lesson is running.');
+      if (active.kind === 'mock') throw new Error('A mock paper is running. Submit your mock answer instead.');
       const lesson = this.state.customLessons.find(function (l) { return l.id === active.lessonId; });
       const builtin = this.getLessonById(active.lessonId);
       const cleaned = builtin || (lesson ? Lesson.cleanLesson(lesson, { source: lesson.source === 'pack' ? 'pack' : 'teacher' }) : null);
       if (!cleaned) throw new Error('The lesson for this session was not found.');
       return { active: active, lesson: cleaned };
     }
-    lessonView() {
+    // ----- Timed mock papers (inside the same Lesson Lock) -----
+    _mockForActive() {
+      const active = this.state.activeSession;
+      if (!active || active.mode !== 'lesson' || active.kind !== 'mock') throw new Error('No mock paper is running.');
+      const paper = MockPapers.getPaper(active.lessonId);
+      if (!paper || !active.mock) throw new Error('The mock paper for this session was not found.');
+      return { active: active, paper: paper, mock: active.mock };
+    }
+    startMockPaper(input, now) {
+      const t = nowMs(now);
+      if (this.state.activeSession) throw new Error('A focus session, lesson or mock paper is already running.');
+      const paper = MockPapers.getPaper(input && input.paperId);
+      if (!paper) throw new Error('That mock paper was not found.');
+      const durationMin = Math.max(5, Math.round(paper.durationMin || 60));
+      const deadline = t + durationMin * 60000;
+      const active = {
+        id: uid('mock'), mode: 'lesson', kind: 'mock', assignmentId: '', stepId: null, lessonId: paper.id,
+        studentName: this.studentName(), plannedMin: durationMin, plannedSeconds: durationMin * 60,
+        startedAt: t, lastTickAt: t, plannedEndsAt: deadline, onTaskSeconds: 0, offTaskSeconds: 0,
+        leaveCount: 0, attempts: [], appsUsed: {}, lastFrontOnTask: true, timeReached: false,
+        authorizedForRecall: false, authorizedReason: null, strict: !!input.strict, strictUntil: null,
+        pendingReason: null, interrupted: false, recallAuthorizedAt: null, warmupCardIds: [], helpNoteCount: this.state.helpRequests.length,
+        mock: { paperId: paper.id, track: paper.track, startedAt: t, deadline: deadline, durationMin: durationMin, currentIndex: 0, answers: {}, submittedCount: 0 }
+      };
+      this.state.activeSession = active;
+      this.touch(t);
+      return active;
+    }
+    mockView(now) {
+      const t = now == null ? Date.now() : Number(now);
+      const pair = this._mockForActive();
+      const active = pair.active, paper = pair.paper, mock = pair.mock;
+      const questions = paper.questions.map(function (q, i) {
+        const a = mock.answers[q.id];
+        return { id: q.id, number: i + 1, kind: q.kind, marks: q.marks, topic: q.topic, topicTitle: q.topicTitle, prompt: q.kind === 'written' ? q.prompt : q.question.prompt, submitted: !!a, awarded: a ? a.marked.awarded : null };
+      });
+      const idx = Math.max(0, Math.min(questions.length - 1, Number(mock.currentIndex) || 0));
+      const q = paper.questions[idx], a = mock.answers[q.id];
+      const current = { id: q.id, number: idx + 1, kind: q.kind, marks: q.marks, topic: q.topic, topicTitle: q.topicTitle, prompt: q.kind === 'written' ? q.prompt : q.question.prompt, submitted: !!a };
+      if (q.kind === 'objective') {
+        const nq = Lesson.normalizeQuestion(q.question, 'mock');
+        current.inputType = nq.type;
+        if (nq.type === 'choice') current.options = nq.options.slice();
+        if (nq.unit) current.unit = nq.unit;
+      }
+      if (a) { current.given = a.answer; current.result = a.marked; }
+      return {
+        kind: 'mock', mode: 'mock', sessionId: active.id, paperId: paper.id, paperCode: paper.paperCode, track: paper.track, title: paper.title, format: paper.format,
+        instructions: paper.instructions, durationMin: mock.durationMin, date: paper.date, marksTotal: MockPapers.totalMarks(paper),
+        startedAt: mock.startedAt, deadline: mock.deadline, remainingSeconds: Math.max(0, Math.ceil((mock.deadline - t) / 1000)),
+        elapsedSeconds: Math.max(0, Math.min(mock.durationMin * 60, Math.round((Math.min(t, mock.deadline) - mock.startedAt) / 1000))),
+        timeUp: t >= mock.deadline, currentIndex: idx, questions: questions, current: current, submittedCount: mock.submittedCount,
+        allSubmitted: mock.submittedCount >= paper.questions.length, lastQuestion: idx === paper.questions.length - 1, stage: 'paper'
+      };
+    }
+    submitMockAnswer(raw, now) {
+      const t = nowMs(now);
+      const pair = this._mockForActive();
+      const paper = pair.paper, mock = pair.mock;
+      if (t >= mock.deadline) throw new Error('Time is up. Finish the paper to see your report.');
+      const q = paper.questions[Math.max(0, Math.min(paper.questions.length - 1, mock.currentIndex))];
+      if (mock.answers[q.id]) throw new Error('This answer was already submitted. Move to the next question.');
+      const text = String(raw == null ? '' : raw).trim();
+      if (!text) throw new Error('Write an answer before you submit.');
+      const marked = MockPapers.markQuestion(q, text);
+      mock.answers[q.id] = { answer: text.slice(0, 8000), at: t, marked: marked };
+      mock.submittedCount = Object.keys(mock.answers).length;
+      this.touch(t);
+      return marked;
+    }
+    advanceMock(now) {
+      const t = nowMs(now);
+      const pair = this._mockForActive();
+      const paper = pair.paper, mock = pair.mock;
+      const idx = Math.max(0, Math.min(paper.questions.length - 1, mock.currentIndex));
+      if (!mock.answers[paper.questions[idx].id]) throw new Error('Submit your answer before moving on.');
+      if (idx < paper.questions.length - 1) mock.currentIndex = idx + 1;
+      this.touch(t);
+      return this._activeMockView(t);
+    }
+    _activeMockView(t) { return this.mockView(t); }
+    _finishMock(t, forceReason) {
+      const pair = this._mockForActive();
+      const active = pair.active, paper = pair.paper, mock = pair.mock;
+      const endReason = forceReason || (t >= mock.deadline ? 'time-up' : 'completed');
+      const results = paper.questions.map(function (q, i) {
+        const a = mock.answers[q.id];
+        const marked = a ? a.marked : MockPapers.markQuestion(q, '');
+        return {
+          questionId: q.id, number: i + 1, kind: q.kind, marks: q.marks, awarded: a ? marked.awarded : 0, total: marked.total, correct: !!a && !!marked.correct, answered: !!a,
+          given: a ? a.answer : '', expected: marked.expected, summary: a ? marked.summary : 'Not answered. 0 marks.', points: marked.points || [],
+          prompt: q.kind === 'written' ? q.prompt : q.question.prompt, topic: q.topic, topicTitle: q.topicTitle, lessonId: q.lessonId
+        };
+      });
+      const score = results.reduce(function (s, r) { return s + r.awarded; }, 0);
+      const maxMarks = results.reduce(function (s, r) { return s + r.total; }, 0);
+      const timeTakenSeconds = Math.max(0, Math.round((Math.min(t, mock.deadline) - mock.startedAt) / 1000));
+      const subject = paper.track === 'imo' ? 'Mathematics' : paper.track === 'icho' ? 'Chemistry' : 'Computer Science';
+      const record = Lesson.cleanHistoryRecord({
+        id: active.id, lessonId: paper.id, title: 'Mock paper: ' + paper.title, subject: subject, level: 'A', track: paper.track,
+        studentName: active.studentName || this.studentName(), startedAt: mock.startedAt, endedAt: t, seconds: timeTakenSeconds,
+        stage: endReason === 'unlocked' ? 'ended_early' : 'done', completed: endReason !== 'unlocked', endReason: endReason,
+        totalSteps: paper.questions.length, totalQuestions: paper.questions.length, questionsCompleted: mock.submittedCount, questionsSeen: mock.submittedCount,
+        firstTryCorrect: results.filter(function (r) { return r.correct; }).length, reteachCount: 0,
+        kind: 'mock', paperId: paper.id,
+        mock: { score: score, maxMarks: maxMarks, percent: maxMarks ? Math.round((1000 * score) / maxMarks) / 10 : 0, timeTakenSeconds: timeTakenSeconds, timeLimitSeconds: mock.durationMin * 60, timeUp: t >= mock.deadline, weakTopics: MockPapers.weakTopicsFromResults(results), results: results }
+      });
+      this.state.lessonSessions.push(record);
+      this.state.activeSession = null;
+      this.touch(t);
+      return record;
+    }
+    finishMockPaper(now) { return this._finishMock(nowMs(now), null); }
+    lessonView(now) {
+      const top = this.state.activeSession;
+      if (top && top.mode === 'lesson' && top.kind === 'mock') return this.mockView(nowMs(now));
       const pair = this._lessonForActive();
       const active = pair.active, lesson = pair.lesson;
       const s = active.lesson;
@@ -1055,6 +1171,8 @@
     }
     endLessonEarly(now) {
       const t = nowMs(now);
+      const activeMock = this.state.activeSession;
+      if (activeMock && activeMock.mode === 'lesson' && activeMock.kind === 'mock') return this._finishMock(t, 'unlocked');
       const pair = this._lessonForActive();
       const active = pair.active, lesson = pair.lesson;
       const summary = Lesson.summary(active.lesson, lesson, t, 'unlocked');
@@ -1567,7 +1685,7 @@
       const lessonProgress = { imo: [], icho: [], bio: [] };
       const seenLesson = {};
       this.state.lessonSessions.forEach(function (r) {
-        if (r.studentName !== who || !r.completed || !lessonProgress[r.track]) return;
+        if (r.studentName !== who || !r.completed || r.kind === 'mock' || !lessonProgress[r.track]) return;
         const key = r.track + '|' + r.lessonId;
         if (seenLesson[key]) return;
         seenLesson[key] = true;
@@ -1581,6 +1699,7 @@
           return { id: l.id, title: l.title, subject: l.subject, category: l.category, level: l.level, levelLabel: Lesson.levelLabel(l.level), source: l.source, generator: l.generator || '', accuracyNote: l.accuracyNote || '', estimatedMin: l.estimatedMin, stepCount: l.steps.length, summary: l.summary, track: l.track || '', unit: l.unit || '', unitTitle: l.unitTitle || '', glossary: (l.glossary || []).slice() };
         }),
         lessonHistory: this.state.lessonSessions.filter(function (r) { return r.studentName === who; }).sort(function (a, b) { return b.endedAt - a.endedAt; }).slice(0, 40),
+        mockHistory: this.state.lessonSessions.filter(function (r) { return r.studentName === who && r.kind === 'mock'; }).sort(function (a, b) { return b.endedAt - a.endedAt; }).slice(0, 30),
         lessonProgress: lessonProgress
       };
     }

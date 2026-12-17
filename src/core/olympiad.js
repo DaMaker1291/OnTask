@@ -16,12 +16,12 @@
       exam: 'IMO 2028 track · BMO1 / BMO2 style',
       prerequisites: 'Confident GCSE algebra and geometry. No olympiad experience needed: start with Number theory or Combinatorics.',
       units: [
-        { id: 'imo-number-theory', title: 'Number theory', prereq: [], topics: ['imo-nt-divisibility', 'imo-nt-gcd-lcm', 'imo-nt-modular', 'imo-nt-congruences', 'imo-nt-fermat-euler', 'imo-nt-valuation'] },
-        { id: 'imo-algebra', title: 'Algebra and inequalities', prereq: ['imo-number-theory'], topics: ['imo-alg-quadratics', 'imo-alg-polynomials', 'imo-alg-functions', 'imo-alg-amgm', 'imo-alg-cauchy', 'imo-alg-substitution'] },
-        { id: 'imo-combinatorics', title: 'Combinatorics', prereq: [], topics: ['imo-comb-pigeonhole', 'imo-comb-counting', 'imo-comb-bijection', 'imo-comb-invariants', 'imo-comb-colouring', 'imo-comb-extremal'] },
-        { id: 'imo-geometry', title: 'Geometry', prereq: [], topics: ['imo-geo-angles', 'imo-geo-triangles', 'imo-geo-circles', 'imo-geo-trig', 'imo-geo-coords', 'imo-geo-complex'] },
-        { id: 'imo-proof', title: 'Proof technique and problem solving', prereq: ['imo-algebra', 'imo-combinatorics'], topics: ['imo-proof-direct', 'imo-proof-induction', 'imo-proof-extremal', 'imo-proof-infinite', 'imo-proof-construct', 'imo-proof-mixed'] },
-        { id: 'imo-advanced', title: 'Advanced toolkit', prereq: ['imo-number-theory', 'imo-algebra', 'imo-combinatorics'], topics: ['imo-adv-genfunc', 'imo-adv-recurrence', 'imo-adv-graphs', 'imo-adv-games', 'imo-adv-geo-advanced', 'imo-adv-mock'] }
+        { id: 'imo-number-theory', title: 'Number theory', prereq: [], topics: ['imo-nt-divisibility', 'imo-nt-gcd-lcm', 'imo-nt-modular', 'imo-nt-congruences', 'imo-nt-fermat-euler', 'imo-nt-valuation'], hard: 'imo-hard-number-theory' },
+        { id: 'imo-algebra', title: 'Algebra and inequalities', prereq: ['imo-number-theory'], topics: ['imo-alg-quadratics', 'imo-alg-polynomials', 'imo-alg-functions', 'imo-alg-amgm', 'imo-alg-cauchy', 'imo-alg-substitution'], hard: 'imo-hard-algebra' },
+        { id: 'imo-combinatorics', title: 'Combinatorics', prereq: [], topics: ['imo-comb-pigeonhole', 'imo-comb-counting', 'imo-comb-bijection', 'imo-comb-invariants', 'imo-comb-colouring', 'imo-comb-extremal'], hard: 'imo-hard-combinatorics' },
+        { id: 'imo-geometry', title: 'Geometry', prereq: [], topics: ['imo-geo-angles', 'imo-geo-triangles', 'imo-geo-circles', 'imo-geo-trig', 'imo-geo-coords', 'imo-geo-complex'], hard: 'imo-hard-geometry' },
+        { id: 'imo-proof', title: 'Proof technique and problem solving', prereq: ['imo-algebra', 'imo-combinatorics'], topics: ['imo-proof-direct', 'imo-proof-induction', 'imo-proof-extremal', 'imo-proof-infinite', 'imo-proof-construct', 'imo-proof-mixed'], hard: 'imo-hard-proof' },
+        { id: 'imo-advanced', title: 'Advanced toolkit', prereq: ['imo-number-theory', 'imo-algebra', 'imo-combinatorics'], topics: ['imo-adv-genfunc', 'imo-adv-recurrence', 'imo-adv-graphs', 'imo-adv-games', 'imo-adv-geo-advanced', 'imo-adv-mock'], hard: 'imo-hard-advanced' }
       ]
     },
     {
@@ -30,12 +30,12 @@
       exam: 'UK Chemistry Olympiad / IChO style',
       prerequisites: 'GCSE chemistry and confident algebra. Start with Stoichiometry, then work through Physical, Equilibrium, Kinetics, Inorganic and Organic.',
       units: [
-        { id: 'icho-stoich', title: 'Stoichiometry and analytical calculations', prereq: [], topics: ['icho-stoich-moles', 'icho-stoich-formula', 'icho-stoich-gas', 'icho-stoich-solutions', 'icho-stoich-titration', 'icho-stoich-redox'] },
-        { id: 'icho-thermo', title: 'Thermochemistry and thermodynamics', prereq: ['icho-stoich'], topics: ['icho-thermo-calorimetry', 'icho-thermo-hess', 'icho-thermo-bond', 'icho-thermo-entropy', 'icho-thermo-gibbs', 'icho-thermo-temp'] },
-        { id: 'icho-equilibria', title: 'Equilibrium and acid-base chemistry', prereq: ['icho-thermo'], topics: ['icho-eq-kc', 'icho-eq-ice', 'icho-eq-lechatelier', 'icho-eq-acids', 'icho-eq-buffers', 'icho-eq-solubility'] },
-        { id: 'icho-kinetics', title: 'Kinetics and electrochemistry', prereq: ['icho-thermo'], topics: ['icho-kin-arrhenius', 'icho-kin-first-order', 'icho-kin-mechanisms', 'icho-kin-faraday', 'icho-kin-electrodes', 'icho-kin-nernst'] },
-        { id: 'icho-inorganic', title: 'Inorganic and coordination chemistry', prereq: ['icho-equilibria'], topics: ['icho-inorg-periodic', 'icho-inorg-bonding', 'icho-inorg-redox', 'icho-inorg-transition', 'icho-inorg-coordination', 'icho-inorg-qual'] },
-        { id: 'icho-organic', title: 'Organic chemistry and synthesis', prereq: ['icho-stoich', 'icho-equilibria'], topics: ['icho-org-alkenes', 'icho-org-haloalkanes', 'icho-org-carbonyls', 'icho-org-acids', 'icho-org-aromatics', 'icho-org-synthesis'] }
+        { id: 'icho-stoich', title: 'Stoichiometry and analytical calculations', prereq: [], topics: ['icho-stoich-moles', 'icho-stoich-formula', 'icho-stoich-gas', 'icho-stoich-solutions', 'icho-stoich-titration', 'icho-stoich-redox'], hard: 'icho-hard-stoich' },
+        { id: 'icho-thermo', title: 'Thermochemistry and thermodynamics', prereq: ['icho-stoich'], topics: ['icho-thermo-calorimetry', 'icho-thermo-hess', 'icho-thermo-bond', 'icho-thermo-entropy', 'icho-thermo-gibbs', 'icho-thermo-temp'], hard: 'icho-hard-thermo' },
+        { id: 'icho-equilibria', title: 'Equilibrium and acid-base chemistry', prereq: ['icho-thermo'], topics: ['icho-eq-kc', 'icho-eq-ice', 'icho-eq-lechatelier', 'icho-eq-acids', 'icho-eq-buffers', 'icho-eq-solubility'], hard: 'icho-hard-equilibria' },
+        { id: 'icho-kinetics', title: 'Kinetics and electrochemistry', prereq: ['icho-thermo'], topics: ['icho-kin-arrhenius', 'icho-kin-first-order', 'icho-kin-mechanisms', 'icho-kin-faraday', 'icho-kin-electrodes', 'icho-kin-nernst'], hard: 'icho-hard-kinetics' },
+        { id: 'icho-inorganic', title: 'Inorganic and coordination chemistry', prereq: ['icho-equilibria'], topics: ['icho-inorg-periodic', 'icho-inorg-bonding', 'icho-inorg-redox', 'icho-inorg-transition', 'icho-inorg-coordination', 'icho-inorg-qual'], hard: 'icho-hard-inorganic' },
+        { id: 'icho-organic', title: 'Organic chemistry and synthesis', prereq: ['icho-stoich', 'icho-equilibria'], topics: ['icho-org-alkenes', 'icho-org-haloalkanes', 'icho-org-carbonyls', 'icho-org-acids', 'icho-org-aromatics', 'icho-org-synthesis'], hard: 'icho-hard-organic' }
       ]
     },
     {
@@ -44,12 +44,12 @@
       exam: 'British Informatics Olympiad / IOI style',
       prerequisites: 'Basic Python or C++ helps. Start with Programming foundations, then Algorithms, Data structures, Greedy/DP, Graphs and BIO problem solving.',
       units: [
-        { id: 'bio-programming', title: 'Programming foundations', prereq: [], topics: ['bio-prog-python-io', 'bio-prog-python-control', 'bio-prog-python-functions', 'bio-prog-cpp-io', 'bio-prog-cpp-control', 'bio-prog-integers'] },
-        { id: 'bio-algorithms', title: 'Algorithms and complexity', prereq: ['bio-programming'], topics: ['bio-alg-complexity', 'bio-alg-binary', 'bio-alg-sorting', 'bio-alg-prefix', 'bio-alg-bit', 'bio-alg-number-theory'] },
-        { id: 'bio-structures', title: 'Data structures', prereq: ['bio-programming'], topics: ['bio-ds-stacks-queues', 'bio-ds-hashing', 'bio-ds-heaps', 'bio-ds-trees', 'bio-ds-dsu', 'bio-ds-segtree'] },
-        { id: 'bio-greedy-dp', title: 'Greedy and dynamic programming', prereq: ['bio-algorithms', 'bio-structures'], topics: ['bio-greedy-intervals', 'bio-greedy-coins', 'bio-dp-intro', 'bio-dp-knapsack', 'bio-dp-grid', 'bio-dp-lis'] },
-        { id: 'bio-graphs', title: 'Graph search and graph algorithms', prereq: ['bio-structures'], topics: ['bio-graph-dfs-bfs', 'bio-graph-grid', 'bio-graph-toposort', 'bio-graph-shortest', 'bio-graph-mst', 'bio-graph-trees-lca'] },
-        { id: 'bio-problems', title: 'BIO-style problem solving', prereq: ['bio-greedy-dp', 'bio-graphs'], topics: ['bio-prob-parsing', 'bio-prob-strings', 'bio-prob-simulation', 'bio-prob-constructive', 'bio-prob-ioi', 'bio-prob-mock'] }
+        { id: 'bio-programming', title: 'Programming foundations', prereq: [], topics: ['bio-prog-python-io', 'bio-prog-python-control', 'bio-prog-python-functions', 'bio-prog-cpp-io', 'bio-prog-cpp-control', 'bio-prog-integers'], hard: 'bio-hard-programming' },
+        { id: 'bio-algorithms', title: 'Algorithms and complexity', prereq: ['bio-programming'], topics: ['bio-alg-complexity', 'bio-alg-binary', 'bio-alg-sorting', 'bio-alg-prefix', 'bio-alg-bit', 'bio-alg-number-theory'], hard: 'bio-hard-algorithms' },
+        { id: 'bio-structures', title: 'Data structures', prereq: ['bio-programming'], topics: ['bio-ds-stacks-queues', 'bio-ds-hashing', 'bio-ds-heaps', 'bio-ds-trees', 'bio-ds-dsu', 'bio-ds-segtree'], hard: 'bio-hard-structures' },
+        { id: 'bio-greedy-dp', title: 'Greedy and dynamic programming', prereq: ['bio-algorithms', 'bio-structures'], topics: ['bio-greedy-intervals', 'bio-greedy-coins', 'bio-dp-intro', 'bio-dp-knapsack', 'bio-dp-grid', 'bio-dp-lis'], hard: 'bio-hard-greedy-dp' },
+        { id: 'bio-graphs', title: 'Graph search and graph algorithms', prereq: ['bio-structures'], topics: ['bio-graph-dfs-bfs', 'bio-graph-grid', 'bio-graph-toposort', 'bio-graph-shortest', 'bio-graph-mst', 'bio-graph-trees-lca'], hard: 'bio-hard-graphs' },
+        { id: 'bio-problems', title: 'BIO-style problem solving', prereq: ['bio-greedy-dp', 'bio-graphs'], topics: ['bio-prob-parsing', 'bio-prob-strings', 'bio-prob-simulation', 'bio-prob-constructive', 'bio-prob-ioi', 'bio-prob-mock'], hard: 'bio-hard-problems' }
       ]
     }
   ];
@@ -84,7 +84,10 @@
     const t = BY_ID[trackId]; if (!t) return [];
     return (unitIds || []).map(function (id) { const u = t.units.find(function (x) { return x.id === id; }); return u ? u.title : id; });
   }
-  function lessonCount(trackId) { return topicIds(trackId).length; }
+  function hardIds(trackId) { const t = BY_ID[trackId]; if (!t) return []; return t.units.map(function (u) { return u.hard; }).filter(Boolean); }
+  function allLessonIds(trackId) { return topicIds(trackId).concat(hardIds(trackId)); }
+  function lessonCount(trackId) { return allLessonIds(trackId).length; }
+  TRACKS.forEach(function (t) { t.hardSets = hardIds(t.id); t.lessonCount = allLessonIds(t.id).length; });
 
-  return { TRACKS: TRACKS, BY_ID: BY_ID, TOPIC_INDEX: TOPIC_INDEX, track: track, trackLabel: trackLabel, trackName: trackName, unit: unit, topicIds: topicIds, allTopicIds: allTopicIds, topicInfo: topicInfo, unitTitles: unitTitles, lessonCount: lessonCount };
+  return { TRACKS: TRACKS, BY_ID: BY_ID, TOPIC_INDEX: TOPIC_INDEX, track: track, trackLabel: trackLabel, trackName: trackName, unit: unit, topicIds: topicIds, allTopicIds: allTopicIds, topicInfo: topicInfo, unitTitles: unitTitles, hardIds: hardIds, allLessonIds: allLessonIds, lessonCount: lessonCount };
 });

@@ -83,10 +83,15 @@ class OnTaskService {
   _activeLessonPayload() {
     const active = this.engine.state.activeSession;
     if (!active || active.mode !== 'lesson') return null;
+    if (active.kind === 'mock') {
+      let mview = null;
+      try { mview = this.engine.mockView(this.now()); } catch (e) {}
+      return { mock: true, lesson: null, view: mview, session: clone(active.mock), startedAt: active.startedAt };
+    }
     let lesson = null;
     try { lesson = this.engine.getLessonById(active.lessonId); } catch (e) {}
     let view = null;
-    try { view = this.engine.lessonView(); } catch (e) {}
+    try { view = this.engine.lessonView(this.now()); } catch (e) {}
     return { lesson: lesson ? clone(lesson) : null, view: view, session: clone(active.lesson), startedAt: active.startedAt };
   }
   getSnapshot() {
@@ -625,10 +630,55 @@ class OnTaskService {
   submitLessonAnswer(answer) {
     const active = this.engine.state.activeSession;
     if (!active || active.mode !== 'lesson') throw new Error('No lesson is running.');
+    if (active.kind === 'mock') throw new Error('A mock paper is running. Submit your mock answer instead.');
     this.engine.submitLessonAnswer(answer, this.now());
     this._persist(true);
     this._broadcastState();
     return { ok: true };
+  }
+  startMockPaper(input) {
+    if (this.hasActiveSession()) throw new Error('A focus session, lesson or mock paper is already running.');
+    const x = Object.assign({}, input || {});
+    if (x.strict === undefined) x.strict = this.engine.state.settings.strictMode;
+    const active = this.engine.startMockPaper(x, this.now());
+    this.flags.phase = 'locked';
+    this.warning = null;
+    this.windowHidden = false;
+    this._killBackoff = {};
+    this._suspendedAt = null;
+    this.lastSummaryId = null;
+    this.lastSummaryKind = null;
+    this._persist(true);
+    if (this.callbacks.onLockMode) this.callbacks.onLockMode(true, { mode: 'lesson' });
+    if (this.callbacks.onGuard) this.callbacks.onGuard(true, active.id);
+    this._startTimer();
+    this._broadcastState();
+    this._queueTick();
+    this._queueSweepLessonApps();
+    return { sessionId: active.id, paperId: active.lessonId, phase: this.flags.phase };
+  }
+  submitMockAnswer(answer) {
+    const active = this.engine.state.activeSession;
+    if (!active || active.mode !== 'lesson' || active.kind !== 'mock') throw new Error('No mock paper is running.');
+    const marked = this.engine.submitMockAnswer(answer, this.now());
+    this._persist(true);
+    this._broadcastState();
+    return { ok: true, marked: marked };
+  }
+  advanceMock() {
+    const active = this.engine.state.activeSession;
+    if (!active || active.mode !== 'lesson' || active.kind !== 'mock') throw new Error('No mock paper is running.');
+    this.engine.advanceMock(this.now());
+    this._persist(true);
+    this._broadcastState();
+    return { ok: true };
+  }
+  finishMockPaper() {
+    const active = this.engine.state.activeSession;
+    if (!active || active.mode !== 'lesson' || active.kind !== 'mock') throw new Error('No mock paper is running.');
+    const record = this.engine.finishMockPaper(this.now());
+    this._afterLessonEnd(record);
+    return { sessionId: record.id, record: record };
   }
   advanceLesson() {
     const active = this.engine.state.activeSession;
@@ -648,7 +698,7 @@ class OnTaskService {
     this._killBackoff = {};
     this._suspendedAt = null;
     this.lastSummaryId = record ? record.id : null;
-    this.lastSummaryKind = 'lesson';
+    this.lastSummaryKind = record && record.kind === 'mock' ? 'mock' : 'lesson';
     this._stopTimer();
     this._persist(true);
     if (this.callbacks.onGuard) this.callbacks.onGuard(false);

@@ -473,12 +473,38 @@
       attempts: session.attempts.slice(), results: session.results.slice()
     };
   }
+  function cleanMockRecord(m) {
+    if (!m || typeof m !== 'object') return null;
+    const num = function (v) { const n = Number(v); return Number.isFinite(n) ? n : 0; };
+    const results = (Array.isArray(m.results) ? m.results : []).slice(0, 30).map(function (r) {
+      const x = r || {};
+      return {
+        questionId: str(x.questionId, 80), number: Math.max(1, Math.round(num(x.number) || 1)), kind: x.kind === 'written' ? 'written' : 'objective',
+        marks: Math.max(1, Math.round(num(x.marks) || 1)), awarded: Math.max(0, num(x.awarded)), total: Math.max(1, num(x.total) || 1),
+        correct: !!x.correct, answered: !!x.answered, given: str(x.given, 4000), expected: str(x.expected, 4000), summary: str(x.summary, 1200),
+        prompt: str(x.prompt, 3000), topic: str(x.topic, 80), topicTitle: str(x.topicTitle, 120), lessonId: str(x.lessonId, 80),
+        points: (Array.isArray(x.points) ? x.points : []).slice(0, 12).map(function (p) { return { label: str(p && p.label, 300), earned: !!(p && p.earned), marks: Math.max(0, num(p && p.marks)) }; })
+      };
+    });
+    const weakTopics = (Array.isArray(m.weakTopics) ? m.weakTopics : []).slice(0, 20).map(function (w) {
+      const x = w || {};
+      return { topic: str(x.topic, 80), topicTitle: str(x.topicTitle, 120), lessonId: str(x.lessonId, 80), lost: Math.max(0, num(x.lost)), total: Math.max(0, num(x.total)), questions: Math.max(0, Math.round(num(x.questions))) };
+    });
+    const score = Math.max(0, num(m.score)), maxMarks = Math.max(0, num(m.maxMarks));
+    return {
+      score: score, maxMarks: maxMarks, percent: maxMarks ? Math.round((1000 * score) / maxMarks) / 10 : 0,
+      timeTakenSeconds: Math.max(0, Math.round(num(m.timeTakenSeconds))), timeLimitSeconds: Math.max(0, Math.round(num(m.timeLimitSeconds))), timeUp: !!m.timeUp,
+      weakTopics: weakTopics, results: results
+    };
+  }
   function cleanHistoryRecord(r) {
     const s = r || {};
     return {
       id: s.id || uid('lsess'), lessonId: str(s.lessonId, 80), title: str(s.title, 160) || 'Lesson', subject: str(s.subject, 60), level: normLevel(s.level), track: ['imo', 'icho', 'bio'].includes(String(s.track || '').toLowerCase()) ? String(s.track).toLowerCase() : '',
       studentName: str(s.studentName, 80) || 'Student', startedAt: Number(s.startedAt) || 0, endedAt: Number(s.endedAt) || 0, seconds: Math.max(0, Math.round(Number(s.seconds) || 0)),
-      endReason: s.endReason === 'completed' ? 'completed' : 'unlocked', completed: !!s.completed, totalSteps: Math.max(1, Math.round(Number(s.totalSteps) || 1)),
+      kind: s.kind === 'mock' ? 'mock' : 'lesson', paperId: str(s.paperId, 80),
+      mock: cleanMockRecord(s.mock),
+      endReason: ['completed', 'time-up', 'unlocked'].includes(s.endReason) ? s.endReason : 'unlocked', completed: !!s.completed, totalSteps: Math.max(1, Math.round(Number(s.totalSteps) || 1)),
       totalQuestions: Math.max(1, Math.round(Number(s.totalQuestions) || 1)), questionsCompleted: Math.max(0, Math.round(Number(s.questionsCompleted) || 0)),
       firstTryCorrect: Math.max(0, Math.round(Number(s.firstTryCorrect) || 0)), reteachCount: Math.max(0, Math.round(Number(s.reteachCount) || 0)),
       learned: (Array.isArray(s.learned) ? s.learned : []).map(function (x) { return str(x, 160); }).filter(Boolean).slice(0, 12),

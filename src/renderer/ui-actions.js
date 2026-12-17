@@ -562,7 +562,7 @@ function lessonAskResultHtml(r) {
   if (r.example) html += '<div class="ll-ask-example"><p class="eyebrow">' + icon('spark', 14) + ' Worked example' + (r.stepTitle ? ' · ' + esc(r.stepTitle) : '') + '</p><p>' + nl2br(r.example) + '</p></div>';
   if (r.suggestions && r.suggestions.length) {
     html += '<div class="ll-ask-suggestions">' + r.suggestions.map(s => s.type === 'freebuff'
-      ? '<button type="button" class="btn btn-secondary btn-sm ll-ask-suggestion" data-action="openAllowedApp" data-bundle-id="com.freebuff.app">' + icon('spark', 14) + esc(s.label || 'Ask Freebuff') + '</button>'
+      ? '<button type="button" class="btn btn-secondary btn-sm ll-ask-suggestion" data-action="askFreebuff" data-bundle-id="com.freebuff.app">' + icon('spark', 14) + esc(s.label || 'Ask Freebuff') + '</button>'
       : '<button type="button" class="btn btn-quiet btn-sm ll-ask-suggestion" data-action="askReadStep" data-step-index="' + attr(s.stepIndex) + '">' + esc(s.label || 'Re-read the step') + '</button>').join('') + '</div>';
   }
   return html + '</div>';
@@ -576,10 +576,97 @@ function lessonAskHtml(payload) {
     '<form class="ll-ask-form" data-form="lessonAsk" novalidate><label class="sr-only" for="lesson-ask">Ask a question about this lesson</label><input class="input ll-ask-input" id="lesson-ask" name="query" type="text" maxlength="300" autocomplete="off" placeholder="What does ... mean? Why ...? Give me a hint" value="' + attr(draft) + '" data-input="lessonAskDraft"><button type="submit" class="btn btn-secondary ll-ask-btn">Ask</button></form>' +
     '<p class="form-error ll-ask-error" role="alert" hidden></p>' +
     '<div id="ll-ask-result" class="ll-ask-result" aria-live="polite">' + (current ? lessonAskResultHtml(current.result) : '') + '</div>' +
+    freebuffHandoffHtml(payload, 'lesson') +
     '</section>';
+}
+function lessonAskQuestion(payload) {
+  if (!payload || !payload.view) return { title: '', stepLabel: '', prompt: '', stepIndex: 0, questionNumber: 1 };
+  const v = payload.view;
+  if (payload.mock || v.kind === 'mock') {
+    const c = v.current || {};
+    return { title: v.title || 'Mock paper', stepLabel: 'Question ' + (c.number || ((v.currentIndex || 0) + 1)) + ' of ' + ((v.questions || []).length || 1) + (c.topicTitle ? ' · ' + c.topicTitle : ''), prompt: c.prompt || v.instructions || '', stepIndex: v.currentIndex || 0, questionNumber: c.number || 1 };
+  }
+  const lesson = payload.lesson || {}, session = payload.session || {};
+  const stage = v.stage || '';
+  const isFinal = stage === 'final' || stage === 'finalFeedback';
+  const step = (lesson.steps || [])[session.stepIndex] || {};
+  const q = isFinal ? (lesson.finalCheck || {}) : (step.question || {});
+  return { title: lesson.title || '', stepLabel: isFinal ? 'Final check' : 'Step ' + ((session.stepIndex || 0) + 1) + ' of ' + ((lesson.steps || []).length + 1) + (step.title ? ' · ' + step.title : ''), prompt: q.prompt || step.teach || '', stepIndex: session.stepIndex || 0, questionNumber: (session.stepIndex || 0) + 1 };
+}
+function freebuffHandoffKey(payload) {
+  if (!payload) return '';
+  const q = lessonAskQuestion(payload);
+  return [q.title, q.stepLabel, (S.snap && S.snap.data.activeSession && S.snap.data.activeSession.id) || ''].join('|');
+}
+function freebuffMessage(payload, query) {
+  const q = lessonAskQuestion(payload);
+  const lines = ['Hi Freebuff, I am studying on OnTask inside Lesson Lock.', 'Lesson or paper: ' + (q.title || 'OnTask lesson'), 'Step or question: ' + (q.stepLabel || ''), '', 'Question: ' + (q.prompt || ''), '']; 
+  if (query) lines.push('What I want to understand: ' + query); else lines.push('What I want to understand: please help me with this step. Give a hint or explain the idea first.');
+  lines.push('', 'Please help me understand it step by step. Do not just give the final answer.');
+  return lines.join('\n');
+}
+function freebuffHandoffHtml(payload, where) {
+  const key = freebuffHandoffKey(payload);
+  const h = UI.freebuffHandoff && UI.freebuffHandoff.key === key ? UI.freebuffHandoff : null;
+  const status = h ? '<div class="ll-freebuff-status" data-freebuff-status="' + attr(where) + '" role="status">' + esc(h.opened ? 'Ready message copied and Freebuff opened. Paste it there.' : 'Ready message copied for Freebuff. Open Freebuff and paste it.') + '</div>' : '<div class="ll-freebuff-status" data-freebuff-status="' + attr(where) + '" role="status" hidden></div>';
+  return '<div class="ll-freebuff' + (where === 'mock' ? ' mock-freebuff' : '') + '"><button type="button" class="btn btn-secondary btn-sm ll-freebuff-btn' + (where === 'mock' ? ' mock-freebuff-btn' : '') + '" data-action="askFreebuff" data-bundle-id="com.freebuff.app">' + icon('spark', 14) + 'Ask Freebuff (lock stays on)</button><p class="ll-freebuff-note">Copies a ready message with this ' + (where === 'mock' ? 'paper and question' : 'lesson title, step and question') + ', then opens Freebuff. Freebuff stays allowed during the lock.</p>' + status + '</div>';
+}
+function mockLockHtml() {
+  const payload = S.snap.activeLesson, view = payload && payload.view;
+  if (!view) return '<div class="lesson-lock mock-lock"><div class="ll-wrap"><p class="ll-loading">Opening your mock paper…</p></div></div>';
+  const now = (S.snap.flags && S.snap.flags.serverNow) || Date.now();
+  const remaining = Math.max(0, Math.ceil(((view.deadline || 0) - now) / 1000));
+  const timeUp = !!view.timeUp || remaining <= 0;
+  const questions = view.questions || [], current = view.current || {};
+  const idx = Math.max(0, Math.min(questions.length - 1, Number(view.currentIndex) || 0));
+  const num = current.number || idx + 1, total = questions.length || 1;
+  const submitted = !!current.submitted;
+  const result = current.result || null;
+  const trackLabel = String(view.track || '').toUpperCase();
+  const path = questions.map((q, i) => '<span class="ll-step mock-step' + (q.submitted ? ' is-done' : '') + (i === idx ? ' is-current' : '') + '" aria-hidden="true">' + (q.submitted ? icon('check', 14) : (i + 1)) + '</span>').join('');
+  const pct = Math.round(Math.max(0, Math.min(1, ((view.submittedCount || 0) + (submitted ? 0 : 0)) / Math.max(1, total))) * 100);
+  const timeClass = remaining <= 300 ? ' is-low' : '';
+  const timer = '<div class="mock-timer-box' + timeClass + '" aria-live="polite"><span class="mock-timer-label">' + icon('clock', 14) + 'Time left</span><strong class="mock-timer" data-mock-timer aria-label="Mock paper time left">' + minutesToClock(remaining) + '</strong><span class="mock-timer-sub">' + esc(view.paperCode || '') + ' · ' + (view.durationMin || 0) + ' min · ' + (view.marksTotal || 0) + ' marks</span></div>';
+  let qbody = '';
+  if (submitted && result) {
+    const pts = current.kind === 'written' && result.points && result.points.length ? '<div class="ll-points mock-points-live"><p class="eyebrow">Mark scheme — key points</p><ul>' + result.points.map(p => '<li class="' + (p.earned ? 'is-hit' : 'is-miss') + '">' + (p.earned ? icon('check', 14) : '<span class="ll-point-dot" aria-hidden="true"></span>') + '<span>' + esc(p.label) + ' (' + p.marks + ' mark' + (p.marks === 1 ? '' : 's') + ' · ' + (p.earned ? 'earned' : 'missed') + ')</span></li>').join('') + '</ul></div>' : '';
+    qbody = '<section class="ll-card ll-feedback mock-feedback ' + (result.correct ? 'is-correct' : 'is-reteach') + '" aria-labelledby="ll-heading">' +
+      '<p class="eyebrow">' + icon('check', 15) + ' Submitted · marked ' + (result.awarded || 0) + ' / ' + (result.total || current.marks || 0) + '</p>' +
+      '<h1 class="ll-heading" id="ll-heading">' + esc(current.topicTitle || 'Question ' + num) + '</h1>' +
+      '<p class="ll-feedback-sum"><strong>' + esc(result.summary || '') + '</strong></p>' +
+      '<p class="mock-given">Your answer: <span>' + esc(String(current.given || '').slice(0, 500)) + '</span></p>' +
+      (current.kind !== 'written' && result.expected != null ? '<p class="mock-given">Correct answer: <span>' + esc(String(result.expected)) + '</span></p>' : '') +
+      pts +
+      '<div class="ll-actions">' + (timeUp || view.lastQuestion ? '<button type="button" class="btn btn-primary btn-lg" data-action="mockFinish" data-autofocus>Finish paper and see report ' + icon('arrowRight', 18) + '</button>' : '<button type="button" class="btn btn-primary btn-lg" data-action="mockNext" data-autofocus>Next question ' + icon('arrowRight', 18) + '</button>') + '</div></section>';
+  } else if (timeUp) {
+    qbody = '<section class="ll-card mock-timeup" aria-labelledby="ll-heading"><p class="eyebrow">' + icon('clock', 15) + ' Time is up</p><h1 class="ll-heading" id="ll-heading">Time ran out on this paper.</h1><p class="ll-feedback-sum">You cannot submit more answers. Finish the paper to see your score, time taken, weak topics and redo buttons.</p><div class="ll-actions"><button type="button" class="btn btn-primary btn-lg" data-action="mockFinish" data-autofocus>Finish paper and see report ' + icon('arrowRight', 18) + '</button></div></section>';
+  } else {
+    let fields = '';
+    const inputType = current.kind === 'written' ? 'written' : (current.inputType || 'text');
+    if (inputType === 'written') {
+      fields = '<div class="field"><label for="mock-answer">Your working and answer</label><textarea class="textarea ll-answer-area" id="mock-answer" name="answer" rows="6" maxlength="6000" placeholder="Show your working or proof. OnTask marks the key points you earn." data-autofocus required></textarea><p class="form-hint">' + (current.marks || 1) + ' marks. Include clear working or reasoning: each key point you hit earns its marks. You can submit once.</p></div>';
+    } else if (inputType === 'choice') {
+      fields = '<fieldset class="ll-choice-field"><legend class="sr-only">Choose one answer</legend><div class="ll-choices">' + (current.options || []).map((o, i) => '<label class="ll-choice"><input type="radio" name="answer" value="' + i + '"' + (i === 0 ? ' data-autofocus' : '') + ' required><span class="ll-choice-key" aria-hidden="true">' + String.fromCharCode(65 + i) + '</span><span class="ll-choice-text">' + esc(o) + '</span></label>').join('') + '</div></fieldset>';
+    } else {
+      fields = '<div class="field"><label for="mock-answer">Your answer</label><div class="ll-answer-row"><input class="input ll-answer-input" id="mock-answer" name="answer" type="text" ' + (inputType === 'numeric' ? 'inputmode="decimal" ' : '') + 'autocomplete="off" spellcheck="false" placeholder="' + (inputType === 'numeric' ? 'Type a number' : 'Type your answer') + '" data-autofocus required>' + (current.unit ? '<span class="ll-unit">' + esc(current.unit) + '</span>' : '') + '</div><p class="form-hint">' + (current.marks || 1) + ' mark' + ((current.marks || 1) === 1 ? '' : 's') + '. ' + (current.unit ? 'Give the unit shown, or include the unit you used. ' : '') + (inputType === 'numeric' ? 'Exact value or within the allowed tolerance.' : 'Spelling matters.') + '</p></div>';
+    }
+    qbody = '<section class="ll-card ll-question mock-question" aria-labelledby="ll-heading">' +
+      '<p class="eyebrow">' + icon('target', 15) + ' Question ' + num + ' of ' + total + ' · ' + (current.marks || 1) + ' mark' + ((current.marks || 1) === 1 ? '' : 's') + (current.topicTitle ? ' · ' + esc(current.topicTitle) : '') + '</p>' +
+      '<h1 class="ll-heading" id="ll-heading">' + esc(view.title || 'Mock paper') + '</h1>' +
+      '<div class="ll-question-prompt">' + nl2br(current.prompt || '') + '</div>' +
+      '<form class="ll-answer-form mock-answer-form" data-form="mockAnswer" novalidate>' + fields + '<p class="form-error" role="alert" hidden></p><div class="ll-actions"><button type="submit" class="btn btn-primary btn-lg">Submit answer ' + icon('arrowRight', 18) + '</button><span class="form-hint">You can submit each answer once. The paper is saved to History when it ends.</span></div></form></section>';
+  }
+  return '<div class="lesson-lock mock-lock"><div class="ll-wrap">' +
+    '<div class="ll-head"><div class="ll-head-copy"><p class="ll-subject">' + esc(trackLabel) + ' mock paper · ' + esc(view.paperCode || '') + ' · ' + esc(view.format || '') + '</p><h2 class="ll-title">' + esc(view.title || 'Mock paper') + '</h2></div><div class="ll-step-count" aria-live="polite"><strong>Question ' + num + ' of ' + total + '</strong><span>' + (view.submittedCount || 0) + ' submitted · ' + (view.marksTotal || 0) + ' marks</span></div></div>' +
+    '<div class="mock-topbar"><div class="ll-path-wrap"><div class="ll-path" role="img" aria-label="Mock paper progress: question ' + num + ' of ' + total + '">' + path + '</div><div class="ll-progress" aria-hidden="true"><span style="width:' + pct + '%"></span></div></div>' + timer + '</div>' +
+    lockSlotHtml() + freebuffHandoffHtml(payload, 'mock') +
+    '<main class="ll-main">' + qbody + '</main>' +
+    '<footer class="ll-foot"><span>' + icon('lock', 13) + 'Other apps are closed. Only OnTask and Freebuff are allowed while this mock paper runs.</span><button type="button" class="ll-end-link mock-end-link" data-action="mockFinish">Finish paper and see report</button></footer>' +
+    '</div></div>';
 }
 function lessonLockHtml() {
   const f = S.snap.flags, payload = S.snap.activeLesson;
+  if (payload && (payload.mock || (payload.view && payload.view.kind === 'mock'))) return mockLockHtml();
   if (!payload || !payload.lesson || !payload.view) return '<div class="lesson-lock"><div class="ll-wrap"><p class="ll-loading">Opening your lesson…</p></div></div>';
   const lesson = payload.lesson, view = payload.view, session = payload.session || {};
   const stage = view.stage, total = view.totalSteps || 1, num = view.stepNumber || 1;
@@ -643,7 +730,7 @@ function focusLessonLock() {
     const active = document.activeElement;
     if (active && lockRoot.contains(active) && active.matches && active.matches('input, textarea, button')) {
       // Keep focus on the control the student is typing in across state updates.
-      if (active.id === 'lesson-answer' || active.id === 'lesson-ask' || active.type === 'radio' || active.dataset.action) return;
+      if (active.id === 'lesson-answer' || active.id === 'mock-answer' || active.id === 'lesson-ask' || active.type === 'radio' || active.dataset.action) return;
     }
     const el = lockRoot.querySelector('.lesson-lock [data-autofocus]') || lockRoot.querySelector('#lesson-answer');
     if (el) { try { el.focus({ preventScroll: false }); } catch (e) {} }
@@ -749,6 +836,13 @@ function updateLockTick(p) {
   const remaining = (requires || a.authorizedForRecall) ? 0 : Math.max(0, (a.plannedEndsAt - p.serverNow) / 1000);
   const timerEl = lockRoot.querySelector('[data-timer]');
   if (timerEl) timerEl.textContent = minutesToClock(remaining);
+  const mockTimerEl = lockRoot.querySelector('[data-mock-timer]');
+  if (mockTimerEl && a.kind === 'mock' && a.mock && a.mock.deadline) {
+    const mRem = Math.max(0, Math.ceil((a.mock.deadline - p.serverNow) / 1000));
+    mockTimerEl.textContent = minutesToClock(mRem);
+    const box = mockTimerEl.closest('.mock-timer-box'); if (box) { if (mRem <= 300) box.classList.add('is-low'); else box.classList.remove('is-low'); }
+    if (mRem <= 0 && !lockRoot.querySelector('.mock-timeup') && !lockRoot.querySelector('.mock-feedback') && !UI.lockDialog) { renderLock(); return; }
+  }
   const frac = a.plannedSeconds ? clampNum(1 - remaining / a.plannedSeconds, 0, 1) : 0;
   const ring = lockRoot.querySelector('[data-ring-progress]');
   if (ring) { const C = Number(ring.dataset.circ) || 879.65; ring.style.strokeDashoffset = (C * (1 - frac)).toFixed(2); }
@@ -848,8 +942,50 @@ const actions = {
   lessonExample(btn) { UI.lessonQuery = btn.dataset.topic || ''; startLessonNow({ topic: UI.lessonQuery, level: UI.lessonLevel }, btn); },
   startLessonById(btn) { startLessonNow({ lessonId: btn.dataset.lessonId, level: UI.lessonLevel }, btn); },
   generateLesson(btn) { UI.lessonQuery = btn.dataset.topic || UI.lessonQuery || ''; startLessonNow({ topic: UI.lessonQuery, level: UI.lessonLevel, generate: true }, btn); },
-  setOlympiadTrack(btn) { UI.olympiadTrack = btn.dataset.track || 'imo'; renderApp(); const el = document.querySelector('.oly-track-card[data-track="' + UI.olympiadTrack + '"]'); if (el) { try { el.focus({ preventScroll: true }); } catch (e) {} } },
+  setOlympiadTrack(btn) { UI.olympiadTrack = btn.dataset.track || 'imo'; UI.mockReportId = null; renderApp(); const el = document.querySelector('.oly-track-card[data-track="' + UI.olympiadTrack + '"]'); if (el) { try { el.focus({ preventScroll: true }); } catch (e) {} } },
   generateOlympiad(btn) { const topic = btn.dataset.topic || 'IMO modular arithmetic'; UI.lessonQuery = topic; startLessonNow({ topic: topic, level: 'A', generate: true }, btn); },
+  async startMockPaper(btn) {
+    const paperId = btn.dataset.paperId; if (!paperId) return;
+    const b = btn; if (b) busyButton(b, true, 'Preparing paper…');
+    try {
+      closeAllOverlays(); UI.mockReportId = null; UI.freebuffHandoff = null;
+      UI.studyWeb = { open: false, url: '', status: 'idle', message: '' };
+      await api.startMockPaper({ paperId: paperId });
+      await syncSnapshot();
+    } catch (e) { if (b) busyButton(b, false); toast(errText(e), 'error'); }
+  },
+  async mockNext(btn) {
+    const b = btn; if (b) busyButton(b, true, 'Next…');
+    try { await api.advanceMock(); await syncSnapshot(); } catch (e) { if (b) busyButton(b, false); toast(errText(e), 'error'); }
+  },
+  async mockFinish(btn) {
+    const b = btn; if (b) busyButton(b, true, 'Marking…');
+    try { await api.finishMockPaper(); await syncSnapshot(); } catch (e) { if (b) busyButton(b, false); toast(errText(e), 'error'); }
+  },
+  openMockReport(btn) {
+    const id = btn.dataset.attemptId; if (!id) return;
+    const h = ((S.snap.derived.mockHistory) || []).find(a => a.id === id);
+    if (h && h.track) UI.olympiadTrack = h.track;
+    UI.mockReportId = id; UI.view = 'olympiad'; UI.lastViewKey = ''; renderApp();
+    const el = document.querySelector('.mock-report'); if (el) { try { el.scrollIntoView({ block: 'start' }); } catch (e) {} }
+  },
+  closeMockReport() { UI.mockReportId = null; renderApp(); },
+  async askFreebuff(btn) {
+    const payload = S.snap.activeLesson;
+    if (!payload || !payload.view) { toast('Open a lesson or mock paper first.', 'error'); return; }
+    const query = UI.lessonAsk && UI.lessonAsk.query ? UI.lessonAsk.query : '';
+    const message = freebuffMessage(payload, query);
+    let opened = false;
+    try {
+      await api.copyText(message);
+      if (btn) busyButton(btn, true, 'Opening…');
+      try { const res = await api.openAllowedApp('com.freebuff.app'); opened = !(res && (res.blocked === true || res.ok === false)); } catch (e) { opened = false; }
+    } catch (e) { if (btn) busyButton(btn, false); toast(errText(e), 'error'); return; }
+    if (btn) busyButton(btn, false);
+    UI.freebuffHandoff = { key: freebuffHandoffKey(payload), message: message, copied: true, opened: opened, at: Date.now() };
+    Array.prototype.forEach.call(document.querySelectorAll('[data-freebuff-status]'), el => { el.hidden = false; el.textContent = opened ? 'Ready message copied and Freebuff opened. Paste it there.' : 'Ready message copied for Freebuff. Open Freebuff and paste it.'; });
+    toast(opened ? 'Copied the message and opened Freebuff. Paste it there.' : 'Copied a ready message for Freebuff. Open Freebuff and paste it.');
+  },
   askReadStep(btn) { const card = document.querySelector('.lesson-lock .ll-card'); if (!card) return; try { card.scrollIntoView({ block: 'start' }); } catch (e) {} const h = card.querySelector('.ll-heading'); if (h) { h.setAttribute('tabindex', '-1'); try { h.focus({ preventScroll: true }); } catch (e) {} } },
   async importLessonFile(btn) {
     if (btn) busyButton(btn, true, 'Importing…');
@@ -1288,6 +1424,25 @@ const forms = {
       setFormError(form, errText(e));
     }
   },
+  async mockAnswer(form) {
+    clearFormError(form);
+    const payload = S.snap.activeLesson;
+    if (!payload || !(payload.mock || (payload.view && payload.view.kind === 'mock'))) { setFormError(form, 'The mock paper is not ready yet. Try again.'); return; }
+    const radios = form.querySelectorAll('input[type="radio"][name="answer"]');
+    let answer = '';
+    if (radios.length) {
+      const checked = form.querySelector('input[name="answer"]:checked');
+      if (!checked) { setFormError(form, 'Choose an answer first.'); return; }
+      answer = checked.value;
+    } else {
+      answer = formVal(form, 'answer');
+      if (!String(answer).trim()) { setFormError(form, payload.view.current && payload.view.current.kind === 'written' ? 'Write your working and answer first.' : 'Type an answer first.'); return; }
+    }
+    const btn = form.querySelector('button[type="submit"]');
+    if (btn) busyButton(btn, true, 'Marking…');
+    try { await api.submitMockAnswer(String(answer)); await syncSnapshot(); }
+    catch (e) { if (btn) busyButton(btn, false); setFormError(form, errText(e)); }
+  },
   async lessonEdit(form) {
     clearFormError(form);
     const m = UI.modal; if (!m || m.type !== 'lessonEdit') return;
@@ -1432,7 +1587,7 @@ function handleState(snap) {
     const prevId = prev && prev.data.activeSession ? prev.data.activeSession.id : null;
     if (prevId !== activeId || (prev && prev.flags.phase === 'idle')) {
       closeAllOverlays(); UI.lockDialog = null; UI.lockDialogError = ''; UI.helpSaved = false; UI.studyWeb = { open: false, url: '', status: 'idle', message: '' };
-      UI.lessonAsk = null; UI.lessonAskDraft = '';
+      UI.lessonAsk = null; UI.lessonAskDraft = ''; UI.freebuffHandoff = null;
     }
     const askKey = lessonAskKey(snap.activeLesson);
     if (UI.lessonAsk && UI.lessonAsk.key !== askKey) { UI.lessonAsk = null; UI.lessonAskDraft = ''; }
@@ -1444,8 +1599,12 @@ function handleState(snap) {
   if (prev && prev.flags.phase !== 'idle' && snap.flags.phase === 'idle') {
     closeAllOverlays();
     UI.lockDialog = null; UI.studyWeb = { open: false, url: '', status: 'idle', message: '' };
-    UI.lessonAsk = null; UI.lessonAskDraft = '';
-    if (snap.flags.summaryKind === 'lesson') {
+    UI.lessonAsk = null; UI.lessonAskDraft = ''; UI.freebuffHandoff = null;
+    if (snap.flags.summaryKind === 'mock') {
+      const rec = ((snap.derived && snap.derived.mockHistory) || []).find(a => a.id === snap.flags.summaryId);
+      if (rec && rec.track) UI.olympiadTrack = rec.track;
+      UI.view = 'olympiad'; UI.mockReportId = snap.flags.summaryId || null; UI.lastViewKey = '';
+    } else if (snap.flags.summaryKind === 'lesson') {
       UI.view = 'lessons'; UI.lessonSummaryId = snap.flags.summaryId || null; UI.lastViewKey = '';
     } else if (snap.flags.summaryId) { UI.view = 'summary'; UI.summaryId = snap.flags.summaryId; UI.summaryFrom = 'focus'; UI.lastViewKey = ''; }
   }

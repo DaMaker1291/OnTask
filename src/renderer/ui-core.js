@@ -12,7 +12,7 @@ const UI = {
   review: null, onboard: null, rulesDraft: null, taskEditResources: [], resourceFile: null,
   busy: false, lastFocusKey: null, teacherUnlockedDraft: null,
   lessonLevel: 'GCSE', lessonError: '', lessonSummaryId: null, lessonQuery: '', lessonSubject: 'all',
-  olympiadTrack: 'imo', lessonAsk: null, lessonAskDraft: ''
+  olympiadTrack: 'imo', lessonAsk: null, lessonAskDraft: '', mockReportId: null, freebuffHandoff: null
 };
 const MS_MIN = 60000, MS_DAY = 86400000;
 
@@ -488,6 +488,7 @@ function progressView() {
 }
 
 /* ---------- Lessons (Lesson Lock) ---------- */
+function fmtMockTime(sec) { const s = Math.max(0, Math.round(Number(sec) || 0)); return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); }
 function fmtLessonTime(sec) { const s = Math.max(0, Math.round(Number(sec) || 0)); if (s < 60) return 'Under 1 min'; return Math.round(s / 60) + ' min'; }
 function lessonCategoryLabel(cat) {
   const map = { maths: 'Maths', sciences: 'Sciences', english: 'English', history: 'History', geography: 'Geography', computing: 'Computing', languages: 'Languages', custom: 'Class lessons' };
@@ -572,7 +573,7 @@ function lessonsView() {
   const library = '<section class="section lesson-library" aria-labelledby="lesson-library-title"><div class="section-head lesson-library-head"><div><h2 class="section-title" id="lesson-library-title">Lesson library</h2><p class="section-note">' + builtinCount + ' built-in lessons work offline across 18 subjects' + (olympiadCount ? ' · ' + olympiadCount + ' olympiad lessons in the <button type="button" class="text-link lesson-olympiad-link" data-action="go" data-view="olympiad">Olympiad hub</button>' : '') + (customCount ? ' · ' + customCount + (customCount === 1 ? ' class or imported lesson' : ' class or imported lessons') : '') + '.</p></div><div class="lesson-library-tools">' + subjectSelect + '<button type="button" class="btn btn-secondary btn-sm" data-action="importLessonFile">' + icon('file', 15) + 'Import lesson JSON</button></div></div>' +
     (cats.length ? cats.map(cat => '<div class="lesson-group"><div class="lesson-group-head"><h3 class="lesson-group-title">' + esc(lessonCategoryLabel(cat)) + '</h3><span class="lesson-group-count">' + groups[cat].length + (groups[cat].length === 1 ? ' lesson' : ' lessons') + '</span></div><div class="lesson-grid">' + groups[cat].map(l => lessonCardHtml(l)).join('') + '</div></div>').join('') : emptyState('No lessons yet.', 'Add a class lesson in Teacher view, or import a class pack with lessons.', '', 'book')) +
     '</section>';
-  const historyHtml = history.length ? '<section class="card lesson-history-card"><div class="card-head"><div><p class="eyebrow">Your lessons</p><h2 class="section-title">Recent lessons</h2></div></div><ul class="lesson-history-list">' + history.slice(0, 8).map(r => '<li class="lesson-history-row"><div class="lesson-history-main"><p class="lesson-history-title">' + esc(r.title) + '</p><p class="lesson-history-meta">' + esc(lessonLevelLabel(r.level)) + ' · ' + esc(fmtDate(r.endedAt, { weekday: 'short', day: 'numeric', month: 'short' })) + ' · ' + r.firstTryCorrect + ' of ' + r.totalQuestions + ' right first try · ' + esc(fmtLessonTime(r.seconds)) + '</p></div><span class="badge ' + (r.completed ? 'is-done' : 'is-wait') + '">' + (r.completed ? 'Completed' : 'Left early') + '</span>' + (lessons.some(l => l.id === r.lessonId) ? '<button type="button" class="btn btn-quiet btn-sm" data-action="startLessonById" data-lesson-id="' + attr(r.lessonId) + '">Again</button>' : '') + '</li>').join('') + '</ul></section>' : '';
+  const historyHtml = history.length ? '<section class="card lesson-history-card"><div class="card-head"><div><p class="eyebrow">Your lessons</p><h2 class="section-title">Recent lessons</h2></div></div><ul class="lesson-history-list">' + history.slice(0, 10).map(r => { const isMock = r.kind === 'mock' && r.mock; const meta = isMock ? esc(r.track ? r.track.toUpperCase() : 'Mock') + ' mock paper · ' + esc(fmtDate(r.endedAt, { weekday: 'short', day: 'numeric', month: 'short' })) + ' · ' + r.mock.score + ' / ' + r.mock.maxMarks + ' (' + r.mock.percent + '%) · ' + esc(fmtMockTime(r.mock.timeTakenSeconds)) + (r.mock.timeUp ? ' · time up' : '') : esc(lessonLevelLabel(r.level)) + ' · ' + esc(fmtDate(r.endedAt, { weekday: 'short', day: 'numeric', month: 'short' })) + ' · ' + r.firstTryCorrect + ' of ' + r.totalQuestions + ' right first try · ' + esc(fmtLessonTime(r.seconds)); return '<li class="lesson-history-row"><div class="lesson-history-main"><p class="lesson-history-title">' + esc(r.title) + '</p><p class="lesson-history-meta">' + meta + '</p></div><span class="badge ' + (r.completed ? 'is-done' : 'is-wait') + '">' + (isMock ? 'Mock' : (r.completed ? 'Completed' : 'Left early')) + '</span>' + (isMock ? '<button type="button" class="btn btn-quiet btn-sm" data-action="openMockReport" data-attempt-id="' + attr(r.id) + '">Report</button>' : (lessons.some(l => l.id === r.lessonId) ? '<button type="button" class="btn btn-quiet btn-sm" data-action="startLessonById" data-lesson-id="' + attr(r.lessonId) + '">Again</button>' : '')) + '</li>'; }).join('') + '</ul></section>' : '';
   const side = '<aside class="lessons-side" aria-label="Lesson summary and history">' +
     (summaryRecord ? lessonSummaryCardHtml(summaryRecord, lessons) : '') +
     historyHtml +
@@ -586,12 +587,15 @@ function olympiadView() {
   const d = S.snap.derived, lessons = d.lessons || [], history = d.lessonHistory || [];
   const O = window.OnTaskOlympiad;
   if (!O || !O.TRACKS) return '<div class="page olympiad-page">' + pageHead('Olympiad', 'Olympiad tracks', 'The olympiad syllabus could not load. Close and open OnTask again.') + '</div>';
+  const MP = window.OnTaskMockPapers || null;
   const byId = {}; lessons.forEach(l => { byId[l.id] = l; });
   const trackId = O.BY_ID[UI.olympiadTrack] ? UI.olympiadTrack : 'imo';
   const track = O.BY_ID[trackId];
   const progressByTrack = d.lessonProgress || {};
   const completedFor = (id) => new Set(Array.isArray(progressByTrack[id]) ? progressByTrack[id] : []);
   const completedIds = completedFor(trackId);
+  const mockHistory = (d.mockHistory || []).filter(a => !a.track || a.track === trackId);
+  const allMockHistory = d.mockHistory || [];
   const trackStats = {};
   O.TRACKS.forEach(t => {
     const ls = lessons.filter(l => l.source === 'builtin' && l.track === t.id);
@@ -613,10 +617,102 @@ function olympiadView() {
     ? ['IMO modular arithmetic', 'IMO linear congruence', 'IMO gcd lcm', 'IMO AM-GM', 'IMO counting', 'IMO pigeonhole', 'IMO Vieta']
     : trackId === 'icho'
       ? ['IChO titration', 'IChO ideal gas', 'IChO calorimetry', 'IChO first order', 'IChO equilibrium Kc', 'IChO Faraday', 'IChO buffer pH']
-      : [];
-  const quick = quickTopics.length
-    ? '<div class="oly-quick"><p class="eyebrow">' + icon('spark', 15) + 'Fresh random practice</p><p class="oly-quick-copy">Generate a new ' + (trackId === 'imo' ? 'IMO maths' : 'IChO chemistry') + ' problem with new numbers, worked steps, hints and checks. Every problem is marked by OnTask.</p><div class="oly-quick-row">' + quickTopics.map(t => '<button type="button" class="btn btn-secondary btn-sm" data-action="generateOlympiad" data-topic="' + attr(t) + '">' + icon('spark', 14) + esc(t.replace(/^(IMO|IChO) /, '')) + '</button>').join('') + '</div></div>'
-    : '<div class="oly-quick"><p class="eyebrow">' + icon('spark', 15) + 'BIO practice</p><p class="oly-quick-copy">The 36 BIO lessons include Python and C++ code, worked examples and BIO-style input/output problems. For a fresh coding problem, ask Freebuff during a lesson (Freebuff stays allowed) or redo a BIO mock lesson.</p></div>';
+      : ['BIO number bases', 'BIO modular arithmetic', 'BIO greedy intervals', 'BIO graph BFS', 'BIO big integers', 'BIO complexity'];
+  const quick = '<div class="oly-quick"><p class="eyebrow">' + icon('spark', 15) + 'Fresh random practice</p><p class="oly-quick-copy">Generate a new ' + (trackId === 'imo' ? 'IMO maths' : trackId === 'icho' ? 'IChO chemistry' : 'BIO computing') + ' problem with new numbers or data, worked steps, hints and checks. Every problem is marked by OnTask.</p><div class="oly-quick-row">' + quickTopics.map(t => '<button type="button" class="btn btn-secondary btn-sm" data-action="generateOlympiad" data-topic="' + attr(t) + '">' + icon('spark', 14) + esc(t.replace(/^(IMO|IChO|BIO) /, '')) + '</button>').join('') + '</div></div>';
+
+  /* Study today card: weak topics first, then next incomplete lesson and nearest mock paper. */
+  let studyHtml = '';
+  if (MP) {
+    const weak = MP.weakTopicsFor(mockHistory).filter(w => !w.track || w.track === trackId);
+    const ordered = [];
+    track.units.forEach(u => {
+      u.topics.forEach(id => ordered.push({ id: id, hard: false, unit: u.title }));
+      if (u.hard) ordered.push({ id: u.hard, hard: true, unit: u.title });
+    });
+    let next = null;
+    for (let i = 0; i < weak.length; i++) {
+      const wl = byId[weak[i].lessonId];
+      if (wl && wl.track === trackId) { next = { id: wl.id, title: wl.title, reason: 'Weak topic from a past mock paper: ' + weak[i].topicTitle + ' (' + weak[i].lost + ' marks lost)' }; break; }
+    }
+    if (!next) {
+      const nxt = ordered.find(o => !completedIds.has(o.id));
+      if (nxt && byId[nxt.id]) next = { id: nxt.id, title: byId[nxt.id].title, reason: nxt.hard ? 'Next hard problem set (' + nxt.unit + ')' : 'Next lesson in this track' };
+    }
+    const near = MP.nearestPaper(trackId, d.now);
+    const nearDate = near ? near.date.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' }) : '';
+    const nearWhen = near ? (near.daysUntil === 0 ? 'today' : near.daysUntil === 1 ? 'tomorrow' : 'in ' + near.daysUntil + ' days') : '';
+    const again = mockHistory.length ? '<p class="oly-study-weak">Past mock weak topics: ' + esc(MP.weakTopicsFor(mockHistory).slice(0, 3).map(w => w.topicTitle + ' (' + w.lost + ' lost)').join(', ') || 'no marks lost yet') + '</p>' : '';
+    studyHtml = '<section class="card oly-study-card" aria-label="Study today">' +
+      '<div class="oly-study-head"><p class="eyebrow">' + icon('target', 15) + 'Study today</p><h2 class="section-title">Your next step for ' + esc(track.code) + '</h2></div>' +
+      '<div class="oly-study-grid">' +
+      '<div class="oly-study-next"><p class="oly-study-label">Next lesson</p>' + (next ? '<p class="oly-study-title">' + esc(next.title) + '</p><p class="oly-study-why">' + esc(next.reason) + '</p><button type="button" class="btn btn-primary oly-study-start" data-action="startLessonById" data-lesson-id="' + attr(next.id) + '">' + icon('play', 16) + 'Start next lesson</button>' : '<p class="oly-study-title">All ' + st.total + ' lessons complete</p><p class="oly-study-why">Try a hard set again or sit the next mock paper.</p>') + again + '</div>' +
+      '<div class="oly-study-mock"><p class="oly-study-label">Nearest mock paper</p>' + (near ? '<p class="oly-study-title">' + esc(near.paper.paperCode) + ' — ' + esc(near.paper.title) + '</p><p class="oly-study-date">' + icon('clock', 14) + '<span>' + esc(nearDate) + ' (' + esc(nearWhen) + ') · ' + near.paper.durationMin + ' min · ' + MP.totalMarks(near.paper) + ' marks</span></p><button type="button" class="btn btn-secondary oly-study-mock-btn" data-action="startMockPaper" data-paper-id="' + attr(near.paper.id) + '">' + icon('play', 16) + 'Sit mock paper</button>' : '') + '</div>' +
+      '</div></section>';
+  }
+
+  /* Score report after a finished mock paper. */
+  let reportHtml = '';
+  if (MP && UI.mockReportId) {
+    const att = allMockHistory.find(a => a.id === UI.mockReportId);
+    if (att && att.mock) {
+      const m = att.mock;
+      const weakRows = (m.weakTopics || []).map(w => {
+        const target = w.lessonId && byId[w.lessonId] ? w.lessonId : '';
+        return '<li class="mock-weak"><span class="mock-weak-main"><strong>' + esc(w.topicTitle || w.topic) + '</strong> — ' + w.lost + ' of ' + w.total + ' marks lost, ' + w.questions + ' question' + (w.questions === 1 ? '' : 's') + '</span>' +
+          (target ? '<button type="button" class="btn btn-primary btn-sm mock-redo-btn" data-action="startLessonById" data-lesson-id="' + attr(target) + '">' + icon('rotate', 14) + 'Redo missed topic</button>' : '<span class="mock-weak-note">Review the lesson for this topic.</span>') + '</li>';
+      }).join('');
+      const resultRows = (m.results || []).map(r => {
+        const pts = (r.kind === 'written' && r.points && r.points.length)
+          ? '<ul class="mock-points">' + r.points.map(p => '<li class="' + (p.earned ? 'is-earned' : 'is-missed') + '">' + (p.earned ? icon('check', 13) : icon('x', 13)) + ' ' + esc(p.label) + ' <span class="mock-point-mark">(' + (p.earned ? 'earned' : 'missed') + ', ' + p.marks + ')</span></li>').join('') + '</ul>'
+          : '';
+        return '<li class="mock-result-row"><div class="mock-result-head"><span class="mock-result-title">Q' + r.number + '. ' + esc(r.topicTitle || r.topic || 'Question') + '</span><span class="mock-result-score">' + r.awarded + ' / ' + r.total + '</span></div>' +
+          '<p class="mock-result-given">' + (r.answered ? 'Your answer: ' + esc(String(r.given).slice(0, 300)) : 'Not answered') + '</p>' +
+          '<p class="mock-result-summary">' + esc(r.summary || '') + '</p>' + pts + '</li>';
+      }).join('');
+      reportHtml = '<section class="card mock-report" aria-label="Mock paper report">' +
+        '<div class="mock-report-head"><div><p class="eyebrow">' + icon('target', 15) + 'Mock report · ' + esc(att.track ? att.track.toUpperCase() : '') + '</p><h2 class="section-title">' + esc(att.title.replace(/^Mock paper: /, '')) + '</h2></div><button type="button" class="btn btn-secondary btn-sm" data-action="closeMockReport">' + icon('x', 14) + 'Close report</button></div>' +
+        '<div class="mock-report-stats">' +
+        '<div class="mock-stat"><span class="mock-stat-label">Score</span><strong class="mock-score">' + m.score + ' / ' + m.maxMarks + '</strong><span class="mock-stat-note">' + m.percent + '%</span></div>' +
+        '<div class="mock-stat"><span class="mock-stat-label">Time taken</span><strong>' + fmtMockTime(m.timeTakenSeconds) + '</strong><span class="mock-stat-note">of ' + fmtMockTime(m.timeLimitSeconds) + (m.timeUp ? ' · time ran out' : '') + '</span></div>' +
+        '<div class="mock-stat"><span class="mock-stat-label">Questions</span><strong>' + (m.results || []).filter(r => r.answered).length + ' / ' + (m.results || []).length + '</strong><span class="mock-stat-note">answered</span></div>' +
+        '</div>' +
+        '<div class="mock-report-weak"><h3 class="mock-subtitle">Per-topic weaknesses</h3>' + (weakRows ? '<ul class="mock-weak-list">' + weakRows + '</ul>' : '<p class="mock-strong">No weak topics: full marks on every question. Try the next mock paper.</p>') + '</div>' +
+        '<div class="mock-report-results"><h3 class="mock-subtitle">Question breakdown</h3><ul class="mock-result-list">' + resultRows + '</ul></div>' +
+        '<div class="mock-report-actions"><button type="button" class="btn btn-primary" data-action="startMockPaper" data-paper-id="' + attr(att.paperId) + '">' + icon('rotate', 16) + 'Sit this paper again</button>' + (weakRows ? '' : '') + '</div>' +
+        '</section>';
+    }
+  }
+
+  /* Mock paper cards. */
+  let mockHtml = '';
+  if (MP) {
+    const papers = MP.papersFor(trackId);
+    const cardsHtml = papers.map(p => {
+      const tries = mockHistory.filter(a => a.paperId === p.id);
+      const best = tries.reduce((mx, a) => Math.max(mx, (a.mock && a.mock.score) || 0), 0);
+      const bestMax = tries.length ? tries[0].mock.maxMarks : MP.totalMarks(p);
+      const near = MP.nearestPaper(trackId, d.now);
+      const next = MP.nextDateFor(p, d.now).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+      const isNext = near && near.paper.id === p.id;
+      return '<article class="card oly-mock-card' + (isNext ? ' is-next' : '') + '">' +
+        '<div class="oly-mock-top"><span class="oly-mock-code">' + esc(p.paperCode) + '</span>' + (isNext ? '<span class="oly-mock-next">Next paper date</span>' : '') + '</div>' +
+        '<h3 class="oly-mock-title">' + esc(p.title) + '</h3>' +
+        '<p class="oly-mock-format">' + esc(p.format) + '</p>' +
+        '<p class="oly-mock-meta">' + icon('clock', 14) + '<span>' + p.durationMin + ' min · ' + MP.totalMarks(p) + ' marks · ' + p.questions.length + ' questions</span></p>' +
+        '<p class="oly-mock-date">' + icon('week', 14) + '<span>Date: ' + esc(next) + '</span></p>' +
+        (tries.length ? '<p class="oly-mock-best">Best: ' + best + ' / ' + bestMax + ' · ' + tries.length + ' attempt' + (tries.length === 1 ? '' : 's') + '</p>' : '<p class="oly-mock-best">Not attempted yet</p>') +
+        '<button type="button" class="btn btn-primary oly-mock-start" data-action="startMockPaper" data-paper-id="' + attr(p.id) + '">' + icon('play', 16) + (tries.length ? 'Sit again' : 'Start timed paper') + '</button>' +
+        '</article>';
+    }).join('');
+    const histRows = mockHistory.map(a => {
+      const m = a.mock || {};
+      return '<li class="oly-mock-history-row"><div class="oly-mock-history-main"><strong>' + esc(a.title.replace(/^Mock paper: /, '')) + '</strong><span>' + fmtDate(a.endedAt, { weekday: 'short', day: 'numeric', month: 'short' }) + ' · ' + m.score + ' / ' + m.maxMarks + ' (' + m.percent + '%) · ' + fmtMockTime(m.timeTakenSeconds) + (m.timeUp ? ' · time up' : '') + '</span></div><button type="button" class="btn btn-secondary btn-sm" data-action="openMockReport" data-attempt-id="' + attr(a.id) + '">View report</button></li>';
+    }).join('');
+    mockHtml = '<section class="oly-mocks" aria-label="Timed mock papers"><div class="section-head"><div><p class="eyebrow">' + icon('clock', 15) + 'Past-paper style</p><h2 class="section-title">Timed ' + esc(track.code) + ' mock papers</h2></div><p class="section-note">Sit each paper inside Lesson Lock with a visible countdown. Every answer is marked when you submit it. Full report with weak topics and redo buttons at the end.</p></div>' +
+      '<div class="oly-mock-grid">' + cardsHtml + '</div>' +
+      (histRows ? '<div class="oly-mock-history"><h3 class="mock-subtitle">Saved mock attempts</h3><ul class="oly-mock-history-list">' + histRows + '</ul></div>' : '') + '</section>';
+  }
+
   const units = track.units.map(u => {
     const prereq = u.prereq && u.prereq.length ? O.unitTitles(trackId, u.prereq).join(', ') : 'None — start here';
     const topics = u.topics.map((id, i) => {
@@ -628,12 +724,20 @@ function olympiadView() {
         '<span class="oly-topic-main"><span class="oly-topic-title">' + esc(title) + '</span><span class="oly-topic-summary">' + esc(summary) + '</span><span class="oly-topic-meta">' + (l ? l.stepCount + (l.stepCount === 1 ? ' step' : ' steps') + ' · about ' + Math.max(3, l.estimatedMin || 10) + ' min' : '') + (done ? ' · Completed' : '') + '</span></span>' +
         '<span class="oly-topic-go">' + (done ? 'Again' : 'Start') + ' ' + icon('arrowRight', 15) + '</span></button>';
     }).join('');
-    return '<section class="card oly-unit"><div class="oly-unit-head"><div><p class="eyebrow">Unit ' + u.order + ' · ' + u.topics.length + ' lessons</p><h3 class="oly-unit-title">' + esc(u.title) + '</h3><p class="oly-unit-prereq">' + icon('lock', 13) + 'Prerequisite: ' + esc(prereq) + '</p></div></div><div class="oly-topic-list">' + topics + '</div></section>';
+    let hardHtml = '';
+    if (u.hard && byId[u.hard]) {
+      const hl = byId[u.hard], hdone = completedIds.has(u.hard);
+      hardHtml = '<button type="button" class="oly-hard' + (hdone ? ' is-done' : '') + '" data-action="startLessonById" data-lesson-id="' + attr(u.hard) + '">' +
+        '<span class="oly-hard-tag">Hard set</span>' +
+        '<span class="oly-topic-main"><span class="oly-topic-title">' + esc(hl.title) + '</span><span class="oly-topic-summary">' + esc(hl.summary || '') + '</span><span class="oly-topic-meta">' + hl.stepCount + ' harder problems · about ' + Math.max(3, hl.estimatedMin || 18) + ' min' + (hdone ? ' · Completed' : '') + '</span></span>' +
+        '<span class="oly-topic-go">' + (hdone ? 'Again' : 'Try hard set') + ' ' + icon('arrowRight', 15) + '</span></button>';
+    }
+    return '<section class="card oly-unit"><div class="oly-unit-head"><div><p class="eyebrow">Unit ' + u.order + ' · ' + u.topics.length + ' lessons + hard problem set</p><h3 class="oly-unit-title">' + esc(u.title) + '</h3><p class="oly-unit-prereq">' + icon('lock', 13) + 'Prerequisite: ' + esc(prereq) + '</p></div></div><div class="oly-topic-list">' + topics + hardHtml + '</div></section>';
   }).join('');
-  const head = pageHead('Olympiad hub', 'IMO, IChO and BIO — taught properly', 'Three full olympiad tracks inside Lessons and Lesson Lock. Each track has ordered units, prerequisites, 36 taught lessons with hard marked questions, re-teach and recap. Ask a question during any lesson while the lock stays on.');
+  const head = pageHead('Olympiad hub', 'IMO, IChO and BIO — taught properly', 'Three full olympiad tracks inside Lessons and Lesson Lock. Each track has 36 taught lessons plus a hard problem set for every unit, marked Ask practice and 4 timed mock papers. Sit a paper in Lesson Lock, get a score report and redo missed topics as lessons.');
   const trackHead = '<section class="card oly-track-head"><div class="oly-track-head-copy"><p class="eyebrow">' + esc(track.code) + ' · ' + esc(track.exam) + '</p><h2 class="section-title">' + esc(track.name) + '</h2><p class="section-copy">' + esc(track.tagline) + '</p><p class="oly-prereq-line"><strong>Starting point:</strong> ' + esc(track.prerequisites) + '</p></div><div class="oly-progress-box"><p class="eyebrow">Your progress</p><p class="oly-progress-value">' + st.done + ' / ' + st.total + '</p><p class="oly-progress-label">lessons complete</p><div class="oly-track-bar is-big" aria-hidden="true"><span style="width:' + st.pct + '%"></span></div></div></section>';
-  const note = '<p class="oly-note">' + icon('lock', 14) + 'Lesson Lock works exactly as in Lessons: only OnTask and Freebuff are allowed, and opening Freebuff does not end the lesson. Inside every lesson, the offline Ask box answers from the lesson steps, glossary and built-in knowledge base. It never gives away a marked answer; it gives a hint instead.</p>';
-  return '<div class="page olympiad-page">' + head + '<div class="oly-track-grid" role="group" aria-label="Olympiad tracks">' + cards + '</div>' + trackHead + quick + '<div class="oly-units">' + units + '</div>' + note + '</div>';
+  const note = '<p class="oly-note">' + icon('lock', 14) + 'Lesson Lock works exactly as in Lessons: only OnTask and Freebuff are allowed, and opening Freebuff does not end the lesson or a mock paper. Inside every lesson and mock paper, the offline Ask box answers from the lesson steps, glossary and built-in knowledge base. It never gives away a marked answer; it gives a hint instead.</p>';
+  return '<div class="page olympiad-page">' + head + '<div class="oly-track-grid" role="group" aria-label="Olympiad tracks">' + cards + '</div>' + trackHead + studyHtml + reportHtml + mockHtml + quick + '<div class="oly-units">' + units + '</div>' + note + '</div>';
 }
 
 /* ---------- Summary ---------- */

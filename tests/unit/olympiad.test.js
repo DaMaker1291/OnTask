@@ -1,6 +1,6 @@
 'use strict';
 /*
- * Round 7 olympiad tests: syllabus structure, all 108 olympiad lessons parse,
+ * Round 7/8 olympiad tests: syllabus structure, all 126 olympiad lessons parse,
  * mark correctly and run end to end in the engine, plus IMO/IChO generators.
  */
 const test = require('node:test');
@@ -45,15 +45,16 @@ function playLesson(e, lesson, startAt) {
 const ALL = Bank.allLessons().map(raw => Lesson.cleanLesson(raw, { source: 'builtin' }));
 const OLY = ALL.filter(l => l.track);
 
-test('olympiad bank has 108 lessons: 36 per track across 6 units of 6 ordered topics', () => {
+test('olympiad bank has 126 lessons: 36 taught topics + 6 hard sets per track across 6 ordered units', () => {
   assert.equal(O.TRACKS.length, 3);
-  assert.equal(OLY.length, 108, 'expected 108 olympiad lessons, got ' + OLY.length);
+  assert.equal(OLY.length, 126, 'expected 126 olympiad lessons, got ' + OLY.length);
   const ids = new Set(ALL.map(l => l.id));
   for (const t of O.TRACKS) {
     assert.equal(t.units.length, 6, t.id + ' needs 6 units');
-    assert.equal(O.lessonCount(t.id), 36, t.id + ' needs 36 topics');
+    assert.equal(O.lessonCount(t.id), 42, t.id + ' needs 36 topics plus 6 hard sets');
     const trackLessons = OLY.filter(l => l.track === t.id);
-    assert.equal(trackLessons.length, 36, t.id + ' needs 36 lessons');
+    assert.equal(trackLessons.length, 42, t.id + ' needs 42 lessons');
+    assert.equal(O.hardIds(t.id).length, 6, t.id + ' needs one hard set per unit');
     const seen = new Set();
     t.units.forEach((u, ui) => {
       assert.equal(u.order, ui + 1, u.id + ' order');
@@ -61,6 +62,16 @@ test('olympiad bank has 108 lessons: 36 per track across 6 units of 6 ordered to
       assert.equal(u.topics.length, 6, u.id + ' needs 6 topics');
       assert.ok(Array.isArray(u.prereq), u.id + ' prereq list');
       u.prereq.forEach(p => assert.ok(t.units.some(x => x.id === p), u.id + ' has unknown prereq ' + p));
+      assert.ok(u.hard, u.id + ' needs a hard problem set id');
+      assert.ok(ids.has(u.hard), 'hard set missing from bank: ' + u.hard);
+      const hl = OLY.find(x => x.id === u.hard);
+      assert.ok(hl, 'hard set lesson missing: ' + u.hard);
+      assert.equal(hl.track, t.id, u.hard + ' track');
+      assert.equal(hl.unit, u.id, u.hard + ' unit');
+      assert.equal(hl.unitTitle, u.title, u.hard + ' unitTitle');
+      assert.ok(hl.glossary.length >= 3 && hl.steps.length >= 2 && hl.finalCheck, u.hard + ' shape');
+      assert.ok(!seen.has(u.hard), 'duplicate hard set ' + u.hard);
+      seen.add(u.hard);
       u.topics.forEach(id => {
         assert.ok(ids.has(id), 'syllabus topic missing from bank: ' + id);
         assert.ok(!seen.has(id), 'duplicate topic ' + id);
@@ -82,14 +93,14 @@ test('olympiad bank has 108 lessons: 36 per track across 6 units of 6 ordered to
         assert.ok(l.recap && l.recap.points.length >= 2, id + ' recap');
       });
     });
-    assert.equal(seen.size, 36);
+    assert.equal(seen.size, 42);
   }
   assert.equal(O.allTopicIds().length, 108);
   for (const id of O.allTopicIds()) assert.ok(ids.has(id), 'topic id not in bank: ' + id);
 });
 
 test('every olympiad lesson marks displayed answers correct and rejects wrong answers', () => {
-  assert.equal(OLY.length, 108);
+  assert.equal(OLY.length, 126);
   for (const l of OLY) {
     const qs = l.steps.map(s => s.question).concat([l.finalCheck]);
     for (const q of qs) {
@@ -116,18 +127,18 @@ test('every olympiad lesson runs end to end in the engine and records its track'
     assert.equal(rec.firstTryCorrect, rec.totalQuestions, l.id + ' should be right first try');
     assert.equal(e.state.activeSession, null);
   }
-  assert.equal(e.state.lessonSessions.length, 108);
+  assert.equal(e.state.lessonSessions.length, 126);
   const derived = e.derive(t + 1000);
   const dOly = derived.lessons.filter(l => l.track);
-  assert.equal(dOly.length, 108);
+  assert.equal(dOly.length, 126);
   assert.ok(dOly.every(l => l.track && l.unit && l.unitTitle && l.glossary.length >= 3));
-  assert.equal(e.state.lessonSessions.filter(r => r.track === 'imo').length, 36);
-  assert.equal(e.state.lessonSessions.filter(r => r.track === 'icho').length, 36);
-  assert.equal(e.state.lessonSessions.filter(r => r.track === 'bio').length, 36);
+  assert.equal(e.state.lessonSessions.filter(r => r.track === 'imo').length, 42);
+  assert.equal(e.state.lessonSessions.filter(r => r.track === 'icho').length, 42);
+  assert.equal(e.state.lessonSessions.filter(r => r.track === 'bio').length, 42);
   assert.equal(derived.lessonHistory.length, 40, 'derived history keeps the latest 40 records');
-  assert.equal(derived.lessonProgress.imo.length, 36, 'hub progress must keep all 36 IMO lessons beyond the 40-record history slice');
-  assert.equal(derived.lessonProgress.icho.length, 36);
-  assert.equal(derived.lessonProgress.bio.length, 36);
+  assert.equal(derived.lessonProgress.imo.length, 42, 'hub progress must keep all 42 IMO lessons beyond the 40-record history slice');
+  assert.equal(derived.lessonProgress.icho.length, 42);
+  assert.equal(derived.lessonProgress.bio.length, 42);
 });
 
 test('olympiad lesson view and lock keep track, unit and glossary', () => {

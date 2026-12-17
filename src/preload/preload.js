@@ -6,7 +6,8 @@ const METHODS = [
   'updatePreferences', 'applyRestrictions', 'addBlockedSite', 'saveAssignment', 'deleteAssignment', 'setStepDone', 'setLearnDone', 'setSelfTaskDone', 'saveWeeklyCheck',
   'addCard', 'updateCard', 'deleteCard', 'reviewCard', 'resolveMistake', 'setCardConfusing', 'resolveReteach', 'submitWork', 'markSubmission', 'addHelpRequest', 'resolveHelp',
   'startSession', 'finishSession', 'openAllowedApp', 'recordBlockedSite', 'clearWarning', 'exportPack', 'importPack', 'saveResource', 'openExternal', 'saveSubmissionFile',
-  'startLesson', 'submitLessonAnswer', 'advanceLesson', 'finishLesson', 'saveLesson', 'deleteLesson', 'importLessonFile'
+  'startLesson', 'submitLessonAnswer', 'advanceLesson', 'finishLesson', 'saveLesson', 'deleteLesson', 'importLessonFile',
+  'startMockPaper', 'submitMockAnswer', 'advanceMock', 'finishMockPaper'
 ];
 const api = {};
 METHODS.forEach((method) => {
@@ -16,6 +17,11 @@ METHODS.forEach((method) => {
     return res.value;
   };
 });
+api.copyText = async (text) => {
+  const res = await ipcRenderer.invoke('ontask:copyText', String(text == null ? '' : text));
+  if (!res || !res.ok) throw new Error((res && res.error) || 'Could not copy the message.');
+  return res.value;
+};
 api.onState = (cb) => {
   const listener = (_event, snapshot) => { try { cb(snapshot); } catch (e) { console.error(e); } };
   ipcRenderer.on('ontask:state', listener);
@@ -28,7 +34,7 @@ api.onTick = (cb) => {
 };
 
 if (process.argv.includes('--ontask-test')) {
-  const testMethods = ['advance', 'setFront', 'getFront', 'adapterLog', 'exportPackTo', 'importPackFrom', 'importLessonFrom', 'setTeacherUnlocked', 'getDerived'];
+  const testMethods = ['advance', 'setFront', 'getFront', 'adapterLog', 'exportPackTo', 'importPackFrom', 'importLessonFrom', 'setTeacherUnlocked', 'getDerived', 'readClipboard'];
   api.test = {};
   testMethods.forEach((method) => {
     api.test[method] = async (...args) => {
