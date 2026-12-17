@@ -16,23 +16,24 @@ const GROUPS = [
     ['04-today', 'Today: Start Here, plan, week summary and evening review'],
     ['05-week', 'Week view with due work and review days'],
     ['06-review', 'Review: due cards and mistakes to fix'],
-    ['07-progress', 'Progress: focus time, cards, steps and plan accuracy'],
+    ['07-progress', 'Progress: weekly self-check, planned vs actual focus and plan accuracy'],
     ['08-settings', 'Settings: appearance, focus rules and packs']
   ]],
   ['Task and learning loop', [
-    ['09-task-learn', 'Task: Learn tab with explanation and worked example'],
+    ['09-task-learn', 'Task: Learn tab with explanation, worked example and faded practice'],
     ['10-task-practise', 'Task: Practise tab with steps and estimate'],
     ['11-task-recall', 'Task: Recall tab with flashcards'],
     ['12-task-space', 'Task: Space tab with spaced review dates']
   ]],
   ['Active recall', [
     ['13-review-front', 'Card front: say the answer first'],
-    ['14-review-answer', 'Card back with Again, Hard, Good, Easy'],
+    ['14-review-answer', 'Card back with a reason and plain-word intervals'],
     ['15-review-complete', 'Review complete'],
+    ['45-warmup-review', 'Warm-up review starts the session with mistakes to fix'],
     ['16-review-mistakes', 'Mistakes to fix list']
   ]],
   ['Focus lock', [
-    ['17-session-setup', 'Session setup: task, minutes and strict wait'],
+    ['17-session-setup', 'Session setup: estimate, next step, warm-up and strict wait'],
     ['18-focus-lock', 'Focus lock: task, time left and one help path'],
     ['19-focus-warning', 'Leaving focus logs a warning and returns to the lock'],
     ['20-lock-help', 'Help note for the teacher'],
@@ -59,7 +60,8 @@ const GROUPS = [
     ['35-mobile-review', 'Review at 320 px'],
     ['36-mobile-progress', 'Progress at 320 px'],
     ['37-mobile-settings', 'Settings at 320 px'],
-    ['38-mobile-task', 'Task modal at 320 px']
+    ['38-mobile-task', 'Task modal at 320 px'],
+    ['44-onboarding-320', 'Onboarding at 320 px: CTA above the fold']
   ]],
   ['Tablet, wide and empty states', [
     ['39-tablet-week', 'Week at tablet width'],

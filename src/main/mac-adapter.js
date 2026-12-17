@@ -6,8 +6,9 @@
  * - open -b to open a study app
  * It does not use Accessibility, Screen Recording, Apple Events or admin rights.
  */
-const { execFile } = require('child_process');
+const { execFile, execFileSync } = require('child_process');
 const path = require('path');
+const Engine = require('../core/engine');
 
 const LSAPPINFO = '/usr/bin/lsappinfo';
 const OPEN = '/usr/bin/open';
@@ -35,11 +36,52 @@ function parseLsappinfo(text, asn) {
   };
 }
 
+// A helper process (for example "Google Chrome Helper (Renderer)") belongs to its parent app.
+// Killing only the helper lets the parent reopen it, so map the helper back to the parent bundle.
+function parentAppFor(bundleId, name) {
+  const id = String(bundleId || '');
+  const nm = String(name || '').toLowerCase();
+  const catalog = Engine.CATALOG || [];
+  for (const app of catalog) {
+    if (id === app.bundleId) return { bundleId: app.bundleId, name: app.name, helper: false };
+  }
+  for (const app of catalog) {
+    if (id && id.toLowerCase().startsWith(app.bundleId.toLowerCase() + '.')) return { bundleId: app.bundleId, name: app.name, helper: true };
+  }
+  for (const app of catalog) {
+    const an = app.name.toLowerCase();
+    if (nm && (nm === an + ' helper' || nm.startsWith(an + ' helper ') || nm.startsWith(an + ' helper('))) return { bundleId: app.bundleId, name: app.name, helper: true };
+  }
+  return { bundleId: id, name: name || 'Another app', helper: false };
+}
+
+function parsePidFromLsappinfo(text) {
+  const m = /"pid"\s*=\s*(\d+)/.exec(String(text || ''));
+  return m ? Number(m[1]) : null;
+}
+
 class MacAdapter {
   constructor() {
     this.platform = 'darwin';
     this.log = [];
     this._currentPid = process.pid;
+  }
+
+  async _parentPidFor(bundleId, name) {
+    if (!bundleId) return null;
+    try {
+      const found = (await run(LSAPPINFO, ['find', 'bundleID=' + bundleId], 1200)).trim().split(/\s+/)[0];
+      if (found) {
+        const pid = parsePidFromLsappinfo(await run(LSAPPINFO, ['info', '-only', 'pid', found], 1200));
+        if (pid) return pid;
+      }
+    } catch (e) {}
+    try {
+      const out = await run('/usr/bin/pgrep', ['-x', String(name || '').slice(0, 60)], 1000);
+      const pid = Number(String(out || '').trim().split(/\s+/)[0]);
+      if (Number.isInteger(pid) && pid > 1) return pid;
+    } catch (e) {}
+    return null;
   }
 
   async getFrontmostApp() {
@@ -60,20 +102,38 @@ class MacAdapter {
         } catch (e) {}
       }
       if (info.pid == null && !info.name) return null;
-      return { name: info.name || 'Another app', bundleId: info.bundleId || '', pid: info.pid || null, self: info.pid === this._currentPid };
+      const parent = parentAppFor(info.bundleId, info.name);
+      let pid = info.pid || null;
+      if (parent.helper) {
+        const parentPid = await this._parentPidFor(parent.bundleId, parent.name);
+        if (parentPid) pid = parentPid;
+      }
+      return { name: parent.name || info.name || 'Another app', bundleId: parent.bundleId || info.bundleId || '', pid: pid, helper: parent.helper, helperPid: parent.helper ? info.pid : null, self: info.pid === this._currentPid };
     } catch (e) {
       // If front-app detection fails, the service treats the front as OnTask and does not punish the student.
       return null;
     }
   }
 
-  terminateApp(pid) {
-    if (!Number.isInteger(pid) || pid <= 1 || pid === process.pid) return false;
+  terminateApp(pid, bundleId, name) {
+    let target = pid;
+    // If a helper slipped through, resolve the parent synchronously and close the parent instead.
+    if (bundleId || name) {
+      const parent = parentAppFor(bundleId, name);
+      if (parent.helper && parent.name) {
+        try {
+          const out = execFileSync('/usr/bin/pgrep', ['-x', parent.name], { timeout: 1000, encoding: 'utf8' });
+          const parentPid = Number(String(out || '').trim().split(/\s+/)[0]);
+          if (Number.isInteger(parentPid) && parentPid > 1) target = parentPid;
+        } catch (e) {}
+      }
+    }
+    if (!Number.isInteger(target) || target <= 1 || target === process.pid) return false;
     try {
-      process.kill(pid, 'SIGTERM');
-      this.log.push({ action: 'terminate', pid: pid, at: Date.now() });
+      process.kill(target, 'SIGTERM');
+      this.log.push({ action: 'terminate', pid: target, at: Date.now() });
       const timer = setTimeout(() => {
-        try { process.kill(pid, 0); process.kill(pid, 'SIGKILL'); } catch (e) { /* already gone */ }
+        try { process.kill(target, 0); process.kill(target, 'SIGKILL'); } catch (e) { /* already gone */ }
       }, 1200);
       if (timer.unref) timer.unref();
       return true;
@@ -137,4 +197,4 @@ class TestAdapter {
   }
 }
 
-module.exports = { MacAdapter, NullAdapter, TestAdapter, parseLsappinfo, run };
+module.exports = { MacAdapter, NullAdapter, TestAdapter, parseLsappinfo, parsePidFromLsappinfo, parentAppFor, run };

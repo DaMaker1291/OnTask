@@ -5,7 +5,8 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { OnTaskService } = require('../../src/main/service');
-const { TestAdapter } = require('../../src/main/mac-adapter');
+const { TestAdapter, parentAppFor, parsePidFromLsappinfo } = require('../../src/main/mac-adapter');
+const guard = require('../../src/main/guard');
 const { buildSeed, TEST_CODE } = require('../../src/core/seed');
 
 function tmpDir() { return fs.mkdtempSync(path.join(os.tmpdir(), 'ontask-service-')); }
@@ -151,7 +152,7 @@ test('early end with the code goes to recall; wrong code keeps focus locked', as
   assert.equal(res.ok, true);
   assert.equal(res.strict, false);
   assert.equal(svc.getSnapshot().flags.phase, 'recall');
-  const done = svc.finishSession({ recallNote: 'Stopped early, but I know one quote.' });
+  const done = svc.finishSession({ recallNote: 'Stopped early, but I know one quote.', teachBack: 'I can explain the quote in my own words.' });
   const s = svc.engine.state.sessions.find(x => x.id === done.sessionId);
   assert.equal(s.endReason, 'early');
   assert.ok(s.actualSeconds < 25 * 60);
@@ -283,4 +284,129 @@ test('clearWarning removes a Study web site warning but keeps app warnings', () 
   svc.warning = { kind: 'app', appName: 'Discord', message: 'Discord was closed.' };
   svc.clearWarning();
   assert.equal(svc.warning.kind, 'app');
+});
+
+
+test('helper processes map back to their parent app', () => {
+  const { svc } = seeded();
+  const parent = parentAppFor('com.google.Chrome.helper.renderer', 'Google Chrome Helper (Renderer)');
+  assert.equal(parent.bundleId, 'com.google.Chrome');
+  assert.equal(parent.name, 'Google Chrome');
+  assert.equal(parent.helper, true);
+  const byName = parentAppFor('', 'Google Chrome Helper (GPU)');
+  assert.equal(byName.bundleId, 'com.google.Chrome');
+  assert.equal(byName.helper, true);
+  assert.equal(parsePidFromLsappinfo('"pid"=4321 "bundleID"="com.google.Chrome"'), 4321);
+  const front = svc._classifyFront({ name: 'Google Chrome Helper (Renderer)', bundleId: 'com.google.Chrome.helper.renderer', pid: 123 });
+  assert.equal(front.bundleId, 'com.google.Chrome');
+  assert.equal(front.appName, 'Google Chrome');
+  assert.equal(front.appKind, 'blocked');
+  assert.equal(front.eligibleToClose, true);
+});
+
+test('relaunch loops back off instead of closing the same app every tick', async () => {
+  const { svc } = seeded();
+  svc.startSession({ assignmentId: 'task_eng', plannedMin: 25 });
+  svc._stopTimer();
+  await settle(svc);
+  await svc.testSetFront({ name: 'Discord', bundleId: 'com.hnc.Discord', pid: 5001 });
+  let kills = (await svc.testAdapterLog()).filter(x => x.action === 'terminate');
+  assert.equal(kills.length, 1);
+  await svc.testSetFront({ name: 'Discord', bundleId: 'com.hnc.Discord', pid: 5002 });
+  kills = (await svc.testAdapterLog()).filter(x => x.action === 'terminate');
+  assert.equal(kills.length, 1);
+  assert.ok(svc._killBackoff['com.hnc.Discord'].nextAt > Date.now());
+  svc._killBackoff['com.hnc.Discord'].nextAt = 0;
+  await svc.testSetFront({ name: 'Discord', bundleId: 'com.hnc.Discord', pid: 5003 });
+  kills = (await svc.testAdapterLog()).filter(x => x.action === 'terminate');
+  assert.equal(kills.length, 2);
+});
+
+test('sleep and wake count time away as off task and bring OnTask back', async () => {
+  const { svc, calls } = seeded();
+  svc.startSession({ assignmentId: 'task_eng', plannedMin: 25 });
+  svc._stopTimer();
+  await settle(svc);
+  await svc.testAdvance(30);
+  const frontBefore = calls.front;
+  svc.handleSuspend();
+  svc.clockOffset += 5 * 60 * 1000;
+  svc.handleResume();
+  const active = svc.engine.state.activeSession;
+  assert.equal(active.interrupted, true);
+  assert.equal(active.leaveCount, 1);
+  assert.ok(active.offTaskSeconds >= 240);
+  assert.equal(svc.getSnapshot().flags.warning.kind, 'interrupted');
+  assert.match(svc.getSnapshot().flags.warning.message, /slept/);
+  assert.ok(calls.front > frontBefore);
+  assert.equal(svc.getSnapshot().flags.phase, 'locked');
+});
+
+test('waking after the timer ended asks for the unlock code', async () => {
+  const { svc } = seeded();
+  svc.startSession({ assignmentId: 'task_eng', plannedMin: 5 });
+  svc._stopTimer();
+  await settle(svc);
+  await svc.testAdvance(30);
+  svc.handleSuspend();
+  svc.clockOffset += 10 * 60 * 1000;
+  svc.handleResume();
+  const snap = svc.getSnapshot();
+  assert.equal(snap.flags.requiresCode, true);
+  assert.match(snap.flags.warning.message, /unlock code/);
+  assert.equal(svc.engine.state.activeSession.timeReached, true);
+});
+
+test('guard script backs off and uninstall removes the agent cleanly', () => {
+  const script = guard.buildGuardScript({ markerPath: '/tmp/m', appBundlePath: '/Applications/OnTask.app', logPath: '/tmp/l' });
+  assert.match(script, /pgrep -x OnTask/);
+  assert.match(script, /open -na/);
+  assert.match(script, /WAIT=\$\(\(WAIT \* 2\)\)/);
+  assert.match(script, /sleep "\$WAIT"/);
+  assert.match(script, /while \[ -f "\$MARKER" \]/);
+  const plist = guard.buildPlist({ label: guard.LABEL, scriptPath: '/tmp/guard.sh', markerPath: '/tmp/marker', logPath: '/tmp/log' });
+  assert.match(plist, /PathState/);
+  assert.match(plist, /app\.ontask\.guard/);
+  const p = guard.pathsFor('/Users/sb', '/Users/sb/Library/Application Support/OnTask', 501);
+  assert.equal(p.plistPath, '/Users/sb/Library/LaunchAgents/app.ontask.guard.plist');
+  assert.equal(p.markerPath, '/Users/sb/Library/Application Support/OnTask/session-guard.json');
+  const res = guard.uninstallGuard({ homeDir: '/tmp/none', dataDir: '/tmp/none-data', uid: 501 });
+  assert.equal(res.ok, true);
+});
+
+test('a work pack with nothing for this class gives a clear error', () => {
+  const { svc } = seeded();
+  svc.unlockTeacher(TEST_CODE);
+  const empty = { format: 'ontask-work', version: 1, studentName: 'Nobody', assignments: [], submissions: [], sessions: [], cards: [], teacherCards: [], helpRequests: [], progress: {} };
+  assert.throws(() => svc.importPack(empty), /no work that matches this class/);
+});
+
+test('deleting tasks and saving the weekly check go through the service', () => {
+  const { svc } = seeded();
+  const self = svc.saveAssignment({ title: 'My own task' }, false);
+  svc.deleteAssignment(self.id, false);
+  assert.equal(svc.getSnapshot().data.assignments.some(a => a.id === self.id), false);
+  assert.throws(() => svc.deleteAssignment('task_eng', false), /Only your own tasks/);
+  assert.throws(() => svc.deleteAssignment('task_eng', true), /unlock code/);
+  svc.unlockTeacher(TEST_CODE);
+  svc.deleteAssignment('task_eng', true);
+  assert.equal(svc.getSnapshot().data.assignments.some(a => a.id === 'task_eng'), false);
+  const weekStart = svc.getSnapshot().derived.weekly.weekStart;
+  svc.saveWeeklyCheck(weekStart, 'I worked better after a walk.');
+  assert.equal(svc.getSnapshot().derived.weekly.weekCheck.note, 'I worked better after a walk.');
+});
+
+
+test('re-importing the same work pack reports that it is already up to date', () => {
+  const student = seeded();
+  const work = student.svc.exportPack('work');
+  const { svc: teacher } = makeService();
+  const { code } = teacher.createSetupCode();
+  teacher.completeSetup({ codeConfirm: code, studentName: 'Ms Patel', className: 'Staff', teacherName: 'Ms Patel' });
+  assert.equal(teacher.unlockTeacher(code).ok, true);
+  const first = teacher.importPack(work);
+  assert.ok(first.assignments >= 1);
+  const second = teacher.importPack(work);
+  assert.equal(second.alreadyImported, true);
+  assert.equal(second.submissions, 0);
 });

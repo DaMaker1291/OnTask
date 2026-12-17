@@ -21,6 +21,9 @@ function setFormError(form, message) {
   if (el) { el.textContent = message; el.hidden = false; try { el.scrollIntoView({ block: 'nearest' }); } catch (e) {} } else toast(message, 'error');
 }
 function clearFormError(form) { const el = form && form.querySelector('.form-error'); if (el) { el.hidden = true; el.textContent = ''; } }
+function focusField(form, selector) { const el = form && form.querySelector(selector); if (el) { try { el.focus(); el.scrollIntoView({ block: 'center' }); } catch (e) {} } }
+function plural(n, word) { return n + ' ' + word + (n === 1 ? '' : 's'); }
+function persistDrafts() { try { localStorage.setItem('ontask:drafts', JSON.stringify(UI.workDraft || {})); } catch (e) {} }
 function formVal(form, name) { const el = form.elements[name]; return el ? String(el.value || '') : ''; }
 function busyButton(btn, on, label) { if (!btn) return; if (on) { btn.dataset.label = btn.innerHTML; btn.disabled = true; btn.classList.add('is-busy'); if (label) btn.textContent = label; } else { btn.disabled = false; btn.classList.remove('is-busy'); if (btn.dataset.label) { btn.innerHTML = btn.dataset.label; delete btn.dataset.label; } } }
 async function syncSnapshot() { const snap = await api.getSnapshot(); if (snap) handleState(snap); return snap; }
@@ -45,7 +48,7 @@ function openModal(modal) {
   renderOverlay(true);
 }
 function closeModal() {
-  UI.modal = null; UI.review = null; UI.workFile = null; UI.workDraft = {}; UI.resourceFile = null; UI.taskEditResources = [];
+  UI.modal = null; UI.review = null; UI.workFile = null; UI.resourceFile = null; UI.taskEditResources = [];
   overlayRoot.innerHTML = '';
   if (!UI.review) document.body.classList.remove('modal-open');
   const opener = UI.overlayOpener; UI.overlayOpener = null;
@@ -95,7 +98,7 @@ function refreshOverlayPreserve(focusKey) {
 function openTask(taskId, tab, teacherMode) {
   const t = taskById(taskId);
   if (!t) { toast('That task was not found.', 'error'); return; }
-  UI.workDraft = {}; UI.workFile = null; UI.workDraftTask = taskId;
+  UI.workFile = null; UI.workDraftTask = taskId;
   let chosen = tab;
   if (!chosen) {
     if (!t.progress.learnDoneAt) chosen = 'learn';
@@ -134,18 +137,18 @@ function taskModalHtml() {
     { key: 'learn', label: 'Learn', sub: 'The idea', done: ls.learn },
     { key: 'practise', label: 'Practise', sub: 'Try it', done: ls.practise },
     { key: 'recall', label: 'Recall', sub: 'Book closed', done: ls.recall },
-    { key: 'space', label: 'Space', sub: '1 · 3 · 7 · 16 days', done: ls.space }
+    { key: 'space', label: 'Space', sub: 'Spaced review', done: ls.space }
   ];
   const loopTabs = '<div class="loop-tabs" role="tablist" aria-label="Learning loop">' + tabs.map((x, i) => '<button type="button" role="tab" id="looptab-' + x.key + '" class="loop-tab' + (tab === x.key ? ' is-active' : '') + (x.done === 'done' || x.done === 'active' ? ' is-done' : '') + '" aria-selected="' + (tab === x.key) + '" aria-controls="loop-panel" data-action="setTaskTab" data-tab="' + x.key + '" data-focus-key="tab-' + x.key + '"><span class="loop-step">' + (x.done === 'done' || x.done === 'active' ? icon('check', 15) : (i + 1)) + '</span><span class="loop-tab-copy"><strong>' + x.label + '</strong><small>' + x.sub + '</small></span></button>').join('') + '</div>';
   const learnContent = '<div class="loop-panel" id="loop-panel" role="tabpanel" aria-labelledby="looptab-' + tab + '">' + taskTabContent(t, tab, teacherMode, cards, raw) + '</div>';
   const work = (t.source === 'teacher' && !teacherMode) ? workSectionHtml(t, sub) : '';
   const sourceLabel = t.source === 'self' ? 'My task' : 'Classwork';
   const meta = '<div class="meta-row task-meta">' + statusBadge(t) + dueChip(t, S.snap.derived.now) + (t.subject ? '<span class="chip">' + esc(t.subject) + '</span>' : '') + '<span class="chip">' + icon('clock', 14) + fmtMin(t.estimateMin) + ' planned</span>' + (t.focusMinutes > 0 ? '<span class="chip chip-quiet">' + fmtMin(t.focusMinutes) + ' focused</span>' : '') + '</div>';
-  const head = '<header class="modal-head task-head"><div class="task-head-top"><div class="task-head-main"><p class="eyebrow">' + sourceLabel + (t.subject ? ' · ' + esc(t.subject) : '') + '</p><h2 id="modal-title" class="modal-title">' + esc(t.title) + '</h2>' + meta + '</div><div class="task-head-actions">' + (teacherMode ? '<button type="button" class="btn btn-secondary btn-sm" data-action="openTaskEditFromModal" data-task-id="' + attr(t.id) + '">' + icon('edit', 15) + 'Edit task</button>' : '') + '<button type="button" class="icon-btn modal-close" data-action="closeModal" aria-label="Close task">' + icon('x', 22) + '</button></div></div></header>';
+  const head = '<header class="modal-head task-head"><div class="task-head-top"><div class="task-head-main"><p class="eyebrow">' + sourceLabel + (t.subject ? ' · ' + esc(t.subject) : '') + '</p><h2 id="modal-title" class="modal-title">' + esc(t.title) + '</h2>' + meta + '</div><div class="task-head-actions">' + ((teacherMode || t.source === 'self') ? '<button type="button" class="btn btn-secondary btn-sm" data-action="openTaskEditFromModal" data-task-id="' + attr(t.id) + '">' + icon('edit', 15) + 'Edit task</button>' : '') + '<button type="button" class="icon-btn modal-close" data-action="closeModal" aria-label="Close task">' + icon('x', 22) + '</button></div></div></header>';
   let footer = '<div class="modal-foot"><button type="button" class="btn btn-ghost" data-action="closeModal">Close</button><div class="foot-right">';
-  if (teacherMode) footer += '<button type="button" class="btn btn-primary" data-action="openTaskEditFromModal" data-task-id="' + attr(t.id) + '">' + icon('edit', 18) + 'Edit task</button>';
+  if (teacherMode) footer += '<button type="button" class="btn btn-danger-ghost" data-action="deleteTask" data-task-id="' + attr(t.id) + '">' + icon('trash', 16) + 'Delete</button><button type="button" class="btn btn-primary" data-action="openTaskEditFromModal" data-task-id="' + attr(t.id) + '">' + icon('edit', 18) + 'Edit task</button>';
   else {
-    if (t.source === 'self') footer += '<button type="button" class="btn btn-secondary" data-action="toggleSelfDone" data-task-id="' + attr(t.id) + '">' + (t.status === 'done' ? 'Reopen task' : 'Mark as done') + '</button>';
+    if (t.source === 'self') footer += '<button type="button" class="btn btn-secondary" data-action="toggleSelfDone" data-task-id="' + attr(t.id) + '">' + (t.status === 'done' ? 'Reopen task' : 'Mark as done') + '</button><button type="button" class="btn btn-danger-ghost" data-action="deleteTask" data-task-id="' + attr(t.id) + '">' + icon('trash', 16) + 'Delete</button>';
     footer += '<button type="button" class="btn btn-primary btn-lg" data-action="openSessionSetup" data-task-id="' + attr(t.id) + '">' + icon('play', 18) + 'Start focus</button>';
   }
   footer += '</div></div>';
@@ -160,6 +163,9 @@ function taskTabContent(t, tab, teacherMode, cards, raw) {
     if (hasAny) {
       if (learn.explanation) html += '<div class="lesson-block"><p class="lesson-label">The idea</p><p class="lesson-text">' + nl2br(learn.explanation) + '</p></div>';
       if (learn.workedExample) html += '<div class="lesson-block worked"><p class="lesson-label">' + icon('spark', 16) + 'Worked example</p><p class="lesson-text">' + nl2br(learn.workedExample) + '</p></div>';
+      if (learn.faded && learn.faded.length) {
+        html += '<div class="faded-practice"><p class="lesson-label">' + icon('target', 16) + 'Faded practice</p><p class="form-hint">Try the same skill with less help each time. The support fades, so the thinking becomes yours.</p>' + learn.faded.map((f, i) => '<div class="faded-step"><p class="faded-step-label">Step ' + (i + 1) + ' · ' + (i === 0 ? 'With support' : i === 1 ? 'Less support' : 'On your own') + '</p><p class="faded-prompt">' + esc(f.prompt) + '</p>' + (f.hint ? (i === 0 ? '<p class="faded-hint">' + icon('spark', 14) + 'Hint: ' + esc(f.hint) + '</p>' : '<details class="faded-details"><summary>Show hint</summary><p>' + esc(f.hint) + '</p></details>') : '') + '</div>').join('') + (!teacherMode ? '<button type="button" class="btn ' + (t.progress.fadedDoneAt ? 'btn-secondary' : 'btn-primary') + ' btn-sm" data-action="toggleLearn" data-task-id="' + attr(t.id) + '" data-phase="faded" data-done="' + (t.progress.fadedDoneAt ? '0' : '1') + '" data-focus-key="faded-done">' + icon('check', 15) + (t.progress.fadedDoneAt ? 'Faded practice done' : 'I tried the faded practice') + '</button>' : '') + '</div>';
+      }
       if (learn.practice) html += '<div class="lesson-block practice"><p class="lesson-label">Your turn</p><p class="lesson-text">' + nl2br(learn.practice) + '</p>' + (!teacherMode ? '<button type="button" class="btn ' + (t.progress.practiceDoneAt ? 'btn-secondary' : 'btn-primary') + ' btn-sm" data-action="toggleLearn" data-task-id="' + attr(t.id) + '" data-phase="practice" data-done="' + (t.progress.practiceDoneAt ? '0' : '1') + '" data-focus-key="practice-done">' + icon('check', 15) + (t.progress.practiceDoneAt ? 'Practice done' : 'I did the practice') + '</button>' : '') + '</div>';
       if (!teacherMode) html += '<div class="lesson-foot"><button type="button" class="btn ' + (t.progress.learnDoneAt ? 'btn-secondary' : 'btn-primary') + '" data-action="toggleLearn" data-task-id="' + attr(t.id) + '" data-phase="learn" data-done="' + (t.progress.learnDoneAt ? '0' : '1') + '" data-focus-key="learn-done">' + icon('check', 16) + (t.progress.learnDoneAt ? 'Lesson read' : 'I have read this') + '</button><button type="button" class="btn btn-ghost btn-sm" data-action="openTaskEditFromModal" data-task-id="' + attr(t.id) + '">' + icon('edit', 15) + (teacherMode ? 'Edit lesson' : 'Edit lesson notes') + '</button></div>';
     } else {
@@ -167,6 +173,9 @@ function taskTabContent(t, tab, teacherMode, cards, raw) {
     }
     if ((t.resources || []).length) {
       html += '<div class="resources-block"><p class="eyebrow">Resources</p><ul class="resource-list">' + t.resources.map(r => '<li class="resource-row">' + icon(r.url ? 'link' : 'file', 17) + '<span class="resource-title">' + esc(r.title) + '</span>' + (r.url ? '<button type="button" class="btn btn-quiet btn-sm" data-action="openResource" data-task-id="' + attr(t.id) + '" data-resource-id="' + attr(r.id) + '">Open link ' + icon('external', 14) + '</button>' : '<button type="button" class="btn btn-quiet btn-sm" data-action="saveResource" data-task-id="' + attr(t.id) + '" data-resource-id="' + attr(r.id) + '">Save file ' + (r.fileSize ? '<small>(' + esc(fmtFileSize(r.fileSize)) + ')</small>' : '') + '</button>') + '</li>').join('') + '</ul></div>';
+    }
+    if (t.lastRecallNote || t.lastTeachBack) {
+      html += '<div class="recall-notes lesson-recall"><p class="eyebrow">From your last focus session</p><div class="recall-note"><p class="recall-note-label">What I remember</p><p>' + esc(t.lastRecallNote || 'No note.') + '</p></div>' + (t.lastTeachBack ? '<div class="recall-note"><p class="recall-note-label">Teach it back</p><p>' + esc(t.lastTeachBack) + '</p></div>' : '') + '</div>';
     }
     return html;
   }
@@ -181,7 +190,7 @@ function taskTabContent(t, tab, teacherMode, cards, raw) {
     let compareCopy;
     if (t.sessionCount === 0) compareCopy = 'You planned ' + fmtMin(est) + '. No focus time yet. Start when you are ready.';
     else if (act > est) compareCopy = 'You planned ' + fmtMin(est) + ' and have focused ' + fmtMin(act) + ' across ' + t.sessionCount + (t.sessionCount === 1 ? ' session' : ' sessions') + '. That is ' + fmtMin(act - est) + ' more than planned. Big tasks often take longer.';
-    else compareCopy = 'You planned ' + fmtMin(est) + ' and have focused ' + fmtMin(act) + ' across ' + t.sessionCount + (t.sessionCount === 1 ? ' session' : ' sessions') + '. ' + fmtMin(est - act) + ' still to go, or stop when the thinking is done.';
+    else compareCopy = 'You planned ' + fmtMin(est) + ' and have focused ' + fmtMin(act) + ' across ' + t.sessionCount + (t.sessionCount === 1 ? ' session' : ' sessions') + '. That is ' + fmtMin(est - act) + ' less than planned so far. ' + fmtMin(est - act) + ' still to go, or stop when the thinking is done.';
     html += '<div class="compare-card"><p class="eyebrow">Plan and real time</p><p class="compare-copy">' + esc(compareCopy) + '</p><div class="compare-row"><span>Estimate</span><div class="compare-track"><div class="compare-fill is-estimate" style="width:' + Math.max(3, Math.round(est / max * 100)) + '%"></div></div><strong>' + fmtMin(est) + '</strong></div><div class="compare-row"><span>Focused</span><div class="compare-track"><div class="compare-fill is-focus" style="width:' + Math.max(act > 0 ? 3 : 0, Math.round(act / max * 100)) + '%"></div></div><strong>' + fmtMin(act) + '</strong></div></div>';
     if (learn.practice) html += '<div class="lesson-block practice"><p class="lesson-label">Practice prompt</p><p class="lesson-text">' + nl2br(learn.practice) + '</p>' + (!teacherMode ? '<button type="button" class="btn ' + (t.progress.practiceDoneAt ? 'btn-secondary' : 'btn-primary') + ' btn-sm" data-action="toggleLearn" data-task-id="' + attr(t.id) + '" data-phase="practice" data-done="' + (t.progress.practiceDoneAt ? '0' : '1') + '" data-focus-key="practice-done">' + icon('check', 15) + (t.progress.practiceDoneAt ? 'Practice done' : 'I did the practice') + '</button>' : '') + '</div>';
     return html;
@@ -197,8 +206,8 @@ function taskTabContent(t, tab, teacherMode, cards, raw) {
     return html;
   }
   // space
-  let html = '<div class="space-intro"><div><p class="eyebrow">Spaced review</p><h3 class="subhead-title">Come back at 1, 3, 7 and 16 days.</h3><p class="section-copy">Each good answer moves a card one step along. A missed card comes back today and joins <strong>Mistakes to fix</strong>.</p></div><button type="button" class="btn btn-secondary" data-action="addCardFromTask" data-task-id="' + attr(t.id) + '">' + icon('plus', 17) + 'Add flashcard</button></div>';
-    html += '<div class="space-timeline" aria-label="Review intervals">' + [['1', 'day'], ['3', 'days'], ['7', 'days'], ['16', 'days']].map(x => '<div class="space-step"><span class="space-dot"></span><strong>' + x[0] + '</strong><small>' + x[1] + '</small></div>').join('') + '</div>';
+  let html = '<div class="space-intro"><div><p class="eyebrow">Spaced review</p><h3 class="subhead-title">Come back at 1, 3, 7, 16, 35 and 60 days.</h3><p class="section-copy">Good moves a card one step along. Easy moves it further. Hard brings it back sooner. A missed card returns in 10 minutes and joins <strong>Mistakes to fix</strong>.</p></div><button type="button" class="btn btn-secondary" data-action="addCardFromTask" data-task-id="' + attr(t.id) + '">' + icon('plus', 17) + 'Add flashcard</button></div>';
+    html += '<div class="space-timeline" aria-label="Review intervals">' + [['1', 'day'], ['3', 'days'], ['7', 'days'], ['16', 'days'], ['35', 'days'], ['60', 'days']].map(x => '<div class="space-step"><span class="space-dot"></span><strong>' + x[0] + '</strong><small>' + x[1] + '</small></div>').join('') + '</div>';
     if (cards.length) html += '<ul class="card-admin-list">' + cards.map(c => '<li class="card-admin-row"><div class="card-admin-copy"><p class="card-admin-front">' + esc(c.front) + '</p><p class="card-admin-back">' + esc(c.back) + '</p></div><div class="card-admin-meta">' + stageDots(c) + '<span class="due-pill' + (c.progress.mistake ? ' is-mistake' : '') + '">' + (c.progress.mistake ? 'Mistake · ' : '') + esc(fmtReviewDue(c.progress.dueAt, now)) + '</span><button type="button" class="icon-btn" data-action="editCardFromTask" data-task-id="' + attr(t.id) + '" data-card-id="' + attr(c.id) + '" aria-label="Edit card"><span>' + icon('edit', 16) + '</span></button></div></li>').join('') + '</ul>';
     else html += '<div class="inline-empty"><p>No flashcards yet. Add one small question to start the spaced reviews.</p><button type="button" class="btn btn-primary btn-sm" data-action="addCardFromTask" data-task-id="' + attr(t.id) + '">Add first flashcard</button></div>';
     return html;
@@ -249,7 +258,7 @@ function taskEditModalHtml() {
   const m = UI.modal; if (!m) return '';
   const existing = m.taskId ? rawTask(m.taskId) : null;
   const t = m.taskId ? taskById(m.taskId) : null;
-  const learn = existing ? existing.learn : { explanation: '', workedExample: '', practice: '' };
+  const learn = existing ? existing.learn : { explanation: '', workedExample: '', practice: '', faded: [] };
   const full = m.mode === 'full';
   const isTeacher = !!m.forTeacher;
   const title = !existing ? (isTeacher ? 'New assignment' : 'New task') : (full ? (isTeacher ? 'Edit assignment' : 'Edit task') : 'Lesson notes and steps');
@@ -264,13 +273,14 @@ function taskEditModalHtml() {
     (m.mode === 'learning' ? '<p class="soft-note">' + icon('book', 17) + 'Add a short explanation, one worked example and a practice prompt. Then break the task into small steps.</p>' : '') +
     (full ? '<div class="field"><label for="te-title">Title</label><input class="input input-lg" id="te-title" name="title" type="text" maxlength="160" value="' + attr(existing ? existing.title : '') + '" placeholder="What is this work about?" data-autofocus required></div>' +
       '<div class="form-row form-row-3"><div class="field"><label for="te-subject">Subject <span class="label-quiet">(optional)</span></label><input class="input" id="te-subject" name="subject" type="text" maxlength="60" value="' + attr(existing ? existing.subject : '') + '" placeholder="English Literature"></div>' +
-      '<div class="field"><label for="te-due">Due <span class="label-quiet">(optional)</span></label><input class="input" id="te-due" name="dueAt" type="datetime-local" value="' + attr(dueVal) + '"></div>' +
+      '<div class="field"><label for="te-due">Due <span class="label-quiet">(optional)</span></label><input class="input" id="te-due" name="dueAt" type="datetime-local" value="' + attr(dueVal) + '" data-input="duePreview"><p class="form-hint" id="due-preview">' + (dueVal ? 'Shown as ' + esc(fmtDateTime(new Date(dueVal).getTime())) : 'No due date') + '</p></div>' +
       '<div class="field"><label for="te-priority">Priority</label><select class="select" id="te-priority" name="priority"><option value="low"' + (existing && existing.priority === 'low' ? ' selected' : '') + '>Low</option><option value="normal"' + (!existing || existing.priority === 'normal' ? ' selected' : '') + '>Normal</option><option value="high"' + (existing && existing.priority === 'high' ? ' selected' : '') + '>High</option></select></div></div>' +
       '<div class="field"><label for="te-instructions">Instructions <span class="label-quiet">(optional)</span></label><textarea class="textarea" id="te-instructions" name="instructions" rows="3" maxlength="6000" placeholder="What exactly needs to be done?">' + esc(existing ? existing.instructions : '') + '</textarea></div>' : '') +
     '<fieldset class="editor-section"><legend>Learning loop</legend><p class="form-hint">Keep each part short. A few clear lines beat a wall of text.</p>' +
       '<div class="field"><label for="te-explanation">The idea <span class="label-quiet">(short explanation)</span></label><textarea class="textarea" id="te-explanation" name="explanation" rows="3" maxlength="4000" placeholder="Three or four sentences that explain the main idea."' + (m.mode === 'learning' ? ' data-autofocus' : '') + '>' + esc(learn.explanation) + '</textarea></div>' +
       '<div class="field"><label for="te-worked">Worked example</label><textarea class="textarea" id="te-worked" name="workedExample" rows="4" maxlength="5000" placeholder="Show one example, step by step.">' + esc(learn.workedExample) + '</textarea></div>' +
-      '<div class="field"><label for="te-practice">Your turn <span class="label-quiet">(practice prompt)</span></label><textarea class="textarea" id="te-practice" name="practice" rows="2" maxlength="3000" placeholder="One small question or task to try next.">' + esc(learn.practice) + '</textarea></div></fieldset>' +
+      '<div class="field"><label for="te-practice">Your turn <span class="label-quiet">(practice prompt)</span></label><textarea class="textarea" id="te-practice" name="practice" rows="2" maxlength="3000" placeholder="One small question or task to try next.">' + esc(learn.practice) + '</textarea></div>' +
+      '<div class="faded-editor"><p class="field-label">Faded practice <span class="label-quiet">(optional, up to 3 steps)</span></p><p class="form-hint">Step 1 shows a hint. Step 2 hides it behind a button. Step 3 is on their own.</p>' + [0, 1, 2].map(i => { const f = (learn.faded && learn.faded[i]) || { prompt: '', hint: '' }; return '<div class="faded-edit-row"><label class="sr-only" for="faded-prompt-' + i + '">Faded practice step ' + (i + 1) + ' prompt</label><input class="input" id="faded-prompt-' + i + '" name="fadedPrompt" type="text" maxlength="1200" value="' + attr(f.prompt) + '" placeholder="Step ' + (i + 1) + ' prompt"><label class="sr-only" for="faded-hint-' + i + '">Hint for step ' + (i + 1) + '</label><input class="input" id="faded-hint-' + i + '" name="fadedHint" type="text" maxlength="800" value="' + attr(f.hint) + '" placeholder="Hint (optional)"></div>'; }).join('') + '</div></fieldset>' +
     '<fieldset class="editor-section"><legend>Steps and estimate</legend><p class="form-hint">Small steps make a big task feel possible. Add minutes to each step.</p><div id="steps-editor" class="steps-editor">' + stepRows + '</div><button type="button" class="btn btn-secondary btn-sm" data-action="addStepRow">' + icon('plus', 16) + 'Add step</button>' +
       '<div class="field field-narrow" id="te-estimate-field"' + (steps.some(s => s.title && s.title.trim()) ? ' hidden' : '') + '><label for="te-estimate">Overall estimate if there are no steps</label><div class="input-suffix"><input class="input" id="te-estimate" name="estimateMin" type="number" min="1" max="600" value="' + (existing ? existing.estimateMin : 25) + '"><span>minutes</span></div></div></fieldset>' +
     (full ? '<fieldset class="editor-section"><legend>Resources <span class="label-quiet">(optional)</span></legend><ul class="resource-list" id="edit-resource-list">' + (resources || '<li class="resource-empty">No resources yet.</li>') + '</ul>' +
@@ -288,7 +298,7 @@ function stepEditRowHtml(s) {
 /* ---------- flashcard editor ---------- */
 function openCardEditor(assignmentId, cardId, teacherMode) {
   const card = cardId ? cardById(cardId) : null;
-  openModal({ type: 'cardEdit', assignmentId: assignmentId, cardId: cardId || null, teacherMode: !!teacherMode, returnToTask: { taskId: assignmentId, tab: UI.taskTab || 'recall', teacherMode: !!teacherMode }, front: card ? card.front : '', back: card ? card.back : '' });
+  openModal({ type: 'cardEdit', assignmentId: assignmentId, cardId: cardId || null, teacherMode: !!teacherMode, returnToTask: { taskId: assignmentId, tab: UI.taskTab || 'recall', teacherMode: !!teacherMode }, front: card ? card.front : '', back: card ? card.back : '', reason: card ? (card.reason || '') : '' });
 }
 function cardEditModalHtml() {
   const m = UI.modal; if (!m) return '';
@@ -301,6 +311,7 @@ function cardEditModalHtml() {
     '<input type="hidden" name="assignmentId" value="' + attr(m.assignmentId) + '"><input type="hidden" name="cardId" value="' + attr(m.cardId || '') + '">' +
     '<div class="field"><label for="card-front">Question or prompt</label><textarea class="textarea" id="card-front" name="front" rows="3" maxlength="600" placeholder="What does the Inspector mean by “we are members of one body”?" data-autofocus required>' + esc(card ? card.front : '') + '</textarea></div>' +
     '<div class="field"><label for="card-back">Answer</label><textarea class="textarea" id="card-back" name="back" rows="3" maxlength="1500" placeholder="Everyone is connected. What one person does affects others." required>' + esc(card ? card.back : '') + '</textarea></div>' +
+    '<div class="field"><label for="card-reason">Why is this right? <span class="label-quiet">(optional, shown after the answer)</span></label><textarea class="textarea" id="card-reason" name="reason" rows="2" maxlength="1200" placeholder="One short line that explains why the answer is right.">' + esc(card ? (card.reason || '') : '') + '</textarea></div>' +
     '<p class="form-error" role="alert" hidden></p></div><div class="modal-foot"><button type="button" class="btn btn-ghost" data-action="closeModal">Cancel</button>' + (card ? '<button type="button" class="btn btn-danger-ghost" data-action="deleteCard" data-card-id="' + attr(card.id) + '">Delete card</button>' : '') + '<button type="submit" class="btn btn-primary">' + (card ? 'Save card' : 'Add flashcard') + '</button></div></form></section></div>';
 }
 
@@ -309,13 +320,17 @@ function sessionSetupModalHtml() {
   const m = UI.modal; if (!m) return '';
   const t = taskById(m.taskId); if (!t) return emptyModalHtml('Task not found', 'This task is no longer here.');
   const strictOn = !!S.snap.data.settings.strictMode;
-  const defaultMin = 25;
-  const presets = [15, 25, 45, 60];
-  const stepOptions = t.steps.map(s => '<option value="' + attr(s.id) + '">' + esc(s.title) + ' · ' + fmtMin(s.estimateMin) + '</option>').join('');
+  const defaultMin = clampNum(Math.round(t.estimateMin || 25), 1, 180);
+  const presets = Array.from(new Set([15, 25, 45, 60, defaultMin])).sort((a, b) => a - b);
+  const nextStep = t.steps.find(x => !x.done);
+  const stepOptions = t.steps.map(x => '<option value="' + attr(x.id) + '"' + (nextStep && x.id === nextStep.id ? ' selected' : '') + '>' + esc(x.title) + ' · ' + fmtMin(x.estimateMin) + (x.done ? ' · done' : '') + '</option>').join('');
+  const mistakes = S.snap.derived.mistakes || [];
+  const warmup = mistakes.length ? '<label class="check-row warmup-check"><input type="checkbox" name="warmup" checked><span><strong>Warm-up: fix ' + plural(mistakes.length, 'mistake') + ' first</strong><small>' + mistakes.slice(0, 3).map(c => esc(c.front)).join(' · ') + (mistakes.length > 3 ? ' · and ' + (mistakes.length - 3) + ' more' : '') + '. These come back sooner, so fixing them first makes the rest easier.</small></span></label>' : '';
   return '<div class="modal-backdrop" data-backdrop="1"><section class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" tabindex="-1"><header class="modal-head"><div><p class="eyebrow">Focus session</p><h2 id="modal-title" class="modal-title">' + esc(t.title) + '</h2><p class="modal-sub">' + esc(t.subject || (t.source === 'self' ? 'My task' : 'Classwork')) + ' · ' + fmtMin(t.estimateMin) + ' planned' + (t.focusMinutes > 0 ? ' · ' + fmtMin(t.focusMinutes) + ' focused so far' : '') + '</p></div><button type="button" class="icon-btn modal-close" data-action="closeModal" aria-label="Close">' + icon('x', 22) + '</button></header>' +
     '<form class="modal-form" data-form="sessionSetup" data-task-id="' + attr(t.id) + '" novalidate><div class="modal-body">' +
-    '<div class="field"><span class="field-label" id="duration-label">How long?</span><div class="duration-grid" role="group" aria-labelledby="duration-label">' + presets.map(n => '<label class="duration-option"><input type="radio" name="durationPreset" value="' + n + '"' + (n === defaultMin ? ' checked' : '') + '><span><strong>' + n + '</strong> min</span></label>').join('') + '<label class="duration-option duration-custom"><input type="radio" name="durationPreset" value="custom"><span><input class="input" type="number" name="customMinutes" min="1" max="180" value="30" aria-label="Custom minutes"><small>min</small></span></label></div></div>' +
-    (t.stepsTotal ? '<div class="field"><label for="ss-step">What are you working on?</label><select class="select" id="ss-step" name="stepId"><option value="">Whole task</option>' + stepOptions + '</select></div>' : '') +
+    '<div class="field"><span class="field-label" id="duration-label">How long?</span><div class="duration-grid" role="group" aria-labelledby="duration-label">' + presets.map(n => '<label class="duration-option"><input type="radio" name="durationPreset" value="' + n + '"' + (n === defaultMin ? ' checked' : '') + '><span><strong>' + n + '</strong> min</span></label>').join('') + '<label class="duration-option duration-custom"><input type="radio" name="durationPreset" value="custom"><span><input class="input" type="number" name="customMinutes" min="1" max="180" value="' + defaultMin + '" aria-label="Custom minutes" data-input="customMinutes"><small>min</small></span></label></div><p class="form-hint">Your estimate for this task is ' + fmtMin(t.estimateMin) + '. You can change it.</p></div>' +
+    (t.stepsTotal ? '<div class="field"><label for="ss-step">What are you working on?</label><select class="select" id="ss-step" name="stepId"><option value="">Whole task</option>' + stepOptions + '</select>' + (nextStep ? '<p class="form-hint">Next unfinished step: ' + esc(nextStep.title) + '.</p>' : '') + '</div>' : '') +
+    warmup +
     '<div class="notice"><strong>What happens when you start</strong><ul><li>OnTask covers the screen and shows this task and the time left.</li><li>Only OnTask and your study apps stay open. Other apps are closed.</li><li>Study web blocks every site on your block list. Other browsers are closed.</li><li>If you end early, you need the unlock code' + (strictOn ? ' and then wait ' + S.snap.data.settings.strictWaitSeconds + ' seconds.' : '.') + '</li></ul></div>' +
     '<label class="check-row"><input type="checkbox" name="strict"' + (strictOn ? ' checked disabled' : '') + '><span><strong>Strict wait</strong><small>' + (strictOn ? 'Strict mode is on in Settings. It stays on for this session.' : 'Add a ' + S.snap.data.settings.strictWaitSeconds + '-second wait after the correct code, before the session ends. You can turn this on here, but not off.') + '</small></span></label>' +
     '<p class="form-error" role="alert" hidden></p></div><div class="modal-foot"><button type="button" class="btn btn-ghost" data-action="closeModal">Not yet</button><button type="submit" class="btn btn-primary btn-lg">' + icon('play', 18) + 'Start focus</button></div></form></section></div>';
@@ -337,11 +352,11 @@ function rulesModalHtml() {
     '<fieldset class="editor-section"><legend>Always blocked apps</legend><p class="form-hint">These close as soon as they come to the front. Any app not on the study list closes too.</p><div class="app-check-grid">' + blockApps.map(a => '<label class="app-check"><input type="checkbox" name="blockedApp" value="' + attr(a.bundleId) + '"' + (blocked.has(a.bundleId) ? ' checked' : '') + '><span>' + esc(a.name) + '</span></label>').join('') + '</div></fieldset>' +
     '<fieldset class="editor-section"><legend>Blocked sites in Study web</legend><p class="form-hint">One site per line. Subdomains are blocked too. Study web is the only browser during focus.</p><div class="field"><label class="sr-only" for="rules-sites">Blocked sites</label><textarea class="textarea code-textarea" id="rules-sites" name="blockedSites" rows="5" spellcheck="false">' + esc(st.blockedSites.join('\n')) + '</textarea></div></fieldset>' +
     '<fieldset class="editor-section"><legend>Strict wait</legend><label class="check-row"><input type="checkbox" name="strictMode"' + (st.strictMode ? ' checked' : '') + '><span><strong>Add a wait after the correct code</strong><small>Useful when stopping quickly is the problem. It can add a little friction before an early end.</small></span></label><div class="field field-narrow"><label for="rules-wait">Wait length (seconds)</label><div class="input-suffix"><input class="input" id="rules-wait" name="strictWaitSeconds" type="number" min="15" max="300" step="15" value="' + st.strictWaitSeconds + '"><span>seconds</span></div></div></fieldset>' +
-    '<div class="field"><label for="rules-code">Unlock code</label><input class="input code-input" id="rules-code" name="code" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX" required><p class="form-hint">Needed to save these focus rules. OnTask will check the code and save only if it is correct.</p></div>' +
+    '<div class="field"><label for="rules-code">Unlock code</label><input class="input code-input" id="rules-code" name="code" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="20 characters" required><p class="form-hint">Needed to save these focus rules. OnTask will check the code and save only if it is correct.</p></div>' +
     '<p class="form-error" role="alert" hidden></p></div><div class="modal-foot"><button type="button" class="btn btn-ghost" data-action="closeModal">Cancel</button><button type="submit" class="btn btn-primary">' + icon('lock', 17) + 'Save focus rules</button></div></form></section></div>';
 }
 function howCardsModalHtml() {
-  return '<div class="modal-backdrop" data-backdrop="1"><section class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" tabindex="-1"><header class="modal-head"><div><p class="eyebrow">How cards work</p><h2 id="modal-title" class="modal-title">Short reviews that come back at the right time.</h2></div><button type="button" class="icon-btn modal-close" data-action="closeModal" aria-label="Close">' + icon('x', 22) + '</button></header><div class="modal-body"><div class="space-timeline">' + [['1', 'day'], ['3', 'days'], ['7', 'days'], ['16', 'days']].map(x => '<div class="space-step"><span class="space-dot"></span><strong>' + x[0] + '</strong><small>' + x[1] + '</small></div>').join('') + '</div><p class="section-copy">A flashcard asks one small question. Close the book, say the answer, then check. Rate how it felt:</p><ul class="method-list simple"><li><span>A</span><div><strong>Again</strong><p>The card comes back in 10 minutes today and joins Mistakes to fix.</p></div></li><li><span>H</span><div><strong>Hard</strong><p>Stay at the same spacing and see it again at that step.</p></div></li><li><span>G</span><div><strong>Good</strong><p>Move to the next step: 1, 3, 7, 16 days, then 35.</p></div></li><li><span>E</span><div><strong>Easy</strong><p>Skip one step. It comes back later.</p></div></li></ul><p class="form-hint">Open any task and use the Recall tab to add a card. The Today plan shows reviews when they are due.</p></div><div class="modal-foot"><button type="button" class="btn btn-primary" data-action="closeModal" data-autofocus>Got it</button></div></section></div>';
+  return '<div class="modal-backdrop" data-backdrop="1"><section class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" tabindex="-1"><header class="modal-head"><div><p class="eyebrow">How cards work</p><h2 id="modal-title" class="modal-title">Short reviews that come back at the right time.</h2></div><button type="button" class="icon-btn modal-close" data-action="closeModal" aria-label="Close">' + icon('x', 22) + '</button></header><div class="modal-body"><div class="space-timeline">' + [['1', 'day'], ['3', 'days'], ['7', 'days'], ['16', 'days'], ['35', 'days'], ['60', 'days']].map(x => '<div class="space-step"><span class="space-dot"></span><strong>' + x[0] + '</strong><small>' + x[1] + '</small></div>').join('') + '</div><p class="section-copy">A flashcard asks one small question. Close the book, say the answer, then check. Rate how it felt. The next review is shown in plain words, like “next on Friday”.</p><ul class="method-list simple"><li><span>A</span><div><strong>Again</strong><p>The card comes back in 10 minutes today, drops a step and joins Mistakes to fix.</p></div></li><li><span>H</span><div><strong>Hard</strong><p>Stay at the same step, but come back sooner than a Good answer would.</p></div></li><li><span>G</span><div><strong>Good</strong><p>Move to the next step: 1, 3, 7, 16, 35 or 60 days.</p></div></li><li><span>E</span><div><strong>Easy</strong><p>Skip one step. It moves further out.</p></div></li></ul><p class="form-hint">Open any task and use the Recall tab to add a card. The Today plan shows reviews when they are due.</p></div><div class="modal-foot"><button type="button" class="btn btn-primary" data-action="closeModal" data-autofocus>Got it</button></div></section></div>';
 }
 
 /* ---------- review flashcards ---------- */
@@ -350,6 +365,7 @@ function startReview(opts) {
   const d = S.snap.derived;
   let ids = [];
   if (o.mode === 'card') ids = [o.cardId];
+  else if (o.mode === 'warmup') ids = (o.ids || []).slice();
   else if (o.mode === 'mistakes') ids = d.mistakes.map(c => c.id);
   else if (o.mode === 'assignmentDue') ids = d.cards.filter(c => c.assignmentId === o.assignmentId && !c.progress.dueAt || c.assignmentId === o.assignmentId && c.progress.dueAt <= d.now).map(c => c.id);
   else if (o.mode === 'assignmentAll') ids = d.cards.filter(c => c.assignmentId === o.assignmentId).map(c => c.id);
@@ -358,7 +374,7 @@ function startReview(opts) {
   if ((o.mode === 'evening') && !ids.length) ids = d.cards.slice().sort((a, b) => (a.progress.dueAt || 0) - (b.progress.dueAt || 0)).map(c => c.id);
   ids = ids.filter(id => !!cardById(id));
   if (o.mode === 'assignmentDue') { ids = d.cards.filter(c => c.assignmentId === o.assignmentId && (!c.progress.dueAt || c.progress.dueAt <= d.now)).map(c => c.id); }
-  if (!ids.length) { toast(o.mode === 'mistakes' ? 'No mistakes to fix right now.' : 'No cards are due right now.'); return; }
+  if (!ids.length) { toast(o.mode === 'mistakes' || o.mode === 'warmup' ? 'No mistakes to fix right now.' : 'No cards are due right now.'); return; }
   const first = cardById(ids[0]);
   UI.reviewOpener = document.activeElement;
   UI.review = { ids: ids, idx: 0, shown: false, results: { again: 0, hard: 0, good: 0, easy: 0 }, answered: 0, requeued: {}, done: false, title: first ? first.assignmentTitle : 'Review', mode: o.mode || 'due', busy: false };
@@ -371,9 +387,9 @@ function reviewModalHtml() {
     const total = r.answered;
     const again = r.results.again;
     return '<div class="modal-backdrop"><section class="modal review-modal" role="dialog" aria-modal="true" aria-labelledby="review-title" tabindex="-1"><header class="review-head"><div><p class="eyebrow">Review complete</p><p class="review-count">' + total + (total === 1 ? ' answer' : ' answers') + '</p></div><button type="button" class="icon-btn review-close" data-action="closeReview" aria-label="Close review" data-autofocus>' + icon('x', 22) + '</button></header>' +
-      '<div class="review-body review-done"><div class="review-done-mark">' + icon('check', 28) + '</div><h2 id="review-title" class="review-done-title">Review done. That is how memory grows.</h2><p class="review-done-copy">' + (again ? again + (again === 1 ? ' card' : ' cards') + ' came back as Again and will return sooner.' : 'No cards needed an early return this time.') + ' The next reviews are set.</p>' +
+      '<div class="review-body review-done"><div class="review-done-mark">' + icon('check', 28) + '</div><h2 id="review-title" class="review-done-title">' + (r.mode === 'warmup' ? 'Warm-up done. Those mistakes are back in your memory.' : 'Review done. That is how memory grows.') + '</h2><p class="review-done-copy">' + (again ? again + (again === 1 ? ' card' : ' cards') + ' came back as Again and will return sooner.' : 'No cards needed an early return this time.') + ' The next reviews are set.</p>' +
       '<div class="review-result-grid"><div><strong>' + r.results.good + '</strong><span>Good</span></div><div><strong>' + r.results.easy + '</strong><span>Easy</span></div><div><strong>' + r.results.hard + '</strong><span>Hard</span></div><div><strong>' + r.results.again + '</strong><span>Again</span></div></div>' +
-      '<div class="review-done-actions"><button type="button" class="btn btn-primary btn-lg" data-action="closeReview">Back to my day</button>' + (S.snap.derived.mistakes.length ? '<button type="button" class="btn btn-secondary" data-action="reviewAgainMistakes">Practice remaining mistakes · ' + S.snap.derived.mistakes.length + '</button>' : '') + '</div></div></section></div>';
+      '<div class="review-done-actions"><button type="button" class="btn btn-primary btn-lg" data-action="closeReview">' + (S.snap.flags.phase === 'locked' ? 'Back to focus' : 'Back to my day') + '</button>' + (S.snap.derived.mistakes.length ? '<button type="button" class="btn btn-secondary" data-action="reviewAgainMistakes">Practice remaining mistakes · ' + S.snap.derived.mistakes.length + '</button>' : '') + '</div></div></section></div>';
   }
   const c = cardById(r.ids[r.idx]);
   if (!c) { return '<div class="modal-backdrop"><section class="modal review-modal" role="dialog" aria-modal="true" aria-labelledby="review-title" tabindex="-1"><header class="review-head"><div><p class="eyebrow">Review</p><p class="review-count">Card ' + (r.idx + 1) + ' of ' + r.ids.length + '</p></div><button type="button" class="icon-btn review-close" data-action="closeReview" aria-label="Close review">' + icon('x', 22) + '</button></header><div class="review-body review-done"><h2 id="review-title" class="review-done-title">Review done.</h2><div class="review-done-actions"><button type="button" class="btn btn-primary" data-action="closeReview">Close</button></div></div></section></div>'; }
@@ -381,12 +397,12 @@ function reviewModalHtml() {
   const total = r.ids.length;
   let body = '';
   if (!r.shown) {
-    body = '<div class="review-body"><p class="review-label">' + esc(c.assignmentSubject || 'Question') + ' · ' + esc(c.assignmentTitle) + '</p><h2 id="review-title" class="review-front">' + esc(c.front) + '</h2><p class="review-hint">Say the answer in your head first. Then check.</p><button type="button" class="btn btn-primary btn-lg review-show" data-action="reviewShowAnswer" data-autofocus>Show answer</button><p class="review-key-hint">Press Space to show the answer. Press Esc to stop for now.</p></div>';
+    body = '<div class="review-body"><p class="review-label">' + esc(c.assignmentSubject || 'Question') + '</p><h2 id="review-title" class="review-front">' + esc(c.front) + '</h2><p class="review-hint">Say the answer in your head first. Then check.</p><button type="button" class="btn btn-primary btn-lg review-show" data-action="reviewShowAnswer" data-autofocus>Show answer</button><p class="review-key-hint">Press Space to show the answer. Press Esc to stop for now.</p></div>';
   } else {
     const ratings = [['again', 'Again', '1'], ['hard', 'Hard', '2'], ['good', 'Good', '3'], ['easy', 'Easy', '4']];
-    body = '<div class="review-body"><p class="review-label">' + esc(c.assignmentSubject || 'Question') + ' · ' + esc(c.assignmentTitle) + '</p><p class="review-front-small">' + esc(c.front) + '</p><div class="review-answer" role="region" aria-label="Answer"><p class="review-label">Answer</p><p class="review-back">' + esc(c.back) + '</p></div><p class="review-rating-q">How well did you remember?</p><div class="rating-grid">' + ratings.map(x => '<button type="button" class="rating-btn is-' + x[0] + '" data-action="rateCard" data-rating="' + x[0] + '"' + (x[0] === 'again' ? ' data-autofocus' : '') + ' aria-label="' + x[1] + ', next review in ' + attr(intervalText(c, x[0])) + '"><span class="rating-key">' + x[2] + '</span><span class="rating-name">' + x[1] + '</span><small>' + esc(intervalText(c, x[0])) + '</small></button>').join('') + '</div><p class="review-key-hint">Use keys 1–4 to rate. Be honest. A hard card is useful information.</p></div>';
+    body = '<div class="review-body"><p class="review-label">' + esc(c.assignmentSubject || 'Question') + '</p><p class="review-front-small">' + esc(c.front) + '</p><div class="review-answer" role="region" aria-label="Answer"><p class="review-label">Answer</p><p class="review-back">' + esc(c.back) + '</p></div><div class="review-reason"><p class="review-label">Why this is right</p><p>' + esc(c.reason || 'This answer matches the key idea on the card. Add a reason when you edit the card to make it clearer next time.') + '</p></div><p class="review-rating-q">How well did you remember?</p><div class="rating-grid">' + ratings.map(x => '<button type="button" class="rating-btn is-' + x[0] + '" data-action="rateCard" data-rating="' + x[0] + '"' + (x[0] === 'again' ? ' data-autofocus' : '') + ' aria-label="' + x[1] + ', next review: ' + attr(intervalText(c, x[0])) + '"><span class="rating-key">' + x[2] + '</span><span class="rating-name">' + x[1] + '</span><small>' + esc(intervalText(c, x[0])) + '</small></button>').join('') + '</div><p class="review-key-hint">Use keys 1–4 to rate. Be honest. A hard card is useful information.</p></div>';
   }
-  return '<div class="modal-backdrop"><section class="modal review-modal" role="dialog" aria-modal="true" aria-labelledby="review-title" tabindex="-1"><header class="review-head"><div><p class="eyebrow">' + (r.mode === 'mistakes' ? 'Fixing mistakes' : r.mode === 'all' || r.mode === 'evening' ? 'Review' : 'Active recall') + ' · ' + esc(c.assignmentTitle || r.title || 'Review') + '</p><p class="review-count">Card ' + (r.idx + 1) + ' of ' + total + '</p></div><button type="button" class="icon-btn review-close" data-action="closeReview" aria-label="Close review">' + icon('x', 22) + '</button></header><div class="review-progress" aria-hidden="true"><span style="width:' + pct + '%"></span></div>' + body + '</section></div>';
+  return '<div class="modal-backdrop"><section class="modal review-modal" role="dialog" aria-modal="true" aria-labelledby="review-title" tabindex="-1"><header class="review-head"><div><p class="eyebrow">' + (r.mode === 'mistakes' ? 'Fixing mistakes' : r.mode === 'warmup' ? 'Warm-up · mistakes to fix' : r.mode === 'all' || r.mode === 'evening' ? 'Review' : 'Active recall') + ' · ' + esc(c.assignmentTitle || r.title || 'Review') + '</p><p class="review-count">Card ' + (r.idx + 1) + ' of ' + total + (S.snap.flags.phase === 'locked' ? ' · your focus timer is running' : '') + '</p></div><button type="button" class="icon-btn review-close" data-action="closeReview" aria-label="Close review">' + icon('x', 22) + '</button></header><div class="review-progress" aria-hidden="true"><span style="width:' + pct + '%"></span></div>' + body + '</section></div>';
 }
 function focusReviewTarget() {
   requestAnimationFrame(() => {
@@ -451,7 +467,7 @@ function studyWebHtml() {
   } else {
     body = '<div class="studyweb-frame-wrap"><webview id="study-webview" class="studyweb-frame" partition="ontask-study" src="' + attr(st.url) + '" webpreferences="contextIsolation=yes,nodeIntegration=no,sandbox=yes"></webview><div id="studyweb-loading" class="studyweb-loading" role="status">Loading ' + esc(hostOfUrl(st.url)) + '…</div><p class="studyweb-error" id="studyweb-error" hidden></p></div>';
   }
-  return '<div class="studyweb-shell"><header class="studyweb-bar"><div class="studyweb-brand">' + logoMark(28) + '<span>Study web</span></div><form class="studyweb-form" data-form="studyWeb" novalidate><label class="sr-only" for="study-web-url">Web address</label><input class="input studyweb-url" id="study-web-url" name="url" type="text" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Type a web address, for example bbc.co.uk/bitesize" value="' + attr(st.status === 'blocked' ? '' : st.url) + '" data-autofocus><button type="submit" class="btn btn-lock-primary btn-sm">Open</button></form><button type="button" class="btn btn-lock-ghost btn-sm" data-action="studyWebClose">' + icon('x', 16) + 'Close web</button></header>' + warning + '<div class="studyweb-body">' + body + '</div><p class="studyweb-error" id="studyweb-error-global" role="alert" hidden></p></div>';
+  return '<div class="studyweb-shell"><header class="studyweb-bar"><div class="studyweb-brand">' + logoMark(28) + '<span>Study web</span></div><form class="studyweb-form" data-form="studyWeb" novalidate><label class="sr-only" for="study-web-url">Web address</label><input class="input studyweb-url" id="study-web-url" name="url" type="text" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Type a web address, for example bbc.co.uk/bitesize" value="' + attr(st.status === 'blocked' ? '' : st.url) + '" data-autofocus><button type="submit" class="btn btn-lock-primary btn-sm">Open</button></form><button type="button" class="btn btn-lock-ghost btn-sm" data-action="studyWebClose">' + icon('x', 16) + 'Back to focus</button></header>' + warning + '<div class="studyweb-body">' + body + '</div><p class="studyweb-error" id="studyweb-error-global" role="alert" hidden></p></div>';
 }
 function attachStudyWeb() {
   const wv = document.getElementById('study-webview'); if (!wv) return;
@@ -473,7 +489,7 @@ function recallHtml() {
   return '<div class="recall-screen"><div class="lock-glow" aria-hidden="true"></div>' + lockTopHtml('Before your break') +
     '<main class="recall-main"><form class="recall-card" data-form="recall" novalidate><p class="eyebrow">' + esc(t ? t.title : 'Focus session') + '</p><h1 class="recall-title">Before your break, close the loop.</h1><p class="recall-lede">No notes. Just what is in your head. This helps your memory and helps your teacher see your thinking.</p>' +
     '<div class="field"><label for="recall-note">What do I remember?</label><textarea class="recall-textarea" id="recall-note" name="recallNote" rows="3" maxlength="2000" placeholder="One line is enough. A fact, a quote, a step." data-autofocus required></textarea></div>' +
-    '<div class="field"><label for="teach-back">Teach it back in your own words <span class="label-quiet">(optional)</span></label><textarea class="recall-textarea" id="teach-back" name="teachBack" rows="3" maxlength="3000" placeholder="Explain it like you are telling a friend. Two sentences is plenty."></textarea></div>' +
+    '<div class="field"><label for="teach-back">Explain it back in your own words</label><textarea class="recall-textarea" id="teach-back" name="teachBack" rows="3" maxlength="3000" placeholder="Explain it like you are telling a friend. Two sentences is plenty." required></textarea><p class="form-hint">Required. Explaining it yourself is the step that makes it stick. It is saved with this session.</p></div>' +
     '<p class="form-error" role="alert" hidden></p><div class="recall-actions"><button type="submit" class="btn btn-lock-primary btn-lg">Save and finish ' + icon('arrowRight', 18) + '</button></div><p class="recall-foot">Your notes are saved with this session and travel with your next submission.</p></form></main></div>';
 }
 function lockDialogHtml() {
@@ -488,7 +504,7 @@ function lockDialogHtml() {
   const title = S.snap.flags.requiresCode ? 'Time is up. Enter your unlock code.' : 'End this session early?';
   const copy = S.snap.flags.requiresCode ? 'The timer ended while OnTask was not running. Enter the code to close this session and write your recall note.' : 'Type the unlock code from your paper. If the code is correct, you can write your recall note and finish early.' + (a && a.strict ? ' Strict mode adds a ' + S.snap.data.settings.strictWaitSeconds + '-second wait first.' : '');
   return '<div class="lock-dialog-backdrop" data-lock-backdrop="1"><section class="lock-dialog" role="dialog" aria-modal="true" aria-labelledby="lock-dialog-title" tabindex="-1"><div class="lock-dialog-head"><div><p class="eyebrow">Unlock code</p><h2 id="lock-dialog-title">' + title + '</h2></div><button type="button" class="icon-btn" data-action="closeLockDialog" aria-label="Close">' + icon('x', 22) + '</button></div><p class="lock-dialog-copy">' + esc(copy) + '</p>' +
-    '<form class="lock-dialog-form" data-form="unlockSession" novalidate><div class="field"><label for="unlock-code">Unlock code</label><input class="input code-input" id="unlock-code" name="code" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX" data-autofocus required><p class="form-hint">Letters and numbers only. Dashes are optional.</p></div>' + err + '<div class="lock-dialog-actions"><button type="button" class="btn btn-ghost" data-action="closeLockDialog">Keep working</button><button type="submit" class="btn btn-primary">Check code</button></div></form></section></div>';
+    '<form class="lock-dialog-form" data-form="unlockSession" novalidate><div class="field"><label for="unlock-code">Unlock code</label><input class="input code-input" id="unlock-code" name="code" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="20 characters" data-autofocus required><p class="form-hint">Letters and numbers only. Dashes are optional.</p></div>' + err + '<div class="lock-dialog-actions"><button type="button" class="btn btn-ghost" data-action="closeLockDialog">Keep working</button><button type="submit" class="btn btn-primary">Check code</button></div></form></section></div>';
 }
 function renderLock() {
   const f = S.snap.flags, a = S.snap.data.activeSession;
@@ -624,6 +640,18 @@ const actions = {
     const t = taskById(btn.dataset.taskId); if (!t) return;
     try { await api.setSelfTaskDone(t.id, t.status !== 'done'); toast(t.status !== 'done' ? 'Marked as done.' : 'Task reopened.'); } catch (e) { toast(errText(e), 'error'); }
   },
+  async deleteTask(btn) {
+    if (!btn.dataset.confirmed) { btn.dataset.confirmed = '1'; btn.textContent = 'Tap again to delete'; return; }
+    const m = UI.modal; if (!m || m.type !== 'task') return;
+    const teacherMode = !!m.teacherMode;
+    try {
+      await api.deleteAssignment(m.taskId, teacherMode);
+      if (UI.teacherSelected === m.taskId) { UI.teacherSelected = null; UI.teacherStudent = null; }
+      closeModal();
+      await syncSnapshot();
+      toast(teacherMode ? 'Assignment deleted.' : 'Task deleted.');
+    } catch (e) { toast(errText(e), 'error'); }
+  },
   addCardFromTask(btn) { const m = UI.modal; openCardEditor(btn.dataset.taskId, null, !!(m && m.teacherMode)); },
   editCardFromTask(btn) { const m = UI.modal; openCardEditor(btn.dataset.taskId, btn.dataset.cardId, !!(m && m.teacherMode)); },
   async deleteCard(btn) {
@@ -667,8 +695,15 @@ const actions = {
       const res = await api.importPack();
       if (res.canceled) return;
       const s = res.summary || {};
+      if (s.alreadyImported) { toast('This work pack is already up to date. Nothing new to import.'); return; }
       const bits = [];
-      if (s.assignments) bits.push(s.assignments + ' assignments'); if (s.cards) bits.push(s.cards + ' cards'); if (s.submissions) bits.push(s.submissions + ' submissions'); if (s.sessions) bits.push(s.sessions + ' sessions'); if (s.helpRequests) bits.push(s.helpRequests + ' help notes');
+      if (s.assignments) bits.push(plural(s.assignments, 'assignment'));
+      if (s.cards) bits.push(plural(s.cards, 'card'));
+      if (s.submissions) bits.push(plural(s.submissions, 'submission'));
+      if (s.sessions) bits.push(plural(s.sessions, 'session'));
+      if (s.helpRequests) bits.push(plural(s.helpRequests, 'help note'));
+      if (s.progress) bits.push(plural(s.progress, 'progress update'));
+      if (s.skipped) bits.push(plural(s.skipped, 'item') + ' skipped');
       toast('Imported ' + (bits.length ? bits.join(', ') : 'the pack') + '.');
     } catch (e) { toast(errText(e), 'error'); }
   },
@@ -753,12 +788,15 @@ const forms = {
     const stepId = stepSel ? stepSel.value || null : m.stepId || null;
     const strictBox = form.querySelector('input[name="strict"]');
     const strict = !!S.snap.data.settings.strictMode || !!(strictBox && strictBox.checked);
+    const warmBox = form.querySelector('input[name="warmup"]');
+    const warmupIds = warmBox && warmBox.checked ? (S.snap.derived.mistakes || []).map(c => c.id) : [];
     const btn = form.querySelector('button[type="submit"]'); busyButton(btn, true, 'Starting…');
     try {
       // close the dialog first: the state event switches the whole window to the lock view
-      UI.modal = null; UI.workFile = null; UI.workDraft = {}; UI.taskTab = 'learn'; overlayRoot.innerHTML = ''; document.body.classList.remove('modal-open');
-      await api.startSession({ assignmentId: m.taskId, stepId: stepId, plannedMin: minutes, strict: strict });
+      UI.modal = null; UI.workFile = null; UI.taskTab = 'learn'; overlayRoot.innerHTML = ''; document.body.classList.remove('modal-open');
+      const res = await api.startSession({ assignmentId: m.taskId, stepId: stepId, plannedMin: minutes, strict: strict, warmupCardIds: warmupIds });
       await syncSnapshot();
+      if (res && res.warmupCardIds && res.warmupCardIds.length) startReview({ mode: 'warmup', ids: res.warmupCardIds });
     } catch (e) { busyButton(btn, false); await syncSnapshot(); toast(errText(e), 'error'); }
   },
   async taskEdit(form) {
@@ -771,7 +809,13 @@ const forms = {
       if (!title) return;
       steps.push({ id: row.dataset.stepId || undefined, title: title, estimateMin: Math.max(1, Number(estInput && estInput.value) || 10) });
     });
-    const learn = { explanation: formVal(form, 'explanation'), workedExample: formVal(form, 'workedExample'), practice: formVal(form, 'practice') };
+    const faded = [];
+    form.querySelectorAll('.faded-edit-row').forEach(row => {
+      const prompt = (row.querySelector('input[name="fadedPrompt"]') || {}).value || '';
+      const hint = (row.querySelector('input[name="fadedHint"]') || {}).value || '';
+      if (prompt.trim()) faded.push({ prompt: prompt.trim(), hint: hint.trim() });
+    });
+    const learn = { explanation: formVal(form, 'explanation'), workedExample: formVal(form, 'workedExample'), practice: formVal(form, 'practice'), faded: faded };
     let input;
     if (m.mode === 'learning') {
       input = { id: m.taskId, learn: learn, steps: steps };
@@ -790,29 +834,30 @@ const forms = {
         priority: formVal(form, 'priority') || 'normal', instructions: formVal(form, 'instructions'), steps: steps, estimateMin: Number(formVal(form, 'estimateMin')) || 25,
         resources: resources, learn: learn
       };
-      if (!input.title.trim()) { setFormError(form, 'Add a title first.'); return; }
+      if (!input.title.trim()) { setFormError(form, 'Add a title first.'); focusField(form, '#te-title'); return; }
       if (m.forTeacher && !existing) input.source = 'teacher';
     }
     const btn = form.querySelector('button[type="submit"]'); busyButton(btn, true, 'Saving…');
     try {
       const res = await api.saveAssignment(input, !!m.forTeacher && !!(S.snap.flags.teacherUnlocked));
       UI.taskEditResources = []; UI.resourceFile = null;
+      if (!existing && m.forTeacher) { UI.teacherSelected = res.id; UI.teacherStudent = null; }
       await syncSnapshot();
       const ret = m.returnToTask;
       if (ret && taskById(ret.taskId)) openTask(ret.taskId, ret.tab, ret.teacherMode);
-      else if (!existing && m.forTeacher) { UI.teacherSelected = res.id; UI.teacherStudent = null; openTask(res.id, 'recall', true); }
+      else if (!existing && m.forTeacher) openTask(res.id, 'recall', true);
       else closeModal();
       toast(!existing ? (m.forTeacher ? 'Assignment created. Add flashcards in the Recall tab.' : 'Task added.') : 'Saved.');
     } catch (e) { busyButton(btn, false); setFormError(form, errText(e)); }
   },
   async cardEdit(form) {
     const m = UI.modal; if (!m || m.type !== 'cardEdit') return; clearFormError(form);
-    const front = formVal(form, 'front').trim(), back = formVal(form, 'back').trim();
-    if (!front) { setFormError(form, 'Add a question for the front of the card.'); return; }
-    if (!back) { setFormError(form, 'Add the answer for the back of the card.'); return; }
+    const front = formVal(form, 'front').trim(), back = formVal(form, 'back').trim(), reason = formVal(form, 'reason').trim();
+    if (!front) { setFormError(form, 'Add a question for the front of the card.'); focusField(form, '#card-front'); return; }
+    if (!back) { setFormError(form, 'Add the answer for the back of the card.'); focusField(form, '#card-back'); return; }
     const btn = form.querySelector('button[type="submit"]'); busyButton(btn, true, 'Saving…');
     try {
-      await api.addCard({ id: m.cardId || undefined, assignmentId: m.assignmentId, front: front, back: back });
+      await api.addCard({ id: m.cardId || undefined, assignmentId: m.assignmentId, front: front, back: back, reason: reason });
       await syncSnapshot();
       const ret = m.returnToTask; UI.modal = null;
       if (ret && taskById(ret.taskId)) openTask(ret.taskId, ret.tab, ret.teacherMode); else closeModal();
@@ -831,7 +876,7 @@ const forms = {
     const btn = form.querySelector('button[type="submit"]'); busyButton(btn, true, 'Sending…');
     try {
       await api.submitWork(payload);
-      UI.workDraft = {}; UI.workFile = null; UI.workDraft[taskId] = '';
+      UI.workDraft = {}; UI.workFile = null; UI.workDraft[taskId] = ''; persistDrafts();
       await syncSnapshot();
       toast('Work submitted with your focus and recall notes.');
       const ta = document.getElementById('work-text'); if (ta) ta.blur();
@@ -886,6 +931,7 @@ const forms = {
   async recall(form) {
     clearFormError(form); const recallNote = formVal(form, 'recallNote').trim(); const teachBack = formVal(form, 'teachBack').trim();
     if (!recallNote) { setFormError(form, 'Write one thing you remember first. One line is enough.'); const ta = document.getElementById('recall-note'); if (ta) ta.focus(); return; }
+    if (!teachBack) { setFormError(form, 'Explain it back in your own words first. One or two lines is enough.'); const tb = document.getElementById('teach-back'); if (tb) tb.focus(); return; }
     const btn = form.querySelector('button[type="submit"]'); busyButton(btn, true, 'Saving…');
     try {
       const res = await api.finishSession({ recallNote: recallNote, teachBack: teachBack });
@@ -893,13 +939,21 @@ const forms = {
       await syncSnapshot();
     } catch (e) { busyButton(btn, false); setFormError(form, errText(e)); }
   },
+  async weeklyCheck(form) {
+    clearFormError(form);
+    const note = formVal(form, 'note').trim();
+    const weekStart = S.snap.derived.weekly.weekStart;
+    const btn = form.querySelector('button[type="submit"]'); busyButton(btn, true, 'Saving…');
+    try { await api.saveWeeklyCheck(weekStart, note); await syncSnapshot(); toast('Weekly check saved.'); }
+    catch (e) { busyButton(btn, false); setFormError(form, errText(e)); }
+  },
   async studyWeb(form) {
     const errEl = document.getElementById('studyweb-error-global'); if (errEl) errEl.hidden = true;
     await goStudyWeb(formVal(form, 'url'));
   }
 };
 function closeAllOverlays() {
-  UI.modal = null; UI.review = null; UI.rulesDraft = null; UI.workFile = null; UI.workDraft = {};
+  UI.modal = null; UI.review = null; UI.rulesDraft = null; UI.workFile = null;
   if (overlayRoot) overlayRoot.innerHTML = '';
   document.body.classList.remove('modal-open');
 }
@@ -933,7 +987,14 @@ function readFileBase64(file) {
   });
 }
 const inputs = {
-  workText(el) { const id = el.dataset.taskId; if (!id) return; UI.workDraft[id] = el.value; }
+  workText(el) { const id = el.dataset.taskId; if (!id) return; UI.workDraft[id] = el.value; persistDrafts(); },
+  customMinutes(el) { const radio = el.closest('.duration-custom') && el.closest('.duration-custom').querySelector('input[type="radio"]'); if (radio) radio.checked = true; },
+  duePreview(el) {
+    const hint = document.getElementById('due-preview'); if (!hint) return;
+    if (!el.value) { hint.textContent = 'No due date'; return; }
+    const ms = new Date(el.value).getTime();
+    hint.textContent = Number.isFinite(ms) ? 'Shown as ' + fmtDateTime(ms) : 'That date does not look right.';
+  }
 };
 
 /* ---------- state and events ---------- */
@@ -1046,6 +1107,7 @@ document.addEventListener('keydown', handleKeydown);
 
 /* ---------- boot ---------- */
 async function boot() {
+  try { const raw = localStorage.getItem('ontask:drafts'); if (raw) { const parsed = JSON.parse(raw); if (parsed && typeof parsed === 'object') UI.workDraft = parsed; } } catch (e) {}
   renderApp();
   api.onState((snap) => { try { handleState(snap); } catch (e) { console.error(e); } });
   api.onTick((p) => { try { handleTick(p); } catch (e) { console.error(e); } });

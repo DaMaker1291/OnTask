@@ -3,7 +3,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 const METHODS = [
   'getSnapshot', 'createSetupCode', 'completeSetup', 'verifyUnlockCode', 'cancelEarlyExit', 'unlockTeacher', 'lockTeacher',
-  'updatePreferences', 'applyRestrictions', 'addBlockedSite', 'saveAssignment', 'setStepDone', 'setLearnDone', 'setSelfTaskDone',
+  'updatePreferences', 'applyRestrictions', 'addBlockedSite', 'saveAssignment', 'deleteAssignment', 'setStepDone', 'setLearnDone', 'setSelfTaskDone', 'saveWeeklyCheck',
   'addCard', 'updateCard', 'deleteCard', 'reviewCard', 'resolveMistake', 'submitWork', 'markSubmission', 'addHelpRequest', 'resolveHelp',
   'startSession', 'finishSession', 'openAllowedApp', 'recordBlockedSite', 'clearWarning', 'exportPack', 'importPack', 'saveResource', 'openExternal', 'saveSubmissionFile'
 ];

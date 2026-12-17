@@ -47,6 +47,7 @@ async function resize(app, w, h) {
 async function shot(page, name) {
   fs.mkdirSync(SHOTS, { recursive: true });
   await page.waitForTimeout(250);
+  await page.evaluate(() => { const t = document.getElementById('toast-root'); if (t) t.className = 'toast'; });
   await page.screenshot({ path: path.join(SHOTS, name + '.png') });
 }
 
@@ -100,6 +101,12 @@ async function main() {
     const { app, page, dataDir, errors } = await launch({ selector: '.onboard' });
     try {
       await shot(page, '01-onboarding-welcome');
+      await resize(app, 320, 700);
+      const cta = await page.locator('[data-action="onboardStart"]').boundingBox();
+      assert.ok(cta && cta.y + cta.height <= 700, 'onboarding CTA should be above the fold at 320 px, got ' + JSON.stringify(cta));
+      await noHorizontalOverflow(page, '320/onboarding');
+      await shot(page, '44-onboarding-320');
+      await resize(app, 1320, 880);
       await click(page, '[data-action="onboardStart"]');
       await page.waitForSelector('[data-testid="setup-code"]');
       const code = (await page.locator('[data-testid="setup-code"]').innerText()).trim();
@@ -141,6 +148,10 @@ async function main() {
       await shot(page, '06-review');
       await click(page, '[data-action="go"][data-view="progress"]');
       await waitText(page, 'Recent focus sessions');
+      await waitText(page, 'Weekly self-check');
+      await fill(page, '#weekly-note', 'My phone stayed in another room.');
+      await click(page, 'form[data-form="weeklyCheck"] button[type="submit"]');
+      await waitText(page, 'Weekly check saved');
       await shot(page, '07-progress');
       await click(page, '[data-action="go"][data-view="settings"]');
       await waitText(page, 'Light, dark or match this Mac');
@@ -153,6 +164,8 @@ async function main() {
     await test('task modal: learning loop tabs, step toggle, add card and edit lesson', async () => {
       await click(page, '[data-action="openTask"][data-task-id="task_eng"]');
       await page.waitForSelector('.task-modal');
+      await click(page, '[data-action="setTaskTab"][data-tab="learn"]');
+      await waitText(page, 'Faded practice');
       await shot(page, '09-task-learn');
       await click(page, '[data-action="setTaskTab"][data-tab="practise"]');
       await waitText(page, 'Steps and time');
@@ -167,11 +180,12 @@ async function main() {
       await page.waitForSelector('#card-front');
       await fill(page, '#card-front', 'What is the Inspector a symbol of?');
       await fill(page, '#card-back', 'Social responsibility and the consequences of ignoring it.');
+      await fill(page, '#card-reason', 'The Inspector speaks for everyone affected by the Birlings’ choices.');
       await click(page, 'form[data-form="cardEdit"] button[type="submit"]');
       await page.waitForSelector('.task-modal');
       await waitText(page, 'What is the Inspector a symbol of?');
       await click(page, '[data-action="setTaskTab"][data-tab="space"]');
-      await waitText(page, 'Come back at 1, 3, 7 and 16 days');
+      await waitText(page, 'Come back at 1, 3, 7, 16, 35 and 60 days');
       await shot(page, '12-task-space');
       await click(page, '[data-action="closeModal"]');
       await page.waitForSelector('.task-modal', { state: 'detached' });
@@ -186,6 +200,13 @@ async function main() {
       await shot(page, '13-review-front');
       await click(page, '[data-action="reviewShowAnswer"]');
       await waitText(page, 'How well did you remember?');
+      await waitText(page, 'Why this is right');
+      const reviewBody = await text(page);
+      assert.match(reviewBody, /why this is right/i);
+      const ratingTexts = await page.locator('.rating-btn small').allInnerTexts();
+      assert.equal(ratingTexts.length, 4);
+      assert.ok(ratingTexts[0].includes('min'), 'Again should show a short plain interval, got ' + ratingTexts[0]);
+      assert.notEqual(ratingTexts[1], ratingTexts[2], 'Hard and Good should show different intervals');
       await shot(page, '14-review-answer');
       await click(page, '.rating-btn.is-again');
       await page.waitForTimeout(350);
@@ -213,8 +234,16 @@ async function main() {
       await click(page, '[data-action="openSessionSetup"]');
       await page.waitForSelector('form[data-form="sessionSetup"]');
       await shot(page, '17-session-setup');
+      assert.ok(await page.locator('input[name="warmup"]').isChecked(), 'warm-up should be checked by default');
       await click(page, 'form[data-form="sessionSetup"] button[type="submit"]');
       await page.waitForSelector('.lock-screen', { timeout: 10000 });
+      await page.waitForTimeout(500);
+      if (await page.locator('.review-modal').count()) {
+        await waitText(page, 'Warm-up');
+        await shot(page, '45-warmup-review');
+        await click(page, '[data-action="closeReview"]');
+        await page.waitForSelector('.review-modal', { state: 'detached' });
+      }
       await waitText(page, 'left in this sitting');
       await shot(page, '18-focus-lock');
       await page.evaluate(() => window.ontask.test.setFront({ name: 'Discord', bundleId: 'com.hnc.Discord', pid: 4242 }));
@@ -255,6 +284,9 @@ async function main() {
       const body = await text(page);
       assert.match(body, /The Inspector makes each Birling/);
       assert.match(body, /Guilt is like a chain/);
+      assert.match(body, /next review/i);
+      assert.match(body, /one next step/i);
+      assert.match(body, /you planned/i);
       assert.ok(!/lazy|bad|fail|shame/i.test(body), 'recap must not use shaming words');
       await click(page, '[data-action="goToday"]');
       await waitText(page, 'Start here');
@@ -265,6 +297,7 @@ async function main() {
       await click(page, '[data-action="openSessionSetup"]');
       await page.waitForSelector('form[data-form="sessionSetup"]');
       await page.locator('input[name="strict"]').check();
+      if (await page.locator('input[name="warmup"]').count()) await page.locator('input[name="warmup"]').uncheck();
       await click(page, 'form[data-form="sessionSetup"] button[type="submit"]');
       await page.waitForSelector('.lock-screen', { timeout: 10000 });
       await page.evaluate(() => window.ontask.test.advance(20));
@@ -285,6 +318,7 @@ async function main() {
       await page.evaluate(() => window.ontask.test.advance(61));
       await page.waitForSelector('.recall-screen', { timeout: 10000 });
       await fill(page, '#recall-note', 'I checked one quote and one explanation.');
+      await fill(page, '#teach-back', 'I can explain the quote in my own words.');
       await click(page, 'form[data-form="recall"] button[type="submit"]');
       await page.waitForSelector('.summary-page', { timeout: 10000 });
       await click(page, '[data-action="goToday"]');
@@ -329,6 +363,44 @@ async function main() {
       assert.deepEqual(errors, []);
     });
 
+    await test('teacher: a new assignment is selected after saving', async () => {
+      await click(page, '[data-action="go"][data-view="teacher"]');
+      await waitText(page, 'Teacher view is locked');
+      await fill(page, '#teacher-code', CODE);
+      await click(page, 'form[data-form="unlockTeacher"] button[type="submit"]');
+      await waitText(page, 'Waiting to mark');
+      await click(page, '[data-action="addTeacherTask"]');
+      await page.waitForSelector('#te-title');
+      await fill(page, '#te-title', 'Macbeth ambition paragraph');
+      await fill(page, '#te-subject', 'English Literature');
+      await click(page, 'form[data-form="taskEdit"] button[type="submit"]');
+      await page.waitForSelector('.task-modal');
+      await waitText(page, 'Macbeth ambition paragraph');
+      await click(page, '[data-action="closeModal"]');
+      await page.waitForSelector('.task-modal', { state: 'detached' });
+      await waitText(page, 'Macbeth ambition paragraph');
+      await click(page, '[data-action="lockTeacher"]');
+      await waitText(page, 'Teacher view is locked');
+    });
+
+    await test('tasks: a self task can be edited and deleted with a two-tap confirm', async () => {
+      await click(page, '[data-action="go"][data-view="today"]');
+      await click(page, '[data-action="addTask"]');
+      await page.waitForSelector('#te-title');
+      await fill(page, '#te-title', 'Revise chemistry equations');
+      await fill(page, '#te-subject', 'Chemistry');
+      await click(page, 'form[data-form="taskEdit"] button[type="submit"]');
+      await waitText(page, 'Revise chemistry equations');
+      await click(page, '[data-action="openTask"]:has-text("Revise chemistry equations")');
+      await page.waitForSelector('.task-modal');
+      await click(page, '[data-action="deleteTask"]');
+      await waitText(page, 'Tap again to delete');
+      await click(page, '[data-action="deleteTask"]');
+      await page.waitForSelector('.task-modal', { state: 'detached' });
+      const after = await text(page);
+      assert.ok(!after.includes('Revise chemistry equations'), 'deleted task should disappear from Today');
+    });
+
     await test('packs: class and work packs export and import through files', async () => {
       const dir = tmpDir('ontask-packs-');
       const classPath = path.join(dir, 'class.ontask');
@@ -344,8 +416,7 @@ async function main() {
       const back = await page.evaluate((p) => window.ontask.test.importPackFrom(p), classPath);
       assert.ok(back.summary.assignments >= 4);
       const workBack = await page.evaluate((p) => window.ontask.test.importPackFrom(p), workPath);
-      assert.ok(workBack.summary.submissions >= 1);
-      assert.ok(workBack.summary.progress >= 1);
+      assert.equal(workBack.summary.alreadyImported, true);
       await page.evaluate(() => window.ontask.test.setTeacherUnlocked(false));
     });
 
@@ -398,7 +469,11 @@ async function main() {
         await click(page, '[data-action="go"][data-view="' + v + '"]');
         await page.waitForTimeout(300);
         await noHorizontalOverflow(page, '320/' + v);
-        if (v === 'today') await shot(page, '33-mobile-today');
+        if (v === 'today') {
+          const heroBtn = await page.locator('.hero-actions .btn').first().boundingBox();
+          assert.ok(heroBtn && heroBtn.y + heroBtn.height <= 640, 'Today focus CTA should be clear of the bottom nav at 320 px, got ' + JSON.stringify(heroBtn));
+          await shot(page, '33-mobile-today');
+        }
         if (v === 'week') await shot(page, '34-mobile-week');
         if (v === 'review') await shot(page, '35-mobile-review');
         if (v === 'progress') await shot(page, '36-mobile-progress');

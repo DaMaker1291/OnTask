@@ -39,10 +39,15 @@ function buildGuardScript(opts) {
     'MARKER=' + p,
     'APP=' + app,
     'LOG=' + log,
+    'WAIT=1',
     'while [ -f "$MARKER" ]; do',
-    '  if ! /usr/bin/pgrep -x OnTask >/dev/null 2>&1; then',
-    '    echo "$(date "+%Y-%m-%d %H:%M:%S") reopening OnTask" >> "$LOG" 2>/dev/null',
+    '  if /usr/bin/pgrep -x OnTask >/dev/null 2>&1; then',
+    '    WAIT=1',
+    '  else',
+    '    echo "$(date "+%Y-%m-%d %H:%M:%S") reopening OnTask (wait $WAIT s)" >> "$LOG" 2>/dev/null',
     '    /usr/bin/open -na "$APP" >> "$LOG" 2>&1',
+    '    /bin/sleep "$WAIT"',
+    '    if [ "$WAIT" -lt 15 ]; then WAIT=$((WAIT * 2)); fi',
     '  fi',
     '  /bin/sleep 1',
     'done',
@@ -109,12 +114,19 @@ function installGuard(opts) {
 function removeGuard(opts) {
   if (process.platform !== 'darwin') return { ok: true, skipped: true };
   const p = pathsFor(opts && opts.homeDir, opts && opts.dataDir, opts && opts.uid);
+  // Remove the marker first so the script exits its loop, then unload the agent and clean every file.
   try { fs.unlinkSync(p.markerPath); } catch (e) {}
   const domain = 'gui/' + p.uid;
   try { execFileSync('/bin/launchctl', ['bootout', domain + '/' + p.label], { timeout: 4000, stdio: 'ignore' }); } catch (e) {}
   try { fs.unlinkSync(p.plistPath); } catch (e) {}
   try { fs.unlinkSync(p.scriptPath); } catch (e) {}
+  try { fs.unlinkSync(p.logPath); } catch (e) {}
   return { ok: true };
+}
+
+// Called when the app is removed or reset. Removes a stale agent even if no session is running.
+function uninstallGuard(opts) {
+  return removeGuard(opts);
 }
 
 function guardInstalled(opts) {
@@ -122,4 +134,4 @@ function guardInstalled(opts) {
   try { return fs.existsSync(p.markerPath) || fs.existsSync(p.plistPath); } catch (e) { return false; }
 }
 
-module.exports = { LABEL, pathsFor, buildGuardScript, buildPlist, installGuard, removeGuard, guardInstalled };
+module.exports = { LABEL, pathsFor, buildGuardScript, buildPlist, installGuard, removeGuard, uninstallGuard, guardInstalled };

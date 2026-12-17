@@ -33,6 +33,8 @@ class OnTaskService {
     this._lastBackupReal = 0;
     this._lastKilledPid = null;
     this._lastKillReal = 0;
+    this._killBackoff = {};
+    this._suspendedAt = null;
     fs.mkdirSync(this.dataDir, { recursive: true });
     this.statePath = path.join(this.dataDir, 'state.json');
     this.backupPath = path.join(this.dataDir, 'state.bak.json');
@@ -141,13 +143,23 @@ class OnTaskService {
   _classifyFront(app) {
     if (!app || app.self) return { onTask: true, appName: 'OnTask', appKind: 'self' };
     const settings = this.engine.state.settings;
-    const allowed = settings.allowedApps.find((a) => a.bundleId === app.bundleId);
-    if (allowed) return { onTask: true, allowed: true, appName: app.name || allowed.name, bundleId: app.bundleId, pid: app.pid, appKind: 'allowed' };
-    const blocked = settings.blockedApps.some((a) => a.bundleId === app.bundleId);
-    const isProtected = PROTECTED_BUNDLE_IDS.includes(app.bundleId) || PROTECTED_NAMES.includes(app.name);
+    // Map a helper process back to its parent app, so a browser helper cannot reopen the parent in a loop.
+    let bundleId = app.bundleId || '';
+    let appName = app.name || '';
+    if (app.helper || /helper/i.test(appName)) {
+      const catalog = Engine.CATALOG || [];
+      const byId = catalog.find((a) => bundleId.toLowerCase().startsWith(a.bundleId.toLowerCase() + '.'));
+      const byName = catalog.find((a) => appName.toLowerCase().startsWith(a.name.toLowerCase() + ' helper'));
+      const parent = byId || byName;
+      if (parent) { bundleId = parent.bundleId; appName = parent.name; }
+    }
+    const allowed = settings.allowedApps.find((a) => a.bundleId === bundleId);
+    if (allowed) return { onTask: true, allowed: true, appName: appName || allowed.name, bundleId: bundleId, pid: app.pid, appKind: 'allowed' };
+    const blocked = settings.blockedApps.some((a) => a.bundleId === bundleId);
+    const isProtected = PROTECTED_BUNDLE_IDS.includes(bundleId) || PROTECTED_NAMES.includes(appName);
     const appKind = blocked ? 'blocked' : isProtected ? 'protected' : 'notAllowed';
     return {
-      onTask: false, appName: app.name || 'Another app', bundleId: app.bundleId || '', pid: app.pid || null,
+      onTask: false, appName: appName || 'Another app', bundleId: bundleId, pid: app.pid || null,
       protected: isProtected, eligibleToClose: !isProtected, appKind: appKind, kind: appKind
     };
   }
@@ -176,13 +188,24 @@ class OnTaskService {
       }
     } else {
       // Off task. Close the app if it is safe to close, then come back to OnTask.
-      this.windowHidden = false;
+      if (this.windowHidden) {
+        this.windowHidden = false;
+        if (this.callbacks.onSetHidden) this.callbacks.onSetHidden(false);
+      }
       if (front.eligibleToClose && front.pid) {
+        // Backoff per app: if it relaunches straight away, wait longer each time instead of thrashing.
+        const key = front.bundleId || front.appName || 'app';
         const real = Date.now();
-        if (this._lastKilledPid !== front.pid || real - this._lastKillReal > 2500) {
+        const b = this._killBackoff[key] || { count: 0, nextAt: 0, lastAt: 0 };
+        if (real - b.lastAt > 30000) b.count = 0;
+        if (real >= b.nextAt) {
+          b.count += 1;
+          b.lastAt = real;
+          b.nextAt = real + Math.min(15000, 1000 * Math.pow(2, b.count - 1));
           this._lastKilledPid = front.pid; this._lastKillReal = real;
-          try { this.adapter.terminateApp(front.pid); } catch (e) {}
+          try { this.adapter.terminateApp(front.pid, front.bundleId, front.appName); } catch (e) {}
         }
+        this._killBackoff[key] = b;
       }
       if (typeof this.adapter.focusOnTask === 'function') {
         try { this.adapter.focusOnTask(); } catch (e) {}
@@ -218,6 +241,33 @@ class OnTaskService {
     if (changed || res.newEpisode) this._persist(true);
     else this._persist(false);
     this._emitTick();
+  }
+
+  handleSuspend() {
+    this._suspendedAt = Date.now();
+  }
+  handleResume() {
+    const active = this.engine.state.activeSession;
+    if (!active) return this.getSnapshot();
+    const now = this.now();
+    if (!active.authorizedForRecall) {
+      this.engine.resumeActiveSession(now);
+      const a = this.engine.state.activeSession;
+      if (a) {
+        this.warning = a.timeReached
+          ? { kind: 'interrupted', appName: 'OnTask', message: 'The timer ended while this Mac was asleep. Enter your unlock code to close this session.', at: now }
+          : { kind: 'interrupted', appName: 'OnTask', message: 'This Mac slept during the session. Time asleep counted as off task. OnTask is back in front.', at: now };
+      }
+      this.windowHidden = false;
+      if (this.callbacks.onSetHidden) this.callbacks.onSetHidden(false);
+      if (this.callbacks.onLockMode) this.callbacks.onLockMode(true);
+      if (this.callbacks.onEnsureFront) this.callbacks.onEnsureFront();
+      this._persist(true);
+      this._broadcastState();
+      this._emitTick();
+    }
+    this._suspendedAt = null;
+    return this.getSnapshot();
   }
 
   _enterRecall() {
@@ -335,6 +385,15 @@ class OnTaskService {
     this.engine.setLearnDone(assignmentId, phase, !!done, this.now());
     this._persist(true); this._broadcastState(); return { ok: true };
   }
+  deleteAssignment(assignmentId, asTeacher) {
+    if (asTeacher && !this.flags.teacherUnlocked) throw new Error('Enter the unlock code to remove class assignments.');
+    this.engine.deleteAssignment(assignmentId, asTeacher ? 'teacher' : 'student', this.now());
+    this._persist(true); this._broadcastState(); return { ok: true };
+  }
+  saveWeeklyCheck(weekStart, note) {
+    const saved = this.engine.saveWeeklyCheck(weekStart, note, this.now());
+    this._persist(true); this._broadcastState(); return { ok: true, saved: saved };
+  }
   setSelfTaskDone(assignmentId, done) {
     this.engine.setSelfTaskDone(assignmentId, !!done, this.now());
     this._persist(true); this._broadcastState(); return { ok: true };
@@ -390,6 +449,8 @@ class OnTaskService {
     this.flags.phase = 'locked';
     this.warning = null;
     this.windowHidden = false;
+    this._killBackoff = {};
+    this._suspendedAt = null;
     this.lastSummaryId = null;
     this._persist(true);
     if (this.callbacks.onLockMode) this.callbacks.onLockMode(true);
@@ -397,13 +458,15 @@ class OnTaskService {
     this._startTimer();
     this._broadcastState();
     this._queueTick();
-    return { sessionId: active.id, phase: this.flags.phase };
+    return { sessionId: active.id, phase: this.flags.phase, warmupCardIds: (active.warmupCardIds || []).slice() };
   }
   finishSession(input) {
     const session = this.engine.finishSession(input, this.now());
     this.flags.phase = 'idle';
     this.warning = null;
     this.windowHidden = false;
+    this._killBackoff = {};
+    this._suspendedAt = null;
     this.lastSummaryId = session.id;
     this._stopTimer();
     this._persist(true);
@@ -456,6 +519,10 @@ class OnTaskService {
     else if (pack.format === 'ontask-work') {
       if (!this.flags.teacherUnlocked) throw new Error('Enter the unlock code to open Teacher view before importing a work pack.');
       summary = this.engine.importWorkPack(pack, this.now());
+      const total = (summary.assignments || 0) + (summary.submissions || 0) + (summary.sessions || 0) + (summary.cards || 0) + (summary.helpRequests || 0) + (summary.progress || 0);
+      const hasContent = ['assignments', 'submissions', 'sessions', 'cards', 'teacherCards', 'helpRequests'].some(k => Array.isArray(pack[k]) && pack[k].length) || Object.keys(pack.progress || {}).length > 0;
+      if (total === 0 && !hasContent) throw new Error('This work pack has no work that matches this class. Import the class pack first, or check that it is the right file.');
+      if (total === 0) summary.alreadyImported = true;
     } else throw new Error('That file is not an OnTask pack.');
     this._persist(true);
     this._broadcastState();

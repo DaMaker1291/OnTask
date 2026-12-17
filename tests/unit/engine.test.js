@@ -119,6 +119,8 @@ test('finish requires recall authorization and a recall note', () => {
   assert.throws(() => e.finishSession({ recallNote: 'x' }, NOW + 1000), /unlock code first/);
   e.authorizeRecall(NOW + 1000, 'early');
   assert.throws(() => e.finishSession({ recallNote: '   ' }, NOW + 2000), /remember/);
+  assert.throws(() => e.finishSession({ recallNote: 'One thing.' }, NOW + 2000), /Explain it back/);
+  assert.throws(() => e.finishSession({ recallNote: 'One thing.', teachBack: '   ' }, NOW + 2000), /Explain it back/);
 });
 
 test('strict early exit sets a wait and cancel returns to focus', () => {
@@ -213,7 +215,7 @@ test('derive weekly stats count focus minutes and reviews', () => {
   e.startSession({ assignmentId: a.id, plannedMin: 5 }, NOW + 2000);
   e.tickSession(NOW + 2000 + 5 * MIN, { onTask: true, appName: 'OnTask' });
   e.authorizeRecall(NOW + 2000 + 5 * MIN, 'completed');
-  e.finishSession({ recallNote: 'One thing.' }, NOW + 2000 + 5 * MIN + 1000);
+  e.finishSession({ recallNote: 'One thing.', teachBack: 'My own words.' }, NOW + 2000 + 5 * MIN + 1000);
   const d = e.derive(NOW + 2000 + 5 * MIN + 2000);
   assert.equal(d.weekly.thisWeek.sessions, 1);
   assert.equal(Math.round(d.weekly.thisWeek.focusMinutes), 5);
@@ -288,7 +290,7 @@ test('importing the same pack twice is safe', () => {
   student.startSession({ assignmentId: a.id, plannedMin: 5 }, NOW);
   student.tickSession(NOW + 5 * MIN, { onTask: true, appName: 'OnTask' });
   student.authorizeRecall(NOW + 5 * MIN, 'completed');
-  student.finishSession({ recallNote: 'One thing.' }, NOW + 5 * MIN + 1000);
+  student.finishSession({ recallNote: 'One thing.', teachBack: 'My own words.' }, NOW + 5 * MIN + 1000);
   student.submitWork({ assignmentId: a.id, text: 'Answer.' }, NOW + 6 * MIN);
   const work = student.exportWorkPack(NOW + 7 * MIN);
   const teacher = fresh();
@@ -348,4 +350,88 @@ test('re-marking keeps the earlier feedback in history', () => {
   assert.equal(got.feedbackHistory.length, 1);
   assert.equal(got.feedbackHistory[0].mark, 'needs_work');
   assert.equal(got.feedbackHistory[0].feedback, 'Add a quote.');
+});
+
+
+test('cards keep a short reason and faded practice can be marked done', () => {
+  const e = fresh();
+  const a = addTeacherTask(e, { learn: { explanation: 'Idea.', workedExample: 'Worked.', practice: 'Try.', faded: [{ prompt: 'Step 1', hint: 'Hint 1' }, { prompt: 'Step 2', hint: 'Hint 2' }, { prompt: 'Step 3', hint: '' }] } });
+  const c = e.addCard({ assignmentId: a.id, front: 'Q', back: 'A', reason: 'Because of the key idea.' }, 'teacher', NOW);
+  assert.equal(c.reason, 'Because of the key idea.');
+  e.updateCard(c.id, { reason: 'A clearer reason.' }, NOW + 1000);
+  assert.equal(e.state.cards.find(x => x.id === c.id).reason, 'A clearer reason.');
+  e.setLearnDone(a.id, 'faded', true, NOW + 2000);
+  const v = e.taskView(e.getAssignment(a.id), 'Shaurjesh', NOW + 2000);
+  assert.ok(v.progress.fadedDoneAt);
+  assert.equal(e.getAssignment(a.id).learn.faded.length, 3);
+});
+
+test('a session stores warm-up cards and the weekly self-check is saved', () => {
+  const e = fresh();
+  const a = addTeacherTask(e);
+  const c = e.addCard({ assignmentId: a.id, front: 'Q', back: 'A' }, 'teacher', NOW);
+  e.startSession({ assignmentId: a.id, plannedMin: 5, warmupCardIds: [c.id] }, NOW);
+  e.tickSession(NOW + 5 * MIN, { onTask: true, appName: 'OnTask' });
+  e.authorizeRecall(NOW + 5 * MIN, 'completed');
+  const s = e.finishSession({ recallNote: 'One thing.', teachBack: 'My words.' }, NOW + 5 * MIN + 1000);
+  assert.deepEqual(s.warmupCardIds, [c.id]);
+  const d0 = e.derive(NOW + 6 * MIN);
+  e.saveWeeklyCheck(d0.weekly.weekStart, 'Phone in another room helped.', NOW + 6 * MIN);
+  const d = e.derive(NOW + 7 * MIN);
+  assert.equal(d.weekly.weekCheck.note, 'Phone in another room helped.');
+  assert.equal(d.weekly.thisWeek.plannedMinutes, 5);
+  assert.equal(Math.round(d.weekly.thisWeek.focusMinutes), 5);
+});
+
+test('planning shows overbooked days, no-due-date tasks and estimate differences', () => {
+  const e = fresh();
+  addTeacherTask(e, { title: 'Long one', dueAt: NOW + 3600000, steps: [{ id: 'a1', title: 'A', estimateMin: 60 }] });
+  addTeacherTask(e, { title: 'Second one', dueAt: NOW + 3600000, steps: [{ id: 'b1', title: 'B', estimateMin: 40 }] });
+  const self = e.saveAssignment({ title: 'Read notes', estimateMin: 15 }, 'student', NOW);
+  let d = e.derive(NOW + 1000);
+  assert.equal(d.plan.todayLoad.minutes, 100);
+  assert.equal(d.plan.todayLoad.overbooked, true);
+  assert.ok(d.plan.noDueDate.some(x => x.id === self.id));
+  e.startSession({ assignmentId: self.id, plannedMin: 5 }, NOW + 2000);
+  e.tickSession(NOW + 2000 + 5 * MIN, { onTask: true, appName: 'OnTask' });
+  e.authorizeRecall(NOW + 2000 + 5 * MIN, 'completed');
+  e.finishSession({ recallNote: 'One thing.', teachBack: 'My words.' }, NOW + 2000 + 5 * MIN + 1000);
+  d = e.derive(NOW + 2000 + 5 * MIN + 2000);
+  const v = d.tasks.find(x => x.id === self.id);
+  assert.equal(v.estimateDiffMin, -10);
+});
+
+test('deleting tasks respects who owns them', () => {
+  const e = fresh();
+  const a = addTeacherTask(e);
+  const self = e.saveAssignment({ title: 'My task' }, 'student', NOW);
+  assert.throws(() => e.deleteAssignment(a.id, 'student', NOW + 1000), /Only your own tasks/);
+  assert.throws(() => e.deleteAssignment(self.id, 'teacher', NOW + 1000), /Only class assignments/);
+  e.deleteAssignment(self.id, 'student', NOW + 2000);
+  assert.equal(e.state.assignments.some(x => x.id === self.id), false);
+  e.deleteAssignment(a.id, 'teacher', NOW + 3000);
+  assert.equal(e.state.assignments.some(x => x.id === a.id), false);
+});
+
+test('a fresh teacher workspace can import a student work pack on its own', () => {
+  const student = fresh();
+  const a = addTeacherTask(student);
+  student.addCard({ id: 'tc1', assignmentId: a.id, front: 'Q', back: 'A', reason: 'Why.' }, 'teacher', NOW);
+  student.startSession({ assignmentId: a.id, plannedMin: 5 }, NOW);
+  student.tickSession(NOW + 5 * MIN, { onTask: true, appName: 'OnTask' });
+  student.authorizeRecall(NOW + 5 * MIN, 'completed');
+  student.finishSession({ recallNote: 'I remember.', teachBack: 'My words.' }, NOW + 5 * MIN + 1000);
+  student.submitWork({ assignmentId: a.id, text: 'My answer.' }, NOW + 6 * MIN);
+  const work = student.exportWorkPack(NOW + 7 * MIN);
+  const teacher = fresh();
+  const summary = teacher.importWorkPack(work, NOW + 8 * MIN);
+  assert.equal(summary.assignments, 1);
+  assert.equal(summary.cards, 1);
+  assert.equal(summary.submissions, 1);
+  assert.equal(summary.sessions, 1);
+  const d = teacher.derive(NOW + 9 * MIN);
+  assert.equal(d.teacher.assignments.length, 1);
+  assert.equal(d.teacher.assignments[0].rows.length, 1);
+  assert.equal(d.teacher.assignments[0].rows[0].studentName, 'Shaurjesh');
+  assert.equal(teacher.state.cards.find(c => c.id === 'tc1').reason, 'Why.');
 });

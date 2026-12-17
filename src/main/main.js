@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, dialog, Menu, Tray, nativeImage, shell, session: electronSession } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, Menu, Tray, nativeImage, shell, session: electronSession, powerMonitor } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -105,9 +105,12 @@ function buildMenu() {
 function ensureFront() {
   if (!win || TEST_MODE) return;
   try {
+    if (win.isMinimized()) win.restore();
     if (!win.isVisible()) win.show();
     if (lockMode) {
+      // Re-assert the lock on every return: this also pulls OnTask back from another Space or a full-screen app.
       win.setAlwaysOnTop(true, 'screen-saver', 1);
+      try { win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true }); } catch (e) {}
       if (IS_MAC) app.focus({ steal: true });
       win.show();
       win.focus();
@@ -309,6 +312,18 @@ app.whenReady().then(() => {
   setupStudyWeb();
   registerIpc();
   createWindow();
+
+  if (!TEST_MODE) {
+    try {
+      powerMonitor.on('suspend', () => { if (service) service.handleSuspend(); });
+      powerMonitor.on('resume', () => { if (service) service.handleResume(); });
+    } catch (e) {}
+  }
+  app.on('before-quit', () => {
+    if (!service || service.hasActiveSession()) return;
+    const opts = guardOptions();
+    if (opts) { try { guard.removeGuard(opts); } catch (e) {} }
+  });
 
   app.on('activate', () => {
     if (!win) createWindow();

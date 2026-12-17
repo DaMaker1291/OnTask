@@ -22,8 +22,8 @@ function buildSeed(nowInput) {
   function addSelfTask(id, data, createdAt) {
     return e.saveAssignment(Object.assign({ id: id }, data), 'student', createdAt);
   }
-  function addCard(id, assignmentId, front, back, source) {
-    return e.addCard({ id: id, assignmentId: assignmentId, front: front, back: back }, source || 'teacher', now - 10 * DAY);
+  function addCard(id, assignmentId, front, back, reason, source) {
+    return e.addCard({ id: id, assignmentId: assignmentId, front: front, back: back, reason: reason || '' }, source || 'teacher', now - 10 * DAY);
   }
   function setProgress(cardId, p) {
     state.cardProgress[who + '::' + cardId] = Object.assign(Engine.helpers.defaultCardProgress(cardId, who), {
@@ -59,12 +59,17 @@ function buildSeed(nowInput) {
     learn: {
       explanation: "Priestley wrote the play in 1945, just after the Second World War. He sets it in 1912 to show a society that ignored its responsibilities. The Inspector speaks for Priestley. His final speech says that everyone is connected: 'We are members of one body.'",
       workedExample: "POINT: Priestley presents guilt as something that cannot be escaped. EVIDENCE: The Inspector warns that 'if men will not learn that lesson, then they will be taught it in fire and blood and anguish.' EXPLAIN: The noun 'fire' suggests destruction, and the audience knows two world wars follow. Priestley uses this to make the rich Birlings face the cost of ignoring other people. LINK: This teaches the audience that responsibility is shared.",
-      practice: 'Write your own PEEL paragraph about the Inspector’s final speech. Keep it to five sentences.'
+      practice: 'Write your own PEEL paragraph about the Inspector’s final speech. Keep it to five sentences.',
+      faded: [
+        { prompt: 'Finish this point: Priestley presents guilt as something that…', hint: 'Use the word “inescapable” or “shared”.' },
+        { prompt: 'Choose one quote and write the EVIDENCE sentence on its own.', hint: 'Start with “The Inspector warns that…” and use the exact words.' },
+        { prompt: 'Write the EXPLAIN sentence without looking at the worked example.', hint: 'Say what one key word suggests, then link it to the audience.' }
+      ]
     }
   }, now - 8 * DAY);
-  addCard('card_eng_1', 'task_eng', "What does the Inspector mean by 'We are members of one body'?", 'Everyone is connected. What one person does affects other people, so we are responsible for each other.');
-  addCard('card_eng_2', 'task_eng', 'Give one quote that shows Mr Birling only cares about profit.', "'A man has to mind his own business and look after himself and his own.'");
-  addCard('card_eng_3', 'task_eng', "What is Priestley's message about responsibility?", 'We are responsible for each other. Priestley uses the Inspector to warn that ignoring this leads to suffering and war.');
+  addCard('card_eng_1', 'task_eng', "What does the Inspector mean by 'We are members of one body'?", 'Everyone is connected. What one person does affects other people, so we are responsible for each other.', 'The phrase “one body” is a metaphor: one part cannot be hurt without the rest feeling it. That is why the Inspector says we share responsibility.');
+  addCard('card_eng_2', 'task_eng', 'Give one quote that shows Mr Birling only cares about profit.', "'A man has to mind his own business and look after himself and his own.'", 'Birling says this just before the Inspector arrives. “His own” shows he puts profit and family above the wider community.');
+  addCard('card_eng_3', 'task_eng', "What is Priestley's message about responsibility?", 'We are responsible for each other. Priestley uses the Inspector to warn that ignoring this leads to suffering and war.', 'Priestley wrote after two world wars. The Inspector’s warning about “fire and blood and anguish” links selfishness to real suffering.');
   setProgress('card_eng_1', { stage: 0, dueAt: now - 2 * 3600000, reviews: 2, lapses: 1, lastRating: 'again', lastReviewedAt: now - 1 * DAY, mistake: true, mistakeAt: now - 1 * DAY, daysAgo: 1 });
   setProgress('card_eng_2', { stage: 2, dueAt: now + 1 * DAY, reviews: 2, lapses: 0, lastRating: 'good', lastReviewedAt: now - 2 * DAY, mistake: false, mistakeAt: null, daysAgo: 2 });
   setProgress('card_eng_3', { stage: 3, dueAt: now + 4 * DAY, reviews: 3, lapses: 0, lastRating: 'good', lastReviewedAt: now - 3 * DAY, mistake: false, mistakeAt: null, daysAgo: 3 });
@@ -93,9 +98,9 @@ function buildSeed(nowInput) {
       practice: 'Factorise x² + 9x + 20. Then solve (x + 4)(x + 5) = 0.'
     }
   }, now - 7 * DAY);
-  addCard('card_math_1', 'task_math', 'Factorise x² + 7x + 12.', '(x + 3)(x + 4)');
-  addCard('card_math_2', 'task_math', 'In x² + bx + c, what two numbers do you need?', 'Two numbers that multiply to c and add to b.');
-  addCard('card_math_3', 'task_math', 'Solve x² − 5x + 6 = 0.', 'x = 2 or x = 3');
+  addCard('card_math_1', 'task_math', 'Factorise x² + 7x + 12.', '(x + 3)(x + 4)', '3 × 4 = 12 and 3 + 4 = 7. Expanding (x + 3)(x + 4) gives x² + 7x + 12, so the factors are correct.');
+  addCard('card_math_2', 'task_math', 'In x² + bx + c, what two numbers do you need?', 'Two numbers that multiply to c and add to b.', 'Expanding (x + p)(x + q) gives x² + (p + q)x + pq. So p + q = b and pq = c.');
+  addCard('card_math_3', 'task_math', 'Solve x² − 5x + 6 = 0.', 'x = 2 or x = 3', 'Factorise to (x − 2)(x − 3) = 0. A product is zero when either bracket is zero, so x = 2 or x = 3.');
   setProgress('card_math_1', { stage: 0, dueAt: now - 45 * MIN, reviews: 1, lapses: 0, lastRating: 'good', lastReviewedAt: now - 2 * DAY, mistake: false, daysAgo: 2 });
   setProgress('card_math_2', { stage: 0, dueAt: now - 1 * DAY + 10 * MIN, reviews: 2, lapses: 1, lastRating: 'again', lastReviewedAt: now - 1 * DAY, mistake: true, mistakeAt: now - 1 * DAY, daysAgo: 1 });
   setProgress('card_math_3', { stage: 2, dueAt: now + 2 * DAY, reviews: 2, lapses: 0, lastRating: 'good', lastReviewedAt: now - 1 * DAY, mistake: false, daysAgo: 1 });
@@ -119,10 +124,15 @@ function buildSeed(nowInput) {
     learn: {
       explanation: 'Enzymes are biological catalysts. Each enzyme has an optimum pH. If the pH is too high or too low, the active site changes shape and the enzyme is denatured.',
       workedExample: 'At pH 7, starch disappeared in 45 seconds. At pH 4 it took 190 seconds. At pH 10 it never disappeared. Conclusion: the optimum pH for amylase is around 7.',
-      practice: 'Explain why the enzyme did not work at pH 10. Use the word denatured.'
+      practice: 'Explain why the enzyme did not work at pH 10. Use the word denatured.',
+      faded: [
+        { prompt: 'Fill the gap: At pH 10 the active site changes ____, so the enzyme is ____.', hint: 'shape; denatured' },
+        { prompt: 'Write one sentence that links pH, active site shape and substrate.', hint: 'Start with “A high pH changes…”' },
+        { prompt: 'Explain why pH 7 gave the fastest reaction, without looking at the worked example.', hint: 'Mention optimum pH and the active site.' }
+      ]
     }
   }, now - 7 * DAY);
-  addCard('card_bio_1', 'task_bio', 'What happens to an enzyme when the pH is far from its optimum?', 'The active site changes shape. The enzyme is denatured, so the substrate no longer fits.');
+  addCard('card_bio_1', 'task_bio', 'What happens to an enzyme when the pH is far from its optimum?', 'The active site changes shape. The enzyme is denatured, so the substrate no longer fits.', 'pH changes the bonds holding the enzyme’s shape. The active site is specific, so a changed shape means the substrate cannot bind.');
   setProgress('card_bio_1', { stage: 2, dueAt: now + 4 * DAY, reviews: 2, lapses: 0, lastRating: 'good', lastReviewedAt: now - 2 * DAY, mistake: false, daysAgo: 2 });
   addReview('card_bio_1', 'task_bio', 'good', 2, 2, now + 4 * DAY, 1);
   e.setStepDone('task_bio', 'step_bio_1', true, now - 3 * DAY);
@@ -144,10 +154,15 @@ function buildSeed(nowInput) {
     learn: {
       explanation: 'Ionic bonds hold positive and negative ions in a giant lattice. Strong electrostatic forces of attraction between oppositely charged ions need a lot of energy to break.',
       workedExample: 'Sodium chloride has a high melting point because strong electrostatic forces between Na+ and Cl− ions in the giant ionic lattice need a lot of energy to overcome. It does not conduct when solid because the ions are fixed in place. When molten, the ions are free to move and carry charge.',
-      practice: 'Explain in one sentence why solid sodium chloride does not conduct electricity.'
+      practice: 'Explain in one sentence why solid sodium chloride does not conduct electricity.',
+      faded: [
+        { prompt: 'Fill the gap: In a solid, the ions are fixed in the ____, so they cannot ____.', hint: 'lattice; move' },
+        { prompt: 'Write one sentence about why molten sodium chloride conducts.', hint: 'Use the words “free to move” and “carry charge”.' },
+        { prompt: 'Explain both solid and molten behaviour in two sentences, without notes.', hint: 'Compare fixed ions with moving ions.' }
+      ]
     }
   }, now - 10 * DAY);
-  addCard('card_chem_1', 'task_chem', 'Why does sodium chloride conduct electricity when molten?', 'The ions are free to move, so they can carry charge through the liquid.');
+  addCard('card_chem_1', 'task_chem', 'Why does sodium chloride conduct electricity when molten?', 'The ions are free to move, so they can carry charge through the liquid.', 'In a solid, ions are fixed in the lattice. Melting breaks the lattice, so the charged ions can move and carry current.');
   setProgress('card_chem_1', { stage: 2, dueAt: now + 7 * DAY, reviews: 2, lapses: 0, lastRating: 'good', lastReviewedAt: now - 2 * DAY, mistake: false, daysAgo: 2 });
   addReview('card_chem_1', 'task_chem', 'good', 2, 2, now + 7 * DAY, 1);
   e.setStepDone('task_chem', 'step_chem_1', true, now - 5 * DAY);
@@ -169,10 +184,15 @@ function buildSeed(nowInput) {
     learn: {
       explanation: 'Charge, current and time are linked by Q = I × t. Q is charge in coulombs (C), I is current in amps (A), and t is time in seconds (s).',
       workedExample: 'A current of 2 A flows for 30 s. Charge Q = 2 × 30 = 60 C.',
-      practice: 'A current of 0.5 A flows for 2 minutes. Find the charge in coulombs. (Change minutes to seconds first.)'
+      practice: 'A current of 0.5 A flows for 2 minutes. Find the charge in coulombs. (Change minutes to seconds first.)',
+      faded: [
+        { prompt: 'What must you change before using Q = I × t if time is in minutes?', hint: 'Multiply minutes by 60 to get seconds.' },
+        { prompt: 'A current of 0.5 A flows for 120 s. Substitute into Q = I × t.', hint: 'Q = 0.5 × 120' },
+        { prompt: 'A current of 0.3 A flows for 4 minutes. Find Q without looking at the example.', hint: 'First change 4 minutes to seconds.' }
+      ]
     }
   }, now - 2 * DAY);
-  addCard('card_phys_1', 'task_phys', 'What is the equation linking charge, current and time?', 'Q = I × t (charge = current × time)');
+  addCard('card_phys_1', 'task_phys', 'What is the equation linking charge, current and time?', 'Q = I × t (charge = current × time)', 'Current is charge flowing each second (I = Q ÷ t). Rearranging gives Q = I × t, with Q in coulombs, I in amps and t in seconds.');
   setProgress('card_phys_1', { stage: 0, dueAt: now - 30 * MIN, reviews: 0, lapses: 0, lastRating: null, lastReviewedAt: null, mistake: false, daysAgo: 2 });
   addSelfTask('task_hist', {
     title: 'History: Cold War timeline', subject: 'History', priority: 'normal', dueAt: now + 5 * DAY,
@@ -184,10 +204,15 @@ function buildSeed(nowInput) {
     learn: {
       explanation: 'The Cold War was a time of tension between the capitalist West, led by the USA, and the communist East, led by the USSR. They never fought each other directly, but they competed for power and influence.',
       workedExample: '1948–49: The Berlin Blockade. Stalin cut off land routes to West Berlin. The West responded with the Berlin Airlift. This increased tension because it was the first major crisis of the Cold War.',
-      practice: 'Choose one event from your timeline. Write one sentence that explains how it made the USA and USSR trust each other less.'
+      practice: 'Choose one event from your timeline. Write one sentence that explains how it made the USA and USSR trust each other less.',
+      faded: [
+        { prompt: 'Name one Cold War event and the year it happened.', hint: 'Berlin Blockade, 1948–49.' },
+        { prompt: 'Write one sentence that says what happened in that event.', hint: 'Stalin cut off land routes to West Berlin.' },
+        { prompt: 'Explain how that event increased tension, without looking at the example.', hint: 'Say what each side did and how the other side reacted.' }
+      ]
     }
   }, now - 1 * DAY);
-  addCard('card_hist_1', 'task_hist', 'Which two sides faced each other in the Cold War?', 'The capitalist West (led by the USA) and the communist East (led by the USSR).');
+  addCard('card_hist_1', 'task_hist', 'Which two sides faced each other in the Cold War?', 'The capitalist West (led by the USA) and the communist East (led by the USSR).', 'The USA led the capitalist West and the USSR led the communist East. They competed for power but never fought each other directly.');
   setProgress('card_hist_1', { stage: 0, dueAt: now - 15 * MIN, reviews: 0, lapses: 0, lastRating: null, lastReviewedAt: null, mistake: false, daysAgo: 1 });
 
   e.addHelpRequest({ assignmentId: 'task_eng', text: 'I can find the quotes, but I am not sure how to explain what they show about guilt.' }, now - 2 * 3600000);
