@@ -6,11 +6,27 @@
   if (typeof module === 'object' && module.exports) {
     module.exports = factory([
       require('./lessons/maths'),
+      require('./lessons/maths-extra'),
       require('./lessons/sciences'),
+      require('./lessons/physics'),
+      require('./lessons/chemistry'),
+      require('./lessons/biology'),
       require('./lessons/english'),
+      require('./lessons/english-extra'),
       require('./lessons/humanities'),
+      require('./lessons/history-extra'),
+      require('./lessons/geography-extra'),
       require('./lessons/computing'),
-      require('./lessons/languages')
+      require('./lessons/computing-extra'),
+      require('./lessons/languages'),
+      require('./lessons/languages-extra'),
+      require('./lessons/religious-studies'),
+      require('./lessons/economics'),
+      require('./lessons/business'),
+      require('./lessons/psychology'),
+      require('./lessons/sociology'),
+      require('./lessons/music'),
+      require('./lessons/art')
     ]);
   } else {
     root.OnTaskLessonBank = factory(root.OnTaskLessonBankParts || []);
@@ -21,7 +37,13 @@
   const LEVELS = ['KS3', 'GCSE', 'A'];
   const LEVEL_LABELS = { KS3: 'KS3', GCSE: 'GCSE', A: 'A level' };
   const LEVEL_ALIASES = { KS3: ['ks3', 'key stage 3', 'year 7', 'year 8', 'year 9'], GCSE: ['gcse', 'key stage 4', 'year 10', 'year 11', 'igcse'], A: ['a level', 'a-level', 'alevel', 'a2', 'as level', 'as-level', 'bmo1', 'bmo', 'olympiad', 'year 12', 'year 13'] };
-  const CATEGORY_LABELS = { maths: 'Maths', sciences: 'Sciences', english: 'English', history: 'History', geography: 'Geography', computing: 'Computing', languages: 'Languages' };
+  const CATEGORY_LABELS = {
+    maths: 'Maths', sciences: 'Sciences', physics: 'Physics', chemistry: 'Chemistry', biology: 'Biology', english: 'English', 'english-language': 'English Language', 'english-literature': 'English Literature',
+    history: 'History', geography: 'Geography', computing: 'Computing', 'computer-science': 'Computer Science', languages: 'Languages', spanish: 'Spanish', french: 'French',
+    'religious-studies': 'Religious Studies', economics: 'Economics', business: 'Business Studies', psychology: 'Psychology', sociology: 'Sociology', music: 'Music', art: 'Art', custom: 'Class lessons', 'study-skills': 'Study Skills'
+  };
+  const CATEGORY_ORDER = ['maths', 'physics', 'chemistry', 'biology', 'sciences', 'english-language', 'english-literature', 'english', 'history', 'geography', 'computer-science', 'computing', 'spanish', 'french', 'languages', 'religious-studies', 'economics', 'business', 'psychology', 'sociology', 'music', 'art', 'study-skills', 'custom'];
+  const SUBJECT_LABELS = ['Mathematics', 'Physics', 'Chemistry', 'Biology', 'English Language', 'English Literature', 'History', 'Geography', 'Computer Science', 'Spanish', 'French', 'Religious Studies', 'Economics', 'Business Studies', 'Psychology', 'Sociology', 'Music', 'Art'];
 
   const LESSONS = [];
   const BY_ID = {};
@@ -44,7 +66,7 @@
   function lessonCount() { return LESSONS.length; }
 
   return {
-    LESSONS: LESSONS, BY_ID: BY_ID, LEVELS: LEVELS, LEVEL_LABELS: LEVEL_LABELS, LEVEL_ALIASES: LEVEL_ALIASES, CATEGORY_LABELS: CATEGORY_LABELS,
+    LESSONS: LESSONS, BY_ID: BY_ID, LEVELS: LEVELS, LEVEL_LABELS: LEVEL_LABELS, LEVEL_ALIASES: LEVEL_ALIASES, CATEGORY_LABELS: CATEGORY_LABELS, CATEGORY_ORDER: CATEGORY_ORDER, SUBJECT_LABELS: SUBJECT_LABELS,
     getLesson: getLesson, allLessons: allLessons, byCategory: byCategory, lessonCount: lessonCount
   };
 });

@@ -11,7 +11,7 @@ const UI = {
   studyWeb: { open: false, url: '', status: 'idle', message: '' },
   review: null, onboard: null, rulesDraft: null, taskEditResources: [], resourceFile: null,
   busy: false, lastFocusKey: null, teacherUnlockedDraft: null,
-  lessonLevel: 'GCSE', lessonError: '', lessonSummaryId: null
+  lessonLevel: 'GCSE', lessonError: '', lessonSummaryId: null, lessonQuery: '', lessonSubject: 'all'
 };
 const MS_MIN = 60000, MS_DAY = 86400000;
 
@@ -507,6 +507,30 @@ function lessonSummaryCardHtml(r, lessons) {
     (canRetry ? '<div class="lesson-summary-actions"><button type="button" class="btn btn-secondary btn-sm" data-action="startLessonById" data-lesson-id="' + attr(r.lessonId) + '">' + icon('rotate', 16) + 'Run this lesson again</button></div>' : '') +
     '</section>';
 }
+function lessonSourceLabel(src) {
+  return src === 'generated' ? 'Generated' : src === 'imported' ? 'Imported' : src === 'teacher' ? 'Class lesson' : src === 'pack' ? 'From pack' : '';
+}
+function lessonCardHtml(l, extraClass) {
+  const src = lessonSourceLabel(l.source);
+  return '<button type="button" class="lesson-card' + (extraClass ? ' ' + extraClass : '') + '" data-action="startLessonById" data-lesson-id="' + attr(l.id) + '"><span class="lesson-card-top"><span class="lesson-card-level">' + esc(l.levelLabel || lessonLevelLabel(l.level)) + '</span>' + (src ? '<span class="lesson-card-source' + (l.source === 'generated' ? ' is-gen' : '') + '">' + esc(src) + '</span>' : '') + '</span><span class="lesson-card-title">' + esc(l.title) + '</span><span class="lesson-card-sub">' + esc(l.subject) + ' · ' + l.stepCount + (l.stepCount === 1 ? ' step' : ' steps') + ' · about ' + Math.max(3, l.estimatedMin || 10) + ' min</span><span class="lesson-card-summary">' + esc(l.summary || '') + '</span><span class="lesson-card-go">Start lesson ' + icon('arrowRight', 15) + '</span></button>';
+}
+function lessonSearchHtml(q, level) {
+  const query = String(q == null ? '' : q).trim();
+  if (!query) return '';
+  const lessons = (S.snap && S.snap.derived && S.snap.derived.lessons) || [];
+  const L = window.OnTaskLesson;
+  const res = L && L.searchLessons ? L.searchLessons(lessons, query, level) : { matches: [], level: level };
+  const matches = (res.matches || []).filter(m => m.lesson && m.lesson.source !== 'generated');
+  const gen = window.OnTaskLessonGen ? window.OnTaskLessonGen.plan(query, level) : null;
+  const matchHtml = matches.length
+    ? '<div class="lesson-results-head"><p class="eyebrow">Lesson browser</p><h3 class="lesson-results-title">' + matches.length + (matches.length === 1 ? ' matching lesson' : ' matching lessons') + ' for “' + esc(query) + '”</h3>' + (res.levelNote ? '<p class="lesson-results-note">' + esc(res.levelNote) + '</p>' : '') + '</div><div class="lesson-grid lesson-results-grid">' + matches.map(m => lessonCardHtml(m.lesson)).join('') + '</div>'
+    : '<div class="lesson-results-head"><p class="eyebrow">Lesson browser</p><h3 class="lesson-results-title">No bank lesson matches “' + esc(query) + '” yet</h3><p class="lesson-results-note">You can still learn it now: generate a new lesson on this topic below.</p></div>';
+  let genHtml = '';
+  if (gen && gen.ok) {
+    genHtml = '<div class="lesson-gen-wrap"><button type="button" class="lesson-gen-card" data-action="generateLesson" data-topic="' + attr(query) + '"><span class="lesson-card-top"><span class="lesson-card-level">' + esc(gen.levelLabel) + '</span><span class="lesson-card-source is-gen">Generator</span></span><span class="lesson-card-title">Generate a new lesson on this topic</span><span class="lesson-card-sub">' + esc(gen.subjectLabel) + ' · ' + esc(gen.levelLabel) + ' · ' + esc(gen.generatorLabel) + '</span><span class="lesson-card-summary">' + esc(gen.matchLabel || '') + (gen.accuracyNote ? ' ' + esc(gen.accuracyNote) : '') + '</span><span class="lesson-card-go">' + icon('spark', 15) + ' Generate and start lesson ' + icon('arrowRight', 15) + '</span></button></div>';
+  }
+  return '<section class="lesson-results" aria-label="Lesson search results" aria-live="polite">' + matchHtml + genHtml + '</section>';
+}
 function lessonsView() {
   const d = S.snap.derived;
   const lessons = d.lessons || [];
@@ -514,30 +538,35 @@ function lessonsView() {
   const levels = (window.OnTaskLessonBank && window.OnTaskLessonBank.LEVELS) || ['KS3', 'GCSE', 'A'];
   const level = levels.includes(UI.lessonLevel) ? UI.lessonLevel : 'GCSE';
   const builtinCount = lessons.filter(l => l.source === 'builtin').length;
-  const customCount = lessons.length - builtinCount;
+  const customCount = lessons.filter(l => l.source !== 'builtin' && l.source !== 'generated').length;
   const summaryRecord = UI.lessonSummaryId ? history.find(r => r.id === UI.lessonSummaryId) : null;
   const head = pageHead('Lesson Lock', 'Learn a topic, start to finish', 'Type any topic in your own words. OnTask teaches it, marks your answers, re-teaches what is tricky, and locks the Mac to the lesson and Freebuff until you finish.');
   const examples = ['GCSE chemistry moles', 'fractions', 'Spanish preterite', 'the causes of World War One', 'Python loops', 'BMO1 number theory'];
   const levelPicker = '<div class="lesson-level-picker" role="group" aria-labelledby="lesson-level-label"><span class="field-label" id="lesson-level-label">Level</span><div class="level-options">' + levels.map(lv => '<button type="button" class="level-option' + (lv === level ? ' is-active' : '') + '" data-action="setLessonLevel" data-level="' + attr(lv) + '" aria-pressed="' + (lv === level) + '">' + esc(lessonLevelLabel(lv)) + '</button>').join('') + '</div></div>';
   const startCard = '<section class="card lesson-start-card" aria-labelledby="lesson-start-title">' +
     '<div class="lesson-start-copy"><p class="eyebrow">' + icon('spark', 15) + 'Start a lesson</p><h2 class="lesson-start-title" id="lesson-start-title">What do you want to learn?</h2>' +
-    '<p class="section-copy">Use your own words. Add a level if you want, like “GCSE chemistry moles” or “A level mechanics”. Default is GCSE.</p></div>' +
+    '<p class="section-copy">Type any topic in your own words. OnTask searches the ' + builtinCount + ' built-in lessons first. If none match, it generates a new lesson on the spot, with a clear note about how it was made. Add a level if you want, like “GCSE chemistry moles” or “A level mechanics”.</p></div>' +
     '<form class="lesson-start-form" data-form="startLesson" novalidate>' +
-      '<div class="field"><label for="lesson-topic">Topic</label><input class="input input-lg lesson-topic-input" id="lesson-topic" name="topic" type="text" maxlength="200" autocomplete="off" placeholder="For example: Spanish preterite" data-autofocus required></div>' +
+      '<div class="field"><label for="lesson-topic">Topic</label><input class="input input-lg lesson-topic-input" id="lesson-topic" name="topic" type="text" maxlength="200" autocomplete="off" placeholder="For example: Spanish preterite" value="' + attr(UI.lessonQuery || '') + '" data-input="lessonTopic" data-autofocus required></div>' +
       levelPicker +
       (UI.lessonError ? '<p class="form-error" role="alert">' + esc(UI.lessonError) + '</p>' : '<p class="form-error" role="alert" hidden></p>') +
-      '<div class="lesson-start-actions"><button type="submit" class="btn btn-primary btn-lg">' + icon('play', 18) + 'Start lesson</button><span class="form-hint">A lesson is 5 to 7 steps and takes about 10 minutes.</span></div>' +
+      '<div class="lesson-start-actions"><button type="submit" class="btn btn-primary btn-lg">' + icon('play', 18) + 'Start lesson</button><button type="button" class="btn btn-secondary btn-lg" data-action="importLessonFile">' + icon('file', 17) + 'Import lesson</button><span class="form-hint">Start uses the best match, or generates a lesson if none matches. Import adds a lesson from a JSON file.</span></div>' +
     '</form>' +
+    '<div id="lesson-search-results">' + lessonSearchHtml(UI.lessonQuery, level) + '</div>' +
     '<div class="lesson-examples"><p class="eyebrow">Try one</p><div class="lesson-example-row">' + examples.map(t => '<button type="button" class="lesson-example" data-action="lessonExample" data-topic="' + attr(t) + '">' + esc(t) + '</button>').join('') + '</div></div>' +
     '<div class="lesson-lock-note">' + icon('lock', 16) + '<p><strong>Lesson Lock:</strong> while a lesson runs, OnTask and Freebuff are the only apps allowed. Other apps close. Only the salted unlock code ends a lesson early. When the lesson is finished, the lock opens by itself.</p></div>' +
     '</section>';
-  // Library grouped by category
-  const order = ['maths', 'sciences', 'english', 'history', 'geography', 'computing', 'languages', 'custom'];
+  // Library grouped by subject category. Generated lessons stay in history and can be regenerated any time.
+  const libraryLessons = lessons.filter(l => l.source !== 'generated');
+  const order = (window.OnTaskLessonBank && window.OnTaskLessonBank.CATEGORY_ORDER) || ['maths', 'physics', 'chemistry', 'biology', 'english-language', 'english-literature', 'history', 'geography', 'computer-science', 'spanish', 'french', 'religious-studies', 'economics', 'business', 'psychology', 'sociology', 'music', 'art', 'study-skills', 'custom'];
   const groups = {};
-  lessons.forEach(l => { const c = l.category || 'custom'; (groups[c] = groups[c] || []).push(l); });
-  const cats = Object.keys(groups).sort((a, b) => { const ia = order.indexOf(a), ib = order.indexOf(b); return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.localeCompare(b); });
-  const library = '<section class="section lesson-library" aria-labelledby="lesson-library-title"><div class="section-head"><h2 class="section-title" id="lesson-library-title">Lesson library</h2><p class="section-note">' + builtinCount + ' built-in lessons work offline' + (customCount ? ' · ' + customCount + (customCount === 1 ? ' class lesson' : ' class lessons') + ' from your teacher' : '') + '.</p></div>' +
-    (cats.length ? cats.map(cat => '<div class="lesson-group"><div class="lesson-group-head"><h3 class="lesson-group-title">' + esc(lessonCategoryLabel(cat)) + '</h3><span class="lesson-group-count">' + groups[cat].length + (groups[cat].length === 1 ? ' lesson' : ' lessons') + '</span></div><div class="lesson-grid">' + groups[cat].map(l => '<button type="button" class="lesson-card" data-action="startLessonById" data-lesson-id="' + attr(l.id) + '"><span class="lesson-card-top"><span class="lesson-card-level">' + esc(l.levelLabel || lessonLevelLabel(l.level)) + '</span>' + (l.source !== 'builtin' ? '<span class="lesson-card-source">Class lesson</span>' : '') + '</span><span class="lesson-card-title">' + esc(l.title) + '</span><span class="lesson-card-sub">' + esc(l.subject) + ' · ' + l.stepCount + (l.stepCount === 1 ? ' step' : ' steps') + ' · about ' + Math.max(3, l.estimatedMin || 10) + ' min</span><span class="lesson-card-summary">' + esc(l.summary || '') + '</span><span class="lesson-card-go">Start lesson ' + icon('arrowRight', 15) + '</span></button>').join('') + '</div></div>').join('') : emptyState('No lessons yet.', 'Add a class lesson in Teacher view, or import a class pack with lessons.', '', 'book')) +
+  libraryLessons.forEach(l => { const c = l.category || 'custom'; (groups[c] = groups[c] || []).push(l); });
+  const catsAll = Object.keys(groups).sort((a, b) => { const ia = order.indexOf(a), ib = order.indexOf(b); return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.localeCompare(b); });
+  const subjectFilter = UI.lessonSubject && groups[UI.lessonSubject] ? UI.lessonSubject : 'all';
+  const cats = subjectFilter === 'all' ? catsAll : catsAll.filter(c => c === subjectFilter);
+  const subjectSelect = '<label class="lesson-subject-filter"><span class="field-label">Subject</span><select class="input lesson-subject-select" data-change="lessonSubject" aria-label="Show lessons by subject"><option value="all"' + (subjectFilter === 'all' ? ' selected' : '') + '>All subjects (' + libraryLessons.length + ')</option>' + catsAll.map(c => '<option value="' + attr(c) + '"' + (subjectFilter === c ? ' selected' : '') + '>' + esc(lessonCategoryLabel(c)) + ' (' + groups[c].length + ')</option>').join('') + '</select></label>';
+  const library = '<section class="section lesson-library" aria-labelledby="lesson-library-title"><div class="section-head lesson-library-head"><div><h2 class="section-title" id="lesson-library-title">Lesson library</h2><p class="section-note">' + builtinCount + ' built-in lessons work offline across 18 subjects' + (customCount ? ' · ' + customCount + (customCount === 1 ? ' class or imported lesson' : ' class or imported lessons') : '') + '.</p></div><div class="lesson-library-tools">' + subjectSelect + '<button type="button" class="btn btn-secondary btn-sm" data-action="importLessonFile">' + icon('file', 15) + 'Import lesson JSON</button></div></div>' +
+    (cats.length ? cats.map(cat => '<div class="lesson-group"><div class="lesson-group-head"><h3 class="lesson-group-title">' + esc(lessonCategoryLabel(cat)) + '</h3><span class="lesson-group-count">' + groups[cat].length + (groups[cat].length === 1 ? ' lesson' : ' lessons') + '</span></div><div class="lesson-grid">' + groups[cat].map(l => lessonCardHtml(l)).join('') + '</div></div>').join('') : emptyState('No lessons yet.', 'Add a class lesson in Teacher view, or import a class pack with lessons.', '', 'book')) +
     '</section>';
   const historyHtml = history.length ? '<section class="card lesson-history-card"><div class="card-head"><div><p class="eyebrow">Your lessons</p><h2 class="section-title">Recent lessons</h2></div></div><ul class="lesson-history-list">' + history.slice(0, 8).map(r => '<li class="lesson-history-row"><div class="lesson-history-main"><p class="lesson-history-title">' + esc(r.title) + '</p><p class="lesson-history-meta">' + esc(lessonLevelLabel(r.level)) + ' · ' + esc(fmtDate(r.endedAt, { weekday: 'short', day: 'numeric', month: 'short' })) + ' · ' + r.firstTryCorrect + ' of ' + r.totalQuestions + ' right first try · ' + esc(fmtLessonTime(r.seconds)) + '</p></div><span class="badge ' + (r.completed ? 'is-done' : 'is-wait') + '">' + (r.completed ? 'Completed' : 'Left early') + '</span>' + (lessons.some(l => l.id === r.lessonId) ? '<button type="button" class="btn btn-quiet btn-sm" data-action="startLessonById" data-lesson-id="' + attr(r.lessonId) + '">Again</button>' : '') + '</li>').join('') + '</ul></section>' : '';
   const side = '<aside class="lessons-side" aria-label="Lesson summary and history">' +
@@ -648,7 +677,7 @@ function teacherView() {
     mainHtml = '<div class="card marking-panel"><div class="marking-head"><div><p class="eyebrow">' + esc(selected.subject || 'Classwork') + ' · ' + esc(fmtDue(selected.dueAt, now)) + ' · ' + priorityLabel(selected.priority) + '</p><h2 class="marking-title">' + esc(selected.title) + '</h2><p class="marking-meta">' + selected.rows.length + (selected.rows.length === 1 ? ' student' : ' students') + ' with activity · ' + selected.doneCount + ' done · ' + selected.estimateMin + ' min planned</p></div><button type="button" class="btn btn-secondary" data-action="openTeacherTask" data-task-id="' + attr(selected.id) + '">' + icon('book', 18) + 'Lesson & cards</button></div>' +
       (rowsHtml ? '<div class="student-rows" role="group" aria-label="Students">' + rowsHtml + '</div>' : '') + detail + '</div>';
   }
-  const customLessons = (d.lessons || []).filter(l => l.source !== 'builtin');
+  const customLessons = (d.lessons || []).filter(l => l.source === 'teacher' || l.source === 'imported' || l.source === 'pack');
   const classLessonsHtml = '<section class="card teacher-lessons"><div class="card-head"><div><p class="eyebrow">Lesson Lock</p><h2 class="section-title">Class lessons</h2></div><button type="button" class="btn btn-secondary btn-sm" data-action="newLesson">' + icon('plus', 15) + 'New lesson</button></div>' +
     '<p class="section-copy">Class lessons appear in every student’s Lessons library and travel in your class pack. Each one teaches in short steps, asks real marked questions and re-teaches wrong answers. No AI or internet is needed.</p>' +
     (customLessons.length ? '<ul class="class-lesson-list">' + customLessons.map(l => '<li class="class-lesson-row"><div class="class-lesson-main"><p class="class-lesson-title">' + esc(l.title) + '</p><p class="class-lesson-meta">' + esc(l.subject) + ' · ' + esc(l.levelLabel || lessonLevelLabel(l.level)) + ' · ' + l.stepCount + (l.stepCount === 1 ? ' step' : ' steps') + '</p></div><button type="button" class="btn btn-quiet btn-sm" data-action="editLesson" data-lesson-id="' + attr(l.id) + '">' + icon('edit', 15) + 'Edit</button><button type="button" class="btn btn-quiet btn-sm" data-action="deleteLesson" data-lesson-id="' + attr(l.id) + '">' + icon('trash', 15) + 'Delete</button></li>').join('') + '</ul>' : '<p class="muted-copy">No class lessons yet. Add one with a short explanation, a worked example, a marked question per step, a recap and a final check.</p>') + '</section>';

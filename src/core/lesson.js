@@ -120,7 +120,7 @@
     const l = raw || {};
     const steps = (Array.isArray(l.steps) ? l.steps : []).map(normalizeStep).filter(function (s) { return s && s.question; }).slice(0, 8);
     const level = normLevel(l.level);
-    const source = l.source === 'teacher' || l.source === 'pack' ? l.source : (o.source || 'builtin');
+    const source = ['teacher', 'pack', 'generated', 'imported'].includes(l.source) ? l.source : (o.source || 'builtin');
     let keywords = (Array.isArray(l.keywords) ? l.keywords : String(l.keywords || '').split(/[,;\n]+/)).map(function (k) { return str(k, 80).toLowerCase(); }).filter(Boolean);
     keywords = Array.from(new Set(keywords)).slice(0, 24);
     const recapRaw = l.recap || {};
@@ -136,6 +136,8 @@
       summary: str(l.summary, 600),
       estimatedMin: Math.max(3, Math.min(90, Math.round(Number(l.estimatedMin) || (steps.length * 3 + 4)))),
       source: source,
+      generator: str(l.generator, 80),
+      accuracyNote: str(l.accuracyNote, 600),
       steps: steps,
       recap: { points: points.length ? points : ['Remember the key idea from each step.'] },
       finalCheck: normalizeQuestion(l.finalCheck || l.finalQuestion || (steps.length ? steps[steps.length - 1].question : null), 'final check'),
@@ -241,11 +243,22 @@
 
   function customLessonsFromState(state) {
     const custom = Array.isArray(state && state.customLessons) ? state.customLessons : [];
-    return custom.map(function (l) { try { return cleanLesson(l, { source: l.source === 'pack' ? 'pack' : 'teacher' }); } catch (e) { return null; } }).filter(Boolean);
+    return custom.map(function (l) { try { return cleanLesson(l, { source: ['teacher', 'pack', 'generated', 'imported'].includes(l.source) ? l.source : 'teacher' }); } catch (e) { return null; } }).filter(Boolean);
+  }
+  function searchLessons(lessons, query, level) {
+    const list = (Array.isArray(lessons) ? lessons : []).filter(Boolean);
+    const text = str(query, 200);
+    if (!text) return { query: '', level: normLevel(level), matches: [], levelFallback: false, levelLabelNote: '' };
+    const explicit = levelFromQuery(text);
+    const chosen = explicit || normLevel(level);
+    const scored = list.map(function (l) { return { lesson: l, score: scoreLesson(l, text, chosen), level: normLevel(l.level) }; }).filter(function (x) { return x.score >= 4; });
+    scored.sort(function (a, b) { return b.score - a.score || (a.lesson.title || '').localeCompare(b.lesson.title || ''); });
+    const matches = scored.slice(0, 8);
+    return { query: text, level: chosen, matches: matches, levelNote: explicit ? 'Level read from your topic: ' + levelLabel(explicit) + '.' : '' };
   }
   function allAvailableLessons(customLessons) {
     const bankList = bank ? bank.allLessons().map(function (l) { return cleanLesson(l, { source: 'builtin' }); }) : [];
-    const custom = (Array.isArray(customLessons) ? customLessons : []).map(function (l) { try { return cleanLesson(l, { source: l.source === 'pack' ? 'pack' : 'teacher' }); } catch (e) { return null; } }).filter(Boolean);
+    const custom = (Array.isArray(customLessons) ? customLessons : []).map(function (l) { try { return cleanLesson(l, { source: ['teacher', 'pack', 'generated', 'imported'].includes(l.source) ? l.source : 'teacher' }); } catch (e) { return null; } }).filter(Boolean);
     const out = []; const seen = {};
     custom.concat(bankList).forEach(function (l) { if (!seen[l.id]) { seen[l.id] = true; out.push(l); } });
     return out;
@@ -471,7 +484,7 @@
     LEVELS: LEVELS, LEVEL_LABELS: LEVEL_LABELS, MAX_TRIES: MAX_TRIES,
     normLevel: normLevel, levelLabel: levelLabel, normalizeText: normalizeText, stripPunctTight: stripPunctTight, parseNumber: parseNumber,
     normalizeQuestion: normalizeQuestion, normalizeStep: normalizeStep, cleanLesson: cleanLesson, hashLesson: hashLesson,
-    resolveTopic: resolveTopic, levelFromQuery: levelFromQuery, customLessonsFromState: customLessonsFromState, allAvailableLessons: allAvailableLessons,
+    resolveTopic: resolveTopic, searchLessons: searchLessons, scoreLesson: scoreLesson, levelFromQuery: levelFromQuery, customLessonsFromState: customLessonsFromState, allAvailableLessons: allAvailableLessons,
     totalSteps: totalSteps, currentStepNumber: currentStepNumber, stepLabelFor: stepLabelFor, currentQuestion: currentQuestion, currentStep: currentStep,
     createSession: createSession, markAnswer: markAnswer, submitAnswer: submitAnswer, advance: advance, summary: summary, cleanHistoryRecord: cleanHistoryRecord,
     displayAnswer: displayAnswer

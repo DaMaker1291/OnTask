@@ -106,6 +106,14 @@ const GROUPS = [
     ['72-lesson-early-end', 'Lessons: early end with the unlock code saved as left early'],
     ['74-lesson-editor', 'Teacher: class lesson editor with teach steps, answer keys and mark scheme'],
     ['73-teacher-class-lessons', 'Teacher: class lessons listed, carried in class packs']
+  ]],
+  ['Lesson browser, generator and more subjects', [
+    ['75-lesson-browser-search', 'Lesson browser: matching bank lessons with subject and level labels'],
+    ['76-lesson-browser-generate', 'Lesson browser: no bank match offers a generated lesson with an honest scope note'],
+    ['77-generated-lesson', 'Generated lesson: Lesson Lock teaches a topic outside the bank and shows the offline limit'],
+    ['78-lesson-history', 'History lesson: built-in lesson in Lesson Lock'],
+    ['79-lesson-spanish', 'Spanish lesson: built-in lesson in Lesson Lock'],
+    ['80-lesson-geography', 'Geography lesson: built-in lesson in Lesson Lock']
   ]]
 ];
 // Lesson flow at every size and theme: 320, 390, 900 and 1920 px in light and dark.

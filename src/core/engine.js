@@ -3,9 +3,9 @@
  * No Electron, no file access, no network.
  */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('./srs'), require('./lesson'));
-  else root.OnTaskEngine = factory(root.OnTaskSrs, root.OnTaskLesson);
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (srs, Lesson) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./srs'), require('./lesson'), require('./lesson-gen'));
+  else root.OnTaskEngine = factory(root.OnTaskSrs, root.OnTaskLesson, root.OnTaskLessonGen);
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (srs, Lesson, LessonGen) {
   'use strict';
 
   const DAY = srs.DAY;
@@ -390,8 +390,9 @@
     state.activeSession = raw.activeSession && typeof raw.activeSession === 'object' ? raw.activeSession : null;
     state.customLessons = (Array.isArray(raw.customLessons) ? raw.customLessons : []).map(function (l) {
       try {
-        const lesson = Lesson.cleanLesson(l, { source: l && l.source === 'pack' ? 'pack' : 'teacher' });
-        lesson.source = 'teacher';
+        const src = ['teacher', 'pack', 'generated', 'imported'].includes(l && l.source) ? l.source : 'teacher';
+        const lesson = Lesson.cleanLesson(l, { source: src });
+        lesson.source = src;
         return lesson;
       } catch (e) { return null; }
     }).filter(Boolean);
@@ -969,11 +970,25 @@
         lesson = this.getLessonById(String(x.lessonId));
         if (!lesson) throw new Error('That lesson was not found. It may have been removed.');
       } else {
-        const res = this.resolveLesson(x.topic, x.level);
-        if (!res.ok) throw new Error(res.error || 'No lesson matches that topic yet.');
-        lesson = res.lesson;
-        note = res.note || '';
-        requestedLevel = res.requestedLevel || requestedLevel;
+        const topic = String(x.topic == null ? '' : x.topic).trim();
+        const res = x.generate ? { ok: false } : this.resolveLesson(topic, x.level);
+        if (res.ok) {
+          lesson = res.lesson;
+          note = res.note || '';
+          requestedLevel = res.requestedLevel || requestedLevel;
+        } else {
+          if (!topic) throw new Error('Type a topic first, for example “GCSE chemistry moles” or “fractions”.');
+          let generated;
+          try { generated = LessonGen.generateLesson(topic, x.level, { now: t, seed: x.seed }); }
+          catch (e) { throw new Error((e && e.message) || 'Could not generate a lesson for that topic.'); }
+          if (this.state.customLessons.some(function (l) { return l.id === generated.id; })) generated.id = (generated.id.slice(0, 60) + '-' + uid('g').slice(-6)).slice(0, 80);
+          generated.source = 'generated';
+          this.state.customLessons.push(generated);
+          lesson = generated;
+          const plan = LessonGen.plan(topic, x.level);
+          note = (x.generate ? 'Generated a new lesson on this topic' : 'No bank lesson matched, so OnTask generated one') + ': ' + ((plan && plan.generatorLabel) || 'OnTask generator') + '.';
+          requestedLevel = generated.level || requestedLevel;
+        }
       }
       const plannedMin = Math.max(3, Math.min(180, Math.round(lesson.estimatedMin || 12)));
       const lessonSession = Lesson.createSession(lesson, t, { levelNote: note, requestedLevel: requestedLevel, topic: x.topic || lesson.title });
@@ -1007,7 +1022,8 @@
         sessionId: active.id, mode: 'lesson', lessonId: lesson.id, title: lesson.title, subject: lesson.subject, level: lesson.level, levelLabel: Lesson.levelLabel(lesson.level),
         stage: s.stage, stageLabel: Lesson.stepLabelFor(s), stepNumber: Lesson.currentStepNumber(s, lesson), totalSteps: Lesson.totalSteps(lesson),
         stepIndex: s.stepIndex, tries: s.tries, maxTries: Lesson.MAX_TRIES, lastFeedback: s.lastFeedback ? clone(s.lastFeedback) : null,
-        reminder: s.lastReminder || '', levelNote: s.levelNote || '', lessonHash: lesson.contentHash || ''
+        reminder: s.lastReminder || '', levelNote: s.levelNote || '', lessonHash: lesson.contentHash || '',
+        source: lesson.source || 'builtin', generator: lesson.generator || '', accuracyNote: lesson.accuracyNote || ''
       };
     }
     submitLessonAnswer(raw, now) {
@@ -1075,6 +1091,28 @@
       this.state.customLessons = this.state.customLessons.filter(function (l) { return l.id !== id; });
       this.touch(t);
       return { id: id };
+    }
+    importLesson(input, now) {
+      const t = nowMs(now);
+      if (this.state.activeSession) throw new Error('Finish or end the current session or lesson before importing a lesson.');
+      let raw = input;
+      if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+        if (raw.format === 'ontask-lesson' && raw.lesson && typeof raw.lesson === 'object') raw = raw.lesson;
+        else if (raw.lesson && typeof raw.lesson === 'object' && !raw.steps) raw = raw.lesson;
+      }
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('That file is not an OnTask lesson JSON file.');
+      if (!raw.title || !String(raw.title).trim()) throw new Error('The lesson JSON needs a title.');
+      if (!Array.isArray(raw.steps) || !raw.steps.length) throw new Error('The lesson JSON needs at least one teaching step.');
+      let clean;
+      try { clean = Lesson.cleanLesson(Object.assign({}, raw, { source: 'imported' }), { source: 'imported' }); }
+      catch (e) { throw new Error((e && e.message) || 'That lesson JSON is not valid.'); }
+      clean.source = 'imported';
+      clean.id = clean.id && !this.getLessonById(clean.id) ? clean.id : uid('lesson');
+      clean.createdAt = Number(raw.createdAt) || t;
+      clean.updatedAt = t;
+      this.state.customLessons.push(clean);
+      this.touch(t);
+      return clean;
     }
 
     // ----- Pack export and import -----
@@ -1530,7 +1568,7 @@
         plan: { dueToday: dueToday, overdue: overdue, revisionsToday: revisionsToday, openTasks: openTasks, noDueDate: noDueDate, todayLoad: todayLoad, dayLoad: dayLoadMap, nextUp: openTasks.filter(function (v) { return !rec || v.id !== rec.task.id; }).sort(function (a, b) { const ad = a.dueAt == null ? Infinity : a.dueAt; const bd = b.dueAt == null ? Infinity : b.dueAt; return ad - bd || (b.priority === 'high' ? 1 : 0) - (a.priority === 'high' ? 1 : 0); }), eveningReview: eveningReview },         weekly: { thisWeek: thisWeek, prevWeek: prevWeek, days: days, weekStart: weekStart, focusByDate: focusByDate, reviewsByDate: reviewsByDate, weekCheck: weeklyCheck },
         teacher: { assignments: teacherRows, students: students, helpRequests: helpRequests },
         lessons: this.availableLessons().map(function (l) {
-          return { id: l.id, title: l.title, subject: l.subject, category: l.category, level: l.level, levelLabel: Lesson.levelLabel(l.level), source: l.source, estimatedMin: l.estimatedMin, stepCount: l.steps.length, summary: l.summary };
+          return { id: l.id, title: l.title, subject: l.subject, category: l.category, level: l.level, levelLabel: Lesson.levelLabel(l.level), source: l.source, generator: l.generator || '', accuracyNote: l.accuracyNote || '', estimatedMin: l.estimatedMin, stepCount: l.steps.length, summary: l.summary };
         }),
         lessonHistory: this.state.lessonSessions.filter(function (r) { return r.studentName === who; }).sort(function (a, b) { return b.endedAt - a.endedAt; }).slice(0, 40)
       };

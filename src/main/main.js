@@ -264,6 +264,14 @@ function registerIpc() {
         const summary = service.importPack(pack);
         return { ok: true, value: { canceled: false, summary: summary, fileName: path.basename(res.filePaths[0]) } };
       }
+      if (method === 'importLessonFile') {
+        const res = await dialog.showOpenDialog(win, { title: 'Import OnTask lesson', properties: ['openFile'], filters: [{ name: 'OnTask lesson JSON', extensions: ['json', 'ontask'] }] });
+        if (res.canceled || !res.filePaths || !res.filePaths[0]) return { ok: true, value: { canceled: true } };
+        let data;
+        try { data = JSON.parse(fs.readFileSync(res.filePaths[0], 'utf8')); } catch (e) { throw new Error('That lesson file is not valid JSON.'); }
+        const lesson = service.importLesson(data);
+        return { ok: true, value: { canceled: false, lesson: lesson, fileName: path.basename(res.filePaths[0]) } };
+      }
       if (method === 'openExternal') {
         const url = Engine.helpers.normalizeUrl(a[0]);
         if (!url) throw new Error('That link does not look right.');
@@ -300,7 +308,7 @@ function registerIpc() {
     if (!TEST_MODE) return { ok: false, error: 'Test hooks are off.' };
     const a = Array.isArray(args) ? args : [];
     try {
-      const map = { advance: 'testAdvance', setFront: 'testSetFront', getFront: 'testGetFront', adapterLog: 'testAdapterLog', exportPackTo: 'testExportPackTo', importPackFrom: 'testImportPackFrom', setTeacherUnlocked: 'testSetTeacherUnlocked', getDerived: 'testGetDerived' };
+      const map = { advance: 'testAdvance', setFront: 'testSetFront', getFront: 'testGetFront', adapterLog: 'testAdapterLog', exportPackTo: 'testExportPackTo', importPackFrom: 'testImportPackFrom', importLessonFrom: 'testImportLessonFrom', setTeacherUnlocked: 'testSetTeacherUnlocked', getDerived: 'testGetDerived' };
       const fn = map[method];
       if (!fn) throw new Error('Unknown test hook.');
       const value = await service[fn](...a);

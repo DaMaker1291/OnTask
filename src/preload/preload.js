@@ -6,7 +6,7 @@ const METHODS = [
   'updatePreferences', 'applyRestrictions', 'addBlockedSite', 'saveAssignment', 'deleteAssignment', 'setStepDone', 'setLearnDone', 'setSelfTaskDone', 'saveWeeklyCheck',
   'addCard', 'updateCard', 'deleteCard', 'reviewCard', 'resolveMistake', 'setCardConfusing', 'resolveReteach', 'submitWork', 'markSubmission', 'addHelpRequest', 'resolveHelp',
   'startSession', 'finishSession', 'openAllowedApp', 'recordBlockedSite', 'clearWarning', 'exportPack', 'importPack', 'saveResource', 'openExternal', 'saveSubmissionFile',
-  'startLesson', 'submitLessonAnswer', 'advanceLesson', 'finishLesson', 'saveLesson', 'deleteLesson'
+  'startLesson', 'submitLessonAnswer', 'advanceLesson', 'finishLesson', 'saveLesson', 'deleteLesson', 'importLessonFile'
 ];
 const api = {};
 METHODS.forEach((method) => {
@@ -28,7 +28,7 @@ api.onTick = (cb) => {
 };
 
 if (process.argv.includes('--ontask-test')) {
-  const testMethods = ['advance', 'setFront', 'getFront', 'adapterLog', 'exportPackTo', 'importPackFrom', 'setTeacherUnlocked', 'getDerived'];
+  const testMethods = ['advance', 'setFront', 'getFront', 'adapterLog', 'exportPackTo', 'importPackFrom', 'importLessonFrom', 'setTeacherUnlocked', 'getDerived'];
   api.test = {};
   testMethods.forEach((method) => {
     api.test[method] = async (...args) => {

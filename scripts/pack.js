@@ -15,7 +15,7 @@ const ELECTRON_VERSION = require(path.join(ROOT, 'node_modules', 'electron', 'pa
 
 const IGNORE = [
   /^\/out($|\/)/, /^\/tests($|\/)/, /^\/scripts($|\/)/, /^\/docs($|\/)/, /^\/\.tools($|\/)/, /^\/\.git($|\/)/,
-  /^\/node_modules($|\/)/, /^\/README\.md$/, /^\/package-lock\.json$/, /^\/\.gitignore$/
+  /^\/node_modules($|\/)/, /^\/files($|\/)/, /^\/README\.md$/, /^\/package-lock\.json$/, /^\/\.gitignore$/
 ];
 
 function zipDir(srcDir, zipPath) {

@@ -19,6 +19,12 @@ const { _electron: electron } = require('playwright-core');
   await page.locator('[data-action="go"][data-view="lessons"]').first().click();
   await page.waitForFunction(() => document.body.innerText.includes('Lesson library'), null, { timeout: 10000 });
   const libraryCount = await page.locator('.lesson-card').count();
+  // Round 6: the browser offers a generated lesson for a topic outside the bank.
+  await page.locator('#lesson-topic').fill('Cuban Missile Crisis');
+  await page.waitForSelector('.lesson-gen-card', { timeout: 8000 });
+  const genText = (await page.locator('.lesson-gen-card').innerText()).replace(/\s+/g, ' ').slice(0, 180);
+  console.log('PACKAGED_GENERATOR_CARD ' + genText);
+  if (libraryCount < 150) { console.error('PACKAGED_FAIL library too small: ' + libraryCount); process.exit(1); }
   await page.locator('#lesson-topic').fill('GCSE chemistry moles');
   await page.locator('form[data-form="startLesson"] button[type="submit"]').click();
   await page.waitForSelector('.lesson-lock', { timeout: 12000 });

@@ -902,6 +902,138 @@ async function main() {
     } finally { await lApp.close(); }
   });
 
+  await test('lesson browser: matches bank lessons, generates a new topic, keeps the lock with Freebuff, and imports a lesson JSON', async () => {
+    const { app: bApp, page: bPage, dataDir: bDir, errors: bErrors } = await launch({ seed: true });
+    try {
+      await bPage.waitForSelector('.app-shell');
+      await click(bPage, '[data-action="go"][data-view="lessons"]');
+      await waitText(bPage, 'built-in lessons work offline');
+      await waitText(bPage, 'across 18 subjects');
+      const libraryCards = await bPage.locator('.lesson-card').count();
+      assert.ok(libraryCards >= 150, 'library should show at least 150 built-in lessons, got ' + libraryCards);
+      assert.ok(await bPage.locator('[data-action="importLessonFile"]').first().isVisible(), 'Import lesson button should be visible');
+      // Live browser shows matching bank lessons with subject and level labels
+      await fill(bPage, '#lesson-topic', 'GCSE history Cold War');
+      await bPage.waitForSelector('.lesson-results .lesson-card', { timeout: 8000 });
+      const resText = await bPage.locator('.lesson-results').innerText();
+      assert.match(resText, /matching lesson/i, 'browser should say how many lessons match');
+      assert.match(resText, /History/, 'browser results should show subject label');
+      assert.match(resText, /GCSE/, 'browser results should show level label');
+      await shot(bPage, '75-lesson-browser-search');
+      // Topic not in the bank offers a generated lesson with an honest label
+      await fill(bPage, '#lesson-topic', 'underwater basket weaving');
+      await bPage.waitForSelector('.lesson-gen-card', { timeout: 8000 });
+      await waitText(bPage, 'No bank lesson matches');
+      const genText = await bPage.locator('.lesson-gen-card').innerText();
+      assert.match(genText, /Generate a new lesson on this topic/i);
+      assert.match(genText, /Study frame/i);
+      assert.match(genText, /No subject or curated facts/i, 'generator card should state the offline limit');
+      await shot(bPage, '76-lesson-browser-generate');
+      await click(bPage, '.lesson-gen-card');
+      await bPage.waitForSelector('.lesson-lock', { timeout: 10000 });
+      await waitText(bPage, 'Underwater basket weaving');
+      await waitText(bPage, 'Generated');
+      await waitText(bPage, 'No subject or curated facts');
+      await bPage.waitForSelector('.ll-gen-note', { timeout: 8000 });
+      let snap = await bPage.evaluate(async () => await window.ontask.getSnapshot());
+      assert.equal(snap.flags.phase, 'locked');
+      assert.equal(snap.flags.lessonActive, true);
+      assert.equal(snap.activeLesson.lesson.source, 'generated');
+      assert.equal(snap.activeLesson.view.source, 'generated');
+      assert.match(snap.activeLesson.view.generator, /^study-frame:/);
+      assert.ok(snap.activeLesson.view.accuracyNote.length > 20);
+      assert.ok(snap.data.customLessons.some(l => l.id === snap.activeLesson.lesson.id && l.source === 'generated'), 'generated lesson should be saved in state');
+      await shot(bPage, '77-generated-lesson');
+      // Freebuff stays allowed and opening it does not end the lesson
+      await bPage.evaluate(() => window.ontask.test.setFront({ name: 'Freebuff', bundleId: 'com.freebuff.app', pid: 7101 }));
+      await bPage.waitForTimeout(500);
+      assert.ok(await bPage.locator('.lesson-lock').isVisible(), 'lesson lock should stay after Freebuff opens');
+      snap = await bPage.evaluate(async () => await window.ontask.getSnapshot());
+      assert.equal(snap.flags.phase, 'locked');
+      assert.equal(snap.flags.lessonActive, true);
+      // End the generated lesson with the unlock code
+      await click(bPage, '.ll-end-link');
+      await bPage.waitForSelector('.lock-dialog');
+      await click(bPage, '[data-action="lockOpenUnlock"]');
+      await bPage.waitForSelector('#unlock-code');
+      await fill(bPage, '#unlock-code', CODE);
+      await click(bPage, 'form[data-form="unlockSession"] button[type="submit"]');
+      await bPage.waitForSelector('.lessons-page', { timeout: 10000 });
+      await waitText(bPage, 'Lesson ended early');
+      const hist = await bPage.evaluate(async () => (await window.ontask.getSnapshot()).data.lessonSessions);
+      assert.equal(hist.length, 1);
+      assert.equal(hist[0].title, 'Topic study: Underwater basket weaving');
+      assert.equal(hist[0].endReason, 'unlocked');
+      // Import a lesson JSON through the app hook and run it from the library
+      const importPath = path.join(bDir, 'imported-lesson.json');
+      fs.writeFileSync(importPath, JSON.stringify({
+        format: 'ontask-lesson',
+        lesson: {
+          title: 'Imported Roman Roads', subject: 'History', level: 'KS3', category: 'history',
+          summary: 'How Roman roads helped the empire move troops and trade.', keywords: ['romans', 'roads'],
+          steps: [{
+            title: 'Why build roads?', teach: 'Roman roads were straight, well drained and built by soldiers so troops could march quickly and trade could move safely.',
+            example: 'Watling Street ran from Dover towards London and the west, helping the Romans control Britain.',
+            question: { type: 'typed', prompt: 'Which Roman road ran from Dover towards London and the west?', answer: 'Watling Street', why: 'Watling Street was a major Roman road in Britain.', reteach: 'Its name starts with W and is one of the most famous Roman roads in Britain.' }
+          }],
+          recap: { points: ['Roman roads were straight and well drained.', 'Watling Street was a major Roman road in Britain.'] },
+          finalCheck: { type: 'choice', prompt: 'Why did the Romans build roads?', options: ['To help troops move quickly and trade', 'To store grain', 'To make rivers flow faster'], answer: 0, why: 'Roads helped troops and trade move safely.', reteach: 'Think about soldiers marching and goods travelling.' }
+        }
+      }));
+      const impRes = await bPage.evaluate((p) => window.ontask.test.importLessonFrom(p), importPath);
+      assert.ok(impRes && impRes.lesson && impRes.lesson.lessonId, 'import should return the new lesson');
+      await bPage.waitForSelector('.lesson-card:has-text("Imported Roman Roads")', { timeout: 10000 });
+      await waitText(bPage, 'Imported');
+      await click(bPage, '.lesson-card:has-text("Imported Roman Roads")');
+      await bPage.waitForSelector('.lesson-lock', { timeout: 10000 });
+      await waitText(bPage, 'Step 1 of');
+      await finishLessonFlow(bPage);
+      await bPage.waitForSelector('.ll-done');
+      await click(bPage, '[data-action="lessonFinish"]');
+      await bPage.waitForSelector('.lessons-page', { timeout: 10000 });
+      const hist2 = await bPage.evaluate(async () => (await window.ontask.getSnapshot()).data.lessonSessions);
+      assert.equal(hist2.length, 2);
+      const importedRecord = hist2.find(r => r.title === 'Imported Roman Roads');
+      assert.ok(importedRecord, 'imported lesson should be saved in history');
+      assert.equal(importedRecord.completed, true);
+      assert.deepEqual(bErrors, []);
+    } finally { await bApp.close(); }
+  });
+
+  await test('subject lessons: History, Spanish and Geography lessons run end to end from the browser', async () => {
+    const { app: sApp, page: sPage, errors: sErrors } = await launch({ seed: true });
+    try {
+      await sPage.waitForSelector('.app-shell');
+      await click(sPage, '[data-action="go"][data-view="lessons"]');
+      await waitText(sPage, 'built-in lessons work offline');
+      const runs = [
+        { topic: 'GCSE history Cold War', subject: 'History', shot: '78-lesson-history' },
+        { topic: 'Spanish preterite', subject: 'Spanish', shot: '79-lesson-spanish' },
+        { topic: 'GCSE geography rivers', subject: 'Geography', shot: '80-lesson-geography' }
+      ];
+      for (const run of runs) {
+        await fill(sPage, '#lesson-topic', run.topic);
+        await sPage.waitForSelector('.lesson-results .lesson-card', { timeout: 8000 });
+        const firstCard = sPage.locator('.lesson-results .lesson-card').first();
+        const cardText = await firstCard.innerText();
+        assert.match(cardText, new RegExp(run.subject), run.topic + ' first match should be ' + run.subject);
+        await firstCard.click();
+        await sPage.waitForSelector('.lesson-lock', { timeout: 10000 });
+        await waitText(sPage, run.subject);
+        await waitText(sPage, 'Worked example');
+        await shot(sPage, run.shot);
+        await finishLessonFlow(sPage);
+        await sPage.waitForSelector('.ll-done');
+        await click(sPage, '[data-action="lessonFinish"]');
+        await sPage.waitForSelector('.lessons-page', { timeout: 10000 });
+      }
+      const hist = await sPage.evaluate(async () => (await window.ontask.getSnapshot()).data.lessonSessions);
+      assert.equal(hist.length, 3);
+      assert.ok(hist.every(r => r.completed), 'all three subject lessons should complete');
+      assert.deepEqual(sErrors, []);
+    } finally { await sApp.close(); }
+  });
+
   await test('lesson flow screenshots: 320, 390, 900 and 1920 px, light and dark, no horizontal overflow', async () => {
     const { app: mApp, page: mPage, errors: mErrors } = await launch({ seed: true });
     try {

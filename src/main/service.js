@@ -717,6 +717,12 @@ class OnTaskService {
     if (kind === 'work') return this.engine.exportWorkPack(this.now());
     throw new Error('Unknown pack type.');
   }
+  importLesson(input) {
+    const lesson = this.engine.importLesson(input, this.now());
+    this._persist(true);
+    this._broadcastState();
+    return { lessonId: lesson.id, title: lesson.title, subject: lesson.subject, level: lesson.level };
+  }
   importPack(pack) {
     if (!pack || typeof pack !== 'object') throw new Error('That file is not an OnTask pack.');
     let summary;
@@ -762,6 +768,11 @@ class OnTaskService {
     try { pack = JSON.parse(fs.readFileSync(filePath, 'utf8')); } catch (e) { throw new Error('That file is not an OnTask pack.'); }
     const summary = this.importPack(pack);
     return { summary: summary };
+  }
+  async testImportLessonFrom(filePath) {
+    let data;
+    try { data = JSON.parse(fs.readFileSync(filePath, 'utf8')); } catch (e) { throw new Error('That file is not valid JSON.'); }
+    return { lesson: this.importLesson(data) };
   }
   async testSetTeacherUnlocked(on) { this.flags.teacherUnlocked = !!on; this._broadcastState(); return { ok: true }; }
   async testGetDerived() { return this.engine.derive(this.now()); }

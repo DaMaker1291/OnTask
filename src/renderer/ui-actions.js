@@ -596,9 +596,11 @@ function lessonLockHtml() {
   }
   return '<div class="lesson-lock"><div class="ll-wrap">' +
     '<header class="ll-top"><div class="ll-brand">' + logoMark(30) + '<span class="ll-brand-name">OnTask</span><span class="ll-tag">Lesson Lock</span></div><div class="ll-top-meta"><span class="ll-only">' + icon('lock', 14) + 'OnTask + Freebuff only</span><button type="button" class="ll-freebuff" data-action="openAllowedApp" data-bundle-id="com.freebuff.app">' + icon('spark', 14) + 'Open Freebuff</button></div></header>' +
-    '<div class="ll-head"><div class="ll-head-copy"><p class="ll-subject">' + esc(lesson.subject) + ' · ' + esc(lessonLevelLabel(lesson.level)) + '</p><h2 class="ll-title">' + esc(lesson.title) + '</h2></div><div class="ll-step-count" aria-live="polite"><strong>Step ' + num + ' of ' + total + '</strong><span>' + esc(view.stageLabel || '') + '</span></div></div>' +
+    '<div class="ll-head"><div class="ll-head-copy"><p class="ll-subject">' + (lesson.source === 'generated' ? 'Generated · ' : lesson.source === 'imported' ? 'Imported · ' : '') + esc(lesson.subject) + ' · ' + esc(lessonLevelLabel(lesson.level)) + '</p><h2 class="ll-title">' + esc(lesson.title) + '</h2></div><div class="ll-step-count" aria-live="polite"><strong>Step ' + num + ' of ' + total + '</strong><span>' + esc(view.stageLabel || '') + '</span></div></div>' +
     '<div class="ll-path-wrap"><div class="ll-path" role="img" aria-label="Lesson progress: step ' + num + ' of ' + total + '">' + path + '</div><div class="ll-progress" aria-hidden="true"><span style="width:' + pct + '%"></span></div></div>' +
-    lockSlotHtml() + '<main class="ll-main">' + section + '</main>' +
+    lockSlotHtml() +
+    (lesson.source === 'generated' && lesson.accuracyNote ? '<p class="ll-gen-note" role="note">' + icon('spark', 13) + '<span>' + esc(lesson.accuracyNote) + '</span></p>' : '') +
+    '<main class="ll-main">' + section + '</main>' +
     '<footer class="ll-foot"><span>' + icon('lock', 13) + 'Other apps are closed. Only OnTask and Freebuff are allowed while this lesson runs.</span><button type="button" class="ll-end-link" data-action="lockOpenHelp">End lesson early' + (view.stage === 'done' ? ' / unlock' : ' (unlock code needed)') + '</button></footer>' +
     '</div></div>';
 }
@@ -811,8 +813,22 @@ const actions = {
   addTask() { openTaskEdit({ new: true, forTeacher: false, mode: 'full' }); },
   addTeacherTask() { openTaskEdit({ new: true, forTeacher: true, mode: 'full' }); },
   setLessonLevel(btn) { UI.lessonLevel = btn.dataset.level || 'GCSE'; UI.lessonError = ''; renderApp(); const el = document.querySelector('.level-option[data-level="' + UI.lessonLevel + '"]'); if (el) { try { el.focus({ preventScroll: true }); } catch (e) {} } },
-  lessonExample(btn) { startLessonNow({ topic: btn.dataset.topic, level: UI.lessonLevel }, btn); },
+  lessonExample(btn) { UI.lessonQuery = btn.dataset.topic || ''; startLessonNow({ topic: UI.lessonQuery, level: UI.lessonLevel }, btn); },
   startLessonById(btn) { startLessonNow({ lessonId: btn.dataset.lessonId, level: UI.lessonLevel }, btn); },
+  generateLesson(btn) { UI.lessonQuery = btn.dataset.topic || UI.lessonQuery || ''; startLessonNow({ topic: UI.lessonQuery, level: UI.lessonLevel, generate: true }, btn); },
+  async importLessonFile(btn) {
+    if (btn) busyButton(btn, true, 'Importing…');
+    try {
+      const res = await api.importLessonFile();
+      if (!res || res.canceled) { if (btn) busyButton(btn, false); return; }
+      UI.lessonSubject = 'all'; UI.lessonError = '';
+      await syncSnapshot();
+      toast('Lesson imported: ' + ((res.lesson && res.lesson.title) || 'new lesson'));
+    } catch (e) {
+      if (btn) busyButton(btn, false);
+      toast(errText(e), 'error');
+    }
+  },
   async lessonAdvance(btn) {
     busyButton(btn, true);
     try { await api.advanceLesson(); await syncSnapshot(); }
@@ -1195,6 +1211,7 @@ const forms = {
     const topic = formVal(form, 'topic').trim();
     if (!topic) { UI.lessonError = 'Type a topic first, for example “GCSE chemistry moles” or “fractions”.'; setFormError(form, UI.lessonError); focusField(form, '#lesson-topic'); return; }
     UI.lessonError = '';
+    UI.lessonQuery = topic;
     const btn = form.querySelector('button[type="submit"]');
     await startLessonNow({ topic: topic, level: UI.lessonLevel }, btn);
   },
@@ -1307,6 +1324,7 @@ function closeAllOverlays() {
 
 /* ---------- changes and inputs ---------- */
 const changes = {
+  lessonSubject(input) { UI.lessonSubject = input.value || 'all'; renderApp(); },
   async workFile(input) {
     const file = input.files && input.files[0]; if (!file) return;
     const form = input.closest('form'); clearFormError(form);
@@ -1334,6 +1352,11 @@ function readFileBase64(file) {
   });
 }
 const inputs = {
+  lessonTopic(el) {
+    UI.lessonQuery = el.value;
+    const box = document.getElementById('lesson-search-results');
+    if (box) box.innerHTML = lessonSearchHtml(el.value, UI.lessonLevel);
+  },
   workText(el) { const id = el.dataset.taskId; if (!id) return; UI.workDraft[id] = el.value; persistDrafts(); },
   customMinutes(el) { const radio = el.closest('.duration-custom') && el.closest('.duration-custom').querySelector('input[type="radio"]'); if (radio) radio.checked = true; },
   duePreview(el) {
