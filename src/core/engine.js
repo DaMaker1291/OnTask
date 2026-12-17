@@ -1,0 +1,1201 @@
+/*
+ * OnTask engine. Pure data rules shared by the app and the tests.
+ * No Electron, no file access, no network.
+ */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./srs'));
+  else root.OnTaskEngine = factory(root.OnTaskSrs);
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (srs) {
+  'use strict';
+
+  const DAY = srs.DAY;
+  const MINUTE = srs.MINUTE;
+
+  const APP_CATALOG = [
+    // Browsers and social apps
+    { bundleId: 'com.apple.Safari', name: 'Safari' },
+    { bundleId: 'com.google.Chrome', name: 'Google Chrome' },
+    { bundleId: 'org.mozilla.firefox', name: 'Firefox' },
+    { bundleId: 'com.microsoft.edgemac', name: 'Microsoft Edge' },
+    { bundleId: 'com.brave.Browser', name: 'Brave' },
+    { bundleId: 'company.thebrowser.Browser', name: 'Arc' },
+    { bundleId: 'com.operasoftware.Opera', name: 'Opera' },
+    { bundleId: 'com.hnc.Discord', name: 'Discord' },
+    { bundleId: 'com.tinyspeck.slackmacgap', name: 'Slack' },
+    { bundleId: 'com.apple.MobileSMS', name: 'Messages' },
+    { bundleId: 'net.whatsapp.WhatsApp', name: 'WhatsApp' },
+    { bundleId: 'ru.keepcoder.Telegram', name: 'Telegram' },
+    { bundleId: 'org.whispersystems.signal-desktop', name: 'Signal' },
+    { bundleId: 'com.spotify.client', name: 'Spotify' },
+    { bundleId: 'com.apple.Music', name: 'Music' },
+    { bundleId: 'com.valvesoftware.steam', name: 'Steam' },
+    { bundleId: 'com.roblox.RobloxPlayer', name: 'Roblox' },
+    { bundleId: 'com.mojang.minecraftlauncher', name: 'Minecraft' },
+    { bundleId: 'com.epicgames.EpicGamesLauncher', name: 'Epic Games' },
+    { bundleId: 'com.netflix.Netflix', name: 'Netflix' },
+    { bundleId: 'com.amazon.primeservices', name: 'Prime Video' },
+    { bundleId: 'tv.twitch.desktop', name: 'Twitch' },
+    { bundleId: 'com.chess.Desktop', name: 'Chess.com' },
+    // Study apps
+    { bundleId: 'com.apple.calculator', name: 'Calculator' },
+    { bundleId: 'com.apple.Dictionary', name: 'Dictionary' },
+    { bundleId: 'com.apple.Notes', name: 'Notes' },
+    { bundleId: 'com.apple.Preview', name: 'Preview' },
+    { bundleId: 'com.apple.TextEdit', name: 'TextEdit' },
+    { bundleId: 'com.apple.iWork.Pages', name: 'Pages' },
+    { bundleId: 'com.apple.iWork.Keynote', name: 'Keynote' },
+    { bundleId: 'com.apple.iWork.Numbers', name: 'Numbers' },
+    { bundleId: 'com.microsoft.Word', name: 'Microsoft Word' },
+    { bundleId: 'com.microsoft.Powerpoint', name: 'Microsoft PowerPoint' },
+    { bundleId: 'com.microsoft.Excel', name: 'Microsoft Excel' },
+    { bundleId: 'com.apple.freeform', name: 'Freeform' },
+    { bundleId: 'com.apple.iBooksX', name: 'Books' }
+  ];
+  const DEFAULT_STUDY_IDS = ['com.apple.calculator', 'com.apple.Dictionary', 'com.apple.Notes', 'com.apple.Preview', 'com.apple.TextEdit'];
+  const DEFAULT_BLOCKED_IDS = [
+    'com.apple.Safari', 'com.google.Chrome', 'org.mozilla.firefox', 'com.microsoft.edgemac', 'com.brave.Browser', 'company.thebrowser.Browser', 'com.operasoftware.Opera',
+    'com.hnc.Discord', 'com.tinyspeck.slackmacgap', 'com.apple.MobileSMS', 'net.whatsapp.WhatsApp', 'ru.keepcoder.Telegram', 'org.whispersystems.signal-desktop',
+    'com.spotify.client', 'com.apple.Music', 'com.valvesoftware.steam', 'com.roblox.RobloxPlayer', 'com.mojang.minecraftlauncher', 'com.epicgames.EpicGamesLauncher',
+    'com.netflix.Netflix', 'com.amazon.primeservices', 'tv.twitch.desktop', 'com.chess.Desktop'
+  ];
+  const DEFAULT_BLOCKED_SITES = [
+    'youtube.com', 'youtu.be', 'tiktok.com', 'instagram.com', 'x.com', 'twitter.com', 'snapchat.com', 'reddit.com',
+    'twitch.tv', 'netflix.com', 'discord.com', 'facebook.com', 'roblox.com', 'poki.com', 'friv.com', 'coolmathgames.com', 'chess.com'
+  ];
+  const PROTECTED_BUNDLE_IDS = [
+    'com.apple.finder', 'com.apple.dock', 'com.apple.systemuiserver', 'com.apple.controlcenter', 'com.apple.loginwindow',
+    'com.apple.notificationcenterui', 'com.apple.Spotlight', 'com.apple.WindowManager', 'com.apple.SecurityAgent',
+    'com.apple.universalaccessAuthWarn', 'com.apple.UserNotificationCenter'
+  ];
+  const PROTECTED_NAMES = ['Finder', 'Dock', 'SystemUIServer', 'Control Center', 'loginwindow', 'Notification Center', 'Spotlight', 'Window Server'];
+  const PRIORITIES = ['low', 'normal', 'high'];
+  const STATUS_LABELS = {
+    todo: 'To do',
+    in_progress: 'In progress',
+    submitted: 'Waiting for feedback',
+    needs_work: 'Needs another look',
+    done: 'Done'
+  };
+
+  function nowMs(now) { return Number.isFinite(now) ? now : Date.now(); }
+  function uid(prefix) {
+    const c = typeof globalThis !== 'undefined' ? globalThis.crypto : null;
+    const raw = c && typeof c.randomUUID === 'function' ? c.randomUUID() : Math.random().toString(36).slice(2) + Date.now().toString(36) + Math.random().toString(36).slice(2);
+    return (prefix || 'id') + '_' + raw.replace(/-/g, '').slice(0, 16);
+  }
+  function clamp(n, lo, hi) { return Math.max(lo, Math.min(hi, n)); }
+  function str(v, max) { return String(v == null ? '' : v).replace(/\r\n/g, '\n').trim().slice(0, max || 10000); }
+  function clone(v) { return JSON.parse(JSON.stringify(v)); }
+  function dateKey(ms) {
+    const d = new Date(ms);
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return y + '-' + m + '-' + day;
+  }
+  function startOfDay(ms) { const d = new Date(ms); d.setHours(0, 0, 0, 0); return d.getTime(); }
+  function startOfWeek(ms) {
+    const d = new Date(ms); d.setHours(0, 0, 0, 0);
+    const day = d.getDay(); const diff = (day + 6) % 7; // Monday is the first day
+    d.setDate(d.getDate() - diff); return d.getTime();
+  }
+  function round1(n) { return Math.round(n * 10) / 10; }
+
+  function normalizeSite(input) {
+    let s = String(input || '').trim().toLowerCase();
+    if (!s) return '';
+    s = s.replace(/^[a-z]+:\/\//, '').replace(/^www\./, '');
+    s = s.split('/')[0].split('?')[0].split('#')[0].split(':')[0].trim();
+    s = s.replace(/\.+$/, '');
+    if (!/^[a-z0-9.-]+$/.test(s) || s.indexOf('.') < 0 || s.length > 253) return '';
+    return s;
+  }
+  function siteMatches(host, blocked) {
+    const h = String(host || '').toLowerCase().replace(/\.+$/, '');
+    if (!h) return false;
+    return (blocked || []).some(function (b) {
+      const d = String(b || '').toLowerCase().replace(/\.+$/, '');
+      return d && (h === d || h.endsWith('.' + d));
+    });
+  }
+  function normalizeUrl(input) {
+    let s = String(input || '').trim();
+    if (!s) return '';
+    if (!/^[a-z][a-z0-9+.-]*:/i.test(s)) s = 'https://' + s;
+    try {
+      const u = new URL(s);
+      if (u.protocol !== 'http:' && u.protocol !== 'https:') return '';
+      return u.toString();
+    } catch (e) { return ''; }
+  }
+  function hostOf(url) {
+    try { return new URL(url).hostname.toLowerCase(); } catch (e) { return ''; }
+  }
+  function appByBundle(id) { return APP_CATALOG.find(function (a) { return a.bundleId === id; }) || null; }
+
+  function normalizeApps(list) {
+    const seen = {};
+    const out = [];
+    (Array.isArray(list) ? list : []).forEach(function (a) {
+      if (!a) return;
+      const bundleId = str(a.bundleId, 160);
+      if (!bundleId || seen[bundleId]) return;
+      seen[bundleId] = true;
+      const cat = appByBundle(bundleId);
+      out.push({ bundleId: bundleId, name: str(a.name || (cat && cat.name) || bundleId, 80) });
+    });
+    return out;
+  }
+  function defaultApps(ids) {
+    return ids.map(function (id) { const c = appByBundle(id); return { bundleId: id, name: c ? c.name : id }; });
+  }
+  function normalizeSites(list) {
+    const seen = {};
+    const out = [];
+    (Array.isArray(list) ? list : []).forEach(function (s) {
+      const n = normalizeSite(s);
+      if (n && !seen[n]) { seen[n] = true; out.push(n); }
+    });
+    return out;
+  }
+  function normalizeSteps(steps) {
+    const seen = {};
+    return (Array.isArray(steps) ? steps : []).map(function (s) {
+      const title = str(s && s.title, 160);
+      if (!title) return null;
+      let id = s.id && !seen[s.id] ? String(s.id) : uid('step');
+      seen[id] = true;
+      const est = clamp(Math.round(Number(s.estimateMin) || 0), 0, 600);
+      return { id: id, title: title, estimateMin: est || 5 };
+    }).filter(Boolean).slice(0, 40);
+  }
+  function normalizeResources(list) {
+    return (Array.isArray(list) ? list : []).map(function (r) {
+      if (!r) return null;
+      const title = str(r.title, 120);
+      let url = '';
+      if (r.url) {
+        url = normalizeUrl(r.url);
+        if (!url) return null;
+      }
+      const fileName = str(r.fileName, 200);
+      const fileData = typeof r.fileData === 'string' && r.fileData ? r.fileData : '';
+      if (!url && !fileData) return null;
+      return {
+        id: r.id ? String(r.id) : uid('res'),
+        title: title || fileName || hostOf(url) || 'Resource',
+        url: url,
+        fileName: fileName || null,
+        fileType: str(r.fileType, 100) || null,
+        fileSize: Number(r.fileSize) || (fileData ? Math.round(fileData.length * 0.75) : 0),
+        fileData: fileData || null
+      };
+    }).filter(Boolean).slice(0, 10);
+  }
+  function normalizeLearn(learn) {
+    const l = learn || {};
+    return {
+      explanation: str(l.explanation, 4000),
+      workedExample: str(l.workedExample, 5000),
+      practice: str(l.practice, 3000)
+    };
+  }
+  function cleanAssignment(a) {
+    // class content only (student progress is stored separately)
+    const steps = normalizeSteps(a.steps);
+    const estimateMin = steps.length ? steps.reduce(function (s, x) { return s + x.estimateMin; }, 0) : clamp(Math.round(Number(a.estimateMin) || 25), 1, 600);
+    const due = a.dueAt == null || a.dueAt === '' ? null : Number(a.dueAt);
+    return {
+      id: a.id || uid('task'),
+      source: a.source === 'teacher' ? 'teacher' : 'self',
+      createdBy: a.createdBy === 'teacher' ? 'teacher' : 'student',
+      title: str(a.title, 160) || 'Untitled task',
+      subject: str(a.subject, 60),
+      instructions: str(a.instructions, 6000),
+      dueAt: Number.isFinite(due) ? due : null,
+      priority: PRIORITIES.includes(a.priority) ? a.priority : 'normal',
+      estimateMin: estimateMin,
+      steps: steps,
+      resources: normalizeResources(a.resources),
+      learn: normalizeLearn(a.learn),
+      createdAt: Number(a.createdAt) || Date.now(),
+      updatedAt: Number(a.updatedAt) || Date.now()
+    };
+  }
+  function defaultProgress() {
+    return { learnDoneAt: null, practiceDoneAt: null, personalDoneAt: null, stepsDone: {} };
+  }
+  function normalizeProgress(p) {
+    const src = p || {};
+    const stepsDone = {};
+    if (src.stepsDone && typeof src.stepsDone === 'object') {
+      Object.keys(src.stepsDone).forEach(function (k) { if (Number.isFinite(Number(src.stepsDone[k])) && Number(src.stepsDone[k]) > 0) stepsDone[k] = Number(src.stepsDone[k]); });
+    }
+    return {
+      learnDoneAt: Number.isFinite(Number(src.learnDoneAt)) && src.learnDoneAt ? Number(src.learnDoneAt) : null,
+      practiceDoneAt: Number.isFinite(Number(src.practiceDoneAt)) && src.practiceDoneAt ? Number(src.practiceDoneAt) : null,
+      personalDoneAt: Number.isFinite(Number(src.personalDoneAt)) && src.personalDoneAt ? Number(src.personalDoneAt) : null,
+      stepsDone: stepsDone
+    };
+  }
+  function defaultCardProgress(cardId, studentName) {
+    return {
+      cardId: cardId, studentName: studentName, stage: 0, dueAt: null, reviews: 0, lapses: 0,
+      lastRating: null, lastReviewedAt: null, mistake: false, mistakeAt: null, mistakeResolvedAt: null,
+      createdAt: null, updatedAt: null
+    };
+  }
+  function progressKey(studentName, cardId) { return String(studentName || '') + '::' + String(cardId || ''); }
+  function cleanCard(c) {
+    return {
+      id: c.id || uid('card'),
+      assignmentId: String(c.assignmentId),
+      front: str(c.front, 600),
+      back: str(c.back, 1500),
+      source: c.source === 'student' ? 'student' : 'teacher',
+      createdAt: Number(c.createdAt) || Date.now(),
+      updatedAt: Number(c.updatedAt) || Date.now()
+    };
+  }
+  function cleanFeedbackHistory(list) {
+    return (Array.isArray(list) ? list : []).map(function (h) {
+      return { mark: h.mark === 'done' ? 'done' : 'needs_work', feedback: str(h.feedback, 400), nextStep: str(h.nextStep, 240), nextRevisionAt: Number.isFinite(Number(h.nextRevisionAt)) ? Number(h.nextRevisionAt) : null, feedbackAt: Number(h.feedbackAt) || 0 };
+    }).filter(function (h) { return h.feedbackAt > 0; }).sort(function (a, b) { return a.feedbackAt - b.feedbackAt; });
+  }
+  function cleanSubmission(s) {
+    const out = {
+      id: s.id || uid('sub'),
+      assignmentId: String(s.assignmentId),
+      studentName: str(s.studentName, 80) || 'Student',
+      text: str(s.text, 30000),
+      fileName: str(s.fileName, 220) || null,
+      fileType: str(s.fileType, 120) || null,
+      fileSize: Number(s.fileSize) || 0,
+      fileData: typeof s.fileData === 'string' && s.fileData ? s.fileData : null,
+      recallNote: str(s.recallNote, 2000),
+      teachBack: str(s.teachBack, 3000),
+      submittedAt: Number(s.submittedAt) || Date.now(),
+      updatedAt: Number(s.updatedAt) || Number(s.submittedAt) || Date.now(),
+      mark: s.mark === 'done' || s.mark === 'needs_work' ? s.mark : null,
+      feedback: str(s.feedback, 400),
+      nextStep: str(s.nextStep, 240),
+      nextRevisionAt: Number.isFinite(Number(s.nextRevisionAt)) && s.nextRevisionAt ? Number(s.nextRevisionAt) : null,
+      feedbackAt: Number.isFinite(Number(s.feedbackAt)) && s.feedbackAt ? Number(s.feedbackAt) : null,
+      feedbackHistory: cleanFeedbackHistory(s.feedbackHistory)
+    };
+    return out;
+  }
+  function cleanHelp(h) {
+    return { id: h.id || uid('help'), assignmentId: String(h.assignmentId || ''), studentName: str(h.studentName, 80), sessionId: h.sessionId || null, text: str(h.text, 500), createdAt: Number(h.createdAt) || Date.now(), resolvedAt: Number.isFinite(Number(h.resolvedAt)) && h.resolvedAt ? Number(h.resolvedAt) : null };
+  }
+  function cleanSession(s) {
+    const attempts = (Array.isArray(s.attempts) ? s.attempts : []).map(function (a) {
+      return { at: Number(a.at) || 0, kind: str(a.kind, 30) || 'offTask', appName: str(a.appName, 100), bundleId: str(a.bundleId, 160) || null, host: a.host ? normalizeSite(a.host) : null };
+    }).filter(function (a) { return a.at > 0; }).slice(0, 300);
+    const appsUsed = {};
+    if (s.appsUsed && typeof s.appsUsed === 'object') Object.keys(s.appsUsed).forEach(function (k) { appsUsed[str(k, 80)] = Math.max(0, Number(s.appsUsed[k]) || 0); });
+    return {
+      id: s.id || uid('session'),
+      assignmentId: String(s.assignmentId),
+      stepId: s.stepId || null,
+      kind: s.kind === 'review' ? 'review' : 'task',
+      studentName: str(s.studentName, 80),
+      startedAt: Number(s.startedAt) || Date.now(),
+      endedAt: Number(s.endedAt) || Date.now(),
+      plannedSeconds: Math.max(1, Math.round(Number(s.plannedSeconds) || 60)),
+      actualSeconds: Math.max(0, Math.round(Number(s.actualSeconds) || 0)),
+      onTaskSeconds: Math.max(0, Math.round(Number(s.onTaskSeconds) || 0)),
+      offTaskSeconds: Math.max(0, Math.round(Number(s.offTaskSeconds) || 0)),
+      focusMinutes: round1(Math.max(0, Number(s.onTaskSeconds) || 0) / 60),
+      leaveCount: Math.max(0, Math.round(Number(s.leaveCount) || 0)),
+      attempts: attempts,
+      appsUsed: appsUsed,
+      score: clamp(Math.round(Number(s.score) || 0), 0, 100),
+      endReason: s.endReason === 'early' ? 'early' : 'completed',
+      strict: !!s.strict,
+      recallNote: str(s.recallNote, 2000),
+      teachBack: str(s.teachBack, 3000),
+      hadInterruption: !!s.hadInterruption
+    };
+  }
+
+  function createInitialState(now) {
+    const t = nowMs(now);
+    return {
+      schema: 1,
+      meta: { createdAt: t, updatedAt: t, classId: uid('class'), className: '', teacherName: '', studentName: '', onboardingComplete: false },
+      security: { codeHash: null, codeSalt: null },
+      settings: {
+        theme: 'system', strictMode: false, strictWaitSeconds: 60, reviewReminders: true,
+        blockedSites: DEFAULT_BLOCKED_SITES.slice(),
+        allowedApps: defaultApps(DEFAULT_STUDY_IDS),
+        blockedApps: defaultApps(DEFAULT_BLOCKED_IDS)
+      },
+      assignments: [], cards: [], cardProgress: {}, submissions: [], sessions: [], reviews: [], helpRequests: [], activeSession: null
+    };
+  }
+
+  function migrate(raw, now) {
+    const base = createInitialState(now);
+    if (!raw || typeof raw !== 'object') return base;
+    const state = Object.assign({}, base, raw);
+    state.schema = 1;
+    state.meta = Object.assign({}, base.meta, raw.meta || {});
+    state.security = Object.assign({}, base.security, raw.security || {});
+    state.settings = Object.assign({}, base.settings, raw.settings || {});
+    state.settings.strictWaitSeconds = clamp(Math.round(Number(state.settings.strictWaitSeconds) || 60), 5, 600);
+    state.settings.blockedSites = normalizeSites(state.settings.blockedSites);
+    state.settings.allowedApps = normalizeApps(state.settings.allowedApps);
+    state.settings.blockedApps = normalizeApps(state.settings.blockedApps);
+    state.assignments = (Array.isArray(raw.assignments) ? raw.assignments : []).map(function (a) {
+      const clean = cleanAssignment(a);
+      clean.studentProgress = normalizeProgress(a.studentProgress);
+      return clean;
+    });
+    state.cards = (Array.isArray(raw.cards) ? raw.cards : []).map(cleanCard);
+    state.cardProgress = raw.cardProgress && typeof raw.cardProgress === 'object' ? raw.cardProgress : {};
+    state.submissions = (Array.isArray(raw.submissions) ? raw.submissions : []).map(cleanSubmission);
+    state.sessions = (Array.isArray(raw.sessions) ? raw.sessions : []).map(cleanSession);
+    state.reviews = (Array.isArray(raw.reviews) ? raw.reviews : []).map(function (r) {
+      return { id: r.id || uid('rev'), cardId: r.cardId, assignmentId: r.assignmentId, studentName: str(r.studentName, 80), rating: srs.RATINGS.includes(r.rating) ? r.rating : 'good', at: Number(r.at) || 0, previousStage: Number(r.previousStage) || 0, nextStage: Number(r.nextStage) || 0, nextDueAt: Number(r.nextDueAt) || 0 };
+    });
+    state.helpRequests = (Array.isArray(raw.helpRequests) ? raw.helpRequests : []).map(cleanHelp);
+    state.activeSession = raw.activeSession && typeof raw.activeSession === 'object' ? raw.activeSession : null;
+    return state;
+  }
+
+  function statusFor(state, a, studentName, now) {
+    const progress = a.studentProgress || defaultProgress();
+    const sub = state.submissions.find(function (s) { return s.assignmentId === a.id && s.studentName === studentName; });
+    const hasSessions = state.sessions.some(function (s) { return s.assignmentId === a.id && s.studentName === studentName; });
+    const hasSteps = Object.keys(progress.stepsDone || {}).some(function (k) { return progress.stepsDone[k]; });
+    const started = hasSessions || hasSteps || !!progress.learnDoneAt || !!progress.practiceDoneAt;
+    if (a.source === 'self') {
+      if (progress.personalDoneAt) return 'done';
+      return started ? 'in_progress' : 'todo';
+    }
+    if (sub) {
+      if (sub.mark === 'done') return 'done';
+      if (sub.mark === 'needs_work') return 'needs_work';
+      return 'submitted';
+    }
+    return started ? 'in_progress' : 'todo';
+  }
+
+  function cardWithProgress(state, card, studentName) {
+    const p = state.cardProgress[progressKey(studentName, card.id)] || defaultCardProgress(card.id, studentName);
+    return Object.assign({}, card, { progress: clone(p) });
+  }
+  function getCardView(state, card, studentName) {
+    const a = state.assignments.find(function (x) { return x.id === card.assignmentId; });
+    return Object.assign(cardWithProgress(state, card, studentName), {
+      assignmentTitle: a ? a.title : 'Task', assignmentSubject: a ? a.subject : '', assignmentSource: a ? a.source : 'self'
+    });
+  }
+  function ensureCardProgress(state, cardId, studentName, now) {
+    const key = progressKey(studentName, cardId);
+    if (!state.cardProgress[key]) {
+      state.cardProgress[key] = Object.assign(defaultCardProgress(cardId, studentName), { createdAt: now, updatedAt: now });
+    }
+    return state.cardProgress[key];
+  }
+
+  class OnTaskEngine {
+    constructor(state, now) {
+      this.state = state ? migrate(state, now) : createInitialState(now);
+    }
+    touch(now) { this.state.meta.updatedAt = nowMs(now); }
+    studentName() { return this.state.meta.studentName || 'Student'; }
+    getAssignment(id) {
+      const a = this.state.assignments.find(function (x) { return x.id === id; });
+      if (!a) throw new Error('That task was not found. It may have been removed.');
+      return a;
+    }
+    getCard(id) {
+      const c = this.state.cards.find(function (x) { return x.id === id; });
+      if (!c) throw new Error('That card was not found.');
+      return c;
+    }
+    getSubmissionFor(assignmentId, studentName) {
+      return this.state.submissions.find(function (s) { return s.assignmentId === assignmentId && s.studentName === studentName; }) || null;
+    }
+    completeSetup(profile, now) {
+      const t = nowMs(now);
+      const p = profile || {};
+      this.state.meta.studentName = str(p.studentName, 60) || 'Student';
+      this.state.meta.className = str(p.className, 80) || 'My class';
+      this.state.meta.teacherName = str(p.teacherName, 60);
+      this.state.meta.onboardingComplete = true;
+      this.touch(t);
+      return this.state.meta;
+    }
+    updatePreferences(patch, now) {
+      const t = nowMs(now);
+      const p = patch || {};
+      if (p.theme === 'light' || p.theme === 'dark' || p.theme === 'system') this.state.settings.theme = p.theme;
+      if (typeof p.reviewReminders === 'boolean') this.state.settings.reviewReminders = p.reviewReminders;
+      this.touch(t);
+      return this.state.settings;
+    }
+    applyRestrictions(input, now) {
+      const t = nowMs(now);
+      const x = input || {};
+      if (Array.isArray(x.allowedApps)) this.state.settings.allowedApps = normalizeApps(x.allowedApps);
+      if (Array.isArray(x.blockedApps)) this.state.settings.blockedApps = normalizeApps(x.blockedApps);
+      if (Array.isArray(x.blockedSites)) this.state.settings.blockedSites = normalizeSites(x.blockedSites);
+      if (typeof x.strictMode === 'boolean') this.state.settings.strictMode = x.strictMode;
+      if (Number.isFinite(Number(x.strictWaitSeconds))) this.state.settings.strictWaitSeconds = clamp(Math.round(Number(x.strictWaitSeconds)), 5, 600);
+      this.touch(t);
+      return this.state.settings;
+    }
+    addBlockedSite(site, now) {
+      const n = normalizeSite(site);
+      if (!n) throw new Error('That does not look like a website. Try youtube.com.');
+      if (!this.state.settings.blockedSites.includes(n)) this.state.settings.blockedSites.push(n);
+      this.touch(now);
+      return this.state.settings.blockedSites;
+    }
+    saveAssignment(input, actor, now) {
+      const t = nowMs(now);
+      const x = input || {};
+      if (x.id) {
+        const old = this.state.assignments.find(function (a) { return a.id === x.id; });
+        if (old) {
+        if (actor === 'teacher') {
+          const clean = cleanAssignment(Object.assign({}, old, x, { id: old.id, source: old.source, createdBy: old.createdBy, createdAt: old.createdAt, updatedAt: t }));
+          clean.studentProgress = old.studentProgress || defaultProgress();
+          this.state.assignments[this.state.assignments.indexOf(old)] = clean;
+        } else {
+          // A student can edit their own tasks, and the learning notes and steps of class tasks.
+          if (old.source === 'self') {
+            const clean = cleanAssignment(Object.assign({}, old, x, { id: old.id, source: 'self', createdBy: 'student', createdAt: old.createdAt, updatedAt: t }));
+            clean.studentProgress = old.studentProgress || defaultProgress();
+            this.state.assignments[this.state.assignments.indexOf(old)] = clean;
+          } else {
+            const steps = x.steps !== undefined ? normalizeSteps(x.steps) : old.steps;
+            const estimate = steps.length ? steps.reduce(function (s, z) { return s + z.estimateMin; }, 0) : old.estimateMin;
+            old.steps = steps;
+            old.estimateMin = estimate;
+            if (x.learn !== undefined) old.learn = normalizeLearn(x.learn);
+            old.updatedAt = t;
+          }
+        }
+        this.touch(t);
+        return this.getAssignment(x.id);
+        }
+      }
+      const source = actor === 'teacher' ? 'teacher' : 'self';
+      const base = cleanAssignment(Object.assign({}, x, { source: source, createdBy: actor === 'teacher' ? 'teacher' : 'student', createdAt: t, updatedAt: t }));
+      if (!str(x.title, 160)) throw new Error('Add a title first.');
+      base.studentProgress = defaultProgress();
+      this.state.assignments.push(base);
+      this.touch(t);
+      return base;
+    }
+    setStepDone(assignmentId, stepId, done, now) {
+      const t = nowMs(now);
+      const a = this.getAssignment(assignmentId);
+      if (!a.steps.some(function (s) { return s.id === stepId; })) throw new Error('That step was not found.');
+      a.studentProgress = normalizeProgress(a.studentProgress);
+      if (done) a.studentProgress.stepsDone[stepId] = t; else delete a.studentProgress.stepsDone[stepId];
+      this.touch(t);
+      return a;
+    }
+    setLearnDone(assignmentId, phase, done, now) {
+      const t = nowMs(now);
+      const a = this.getAssignment(assignmentId);
+      a.studentProgress = normalizeProgress(a.studentProgress);
+      if (phase === 'learn') a.studentProgress.learnDoneAt = done ? t : null;
+      else if (phase === 'practice') a.studentProgress.practiceDoneAt = done ? t : null;
+      else throw new Error('Unknown learning step.');
+      this.touch(t);
+      return a;
+    }
+    setSelfTaskDone(assignmentId, done, now) {
+      const t = nowMs(now);
+      const a = this.getAssignment(assignmentId);
+      if (a.source !== 'self') throw new Error('Only your own tasks can be marked done here.');
+      a.studentProgress = normalizeProgress(a.studentProgress);
+      a.studentProgress.personalDoneAt = done ? t : null;
+      this.touch(t);
+      return a;
+    }
+    addCard(input, source, now) {
+      const t = nowMs(now);
+      const x = input || {};
+      const a = this.getAssignment(x.assignmentId);
+      const front = str(x.front, 600), back = str(x.back, 1500);
+      if (!front) throw new Error('Add a question for the front of the card.');
+      if (!back) throw new Error('Add the answer for the back of the card.');
+      const card = cleanCard({ id: x.id, assignmentId: a.id, front: front, back: back, source: source === 'teacher' ? 'teacher' : 'student', createdAt: t, updatedAt: t });
+      if (x.id) {
+        const old = this.state.cards.find(function (c) { return c.id === x.id; });
+        if (old) {
+          old.front = front; old.back = back; old.updatedAt = t;
+          this.touch(t);
+          return old;
+        }
+      }
+      this.state.cards.push(card);
+      this.touch(t);
+      return card;
+    }
+    updateCard(cardId, patch, now) {
+      const t = nowMs(now);
+      const card = this.getCard(cardId);
+      const front = patch && patch.front !== undefined ? str(patch.front, 600) : card.front;
+      const back = patch && patch.back !== undefined ? str(patch.back, 1500) : card.back;
+      if (!front) throw new Error('Add a question for the front of the card.');
+      if (!back) throw new Error('Add the answer for the back of the card.');
+      card.front = front; card.back = back; card.updatedAt = t;
+      this.touch(t);
+      return card;
+    }
+    deleteCard(cardId, now) {
+      const t = nowMs(now);
+      const card = this.getCard(cardId);
+      this.state.cards = this.state.cards.filter(function (c) { return c.id !== cardId; });
+      Object.keys(this.state.cardProgress).forEach(function (k) { if (k.endsWith('::' + cardId)) delete this.state.cardProgress[k]; }, this);
+      this.touch(t);
+      return card;
+    }
+    reviewCard(cardId, rating, now, studentName) {
+      const t = nowMs(now);
+      if (!srs.RATINGS.includes(rating)) throw new Error('Unknown rating: ' + rating);
+      const card = this.getCard(cardId);
+      const who = studentName || this.studentName();
+      const p = ensureCardProgress(this.state, cardId, who, t);
+      const previousStage = p.stage || 0;
+      const next = srs.schedule(p, rating, t);
+      p.stage = next.stage;
+      p.dueAt = next.dueAt;
+      p.reviews = (p.reviews || 0) + 1;
+      p.lastRating = rating;
+      p.lastReviewedAt = t;
+      p.updatedAt = t;
+      if (rating === 'again') {
+        p.lapses = (p.lapses || 0) + 1;
+        p.mistake = true;
+        p.mistakeAt = t;
+        p.mistakeResolvedAt = null;
+      } else if (p.mistake) {
+        p.mistake = false;
+        p.mistakeResolvedAt = t;
+      }
+      this.state.cardProgress[progressKey(who, cardId)] = p;
+      const review = { id: uid('rev'), cardId: cardId, assignmentId: card.assignmentId, studentName: who, rating: rating, at: t, previousStage: previousStage, nextStage: next.stage, nextDueAt: next.dueAt };
+      this.state.reviews.push(review);
+      this.touch(t);
+      return { card: getCardView(this.state, card, who), review: review, progress: p };
+    }
+    resolveMistake(cardId, fixed, now, studentName) {
+      const t = nowMs(now);
+      const card = this.getCard(cardId);
+      const who = studentName || this.studentName();
+      const p = ensureCardProgress(this.state, cardId, who, t);
+      p.mistake = !fixed; p.mistakeAt = p.mistake ? t : p.mistakeAt; p.mistakeResolvedAt = fixed ? t : null; p.updatedAt = t;
+      this.touch(t);
+      return card;
+    }
+    submitWork(input, now) {
+      const t = nowMs(now);
+      const x = input || {};
+      const a = this.getAssignment(x.assignmentId);
+      if (a.source !== 'teacher') throw new Error('Only class assignments are submitted here. Mark your own tasks done.');
+      const who = this.studentName();
+      const text = str(x.text, 30000);
+      const fileName = str(x.fileName, 220) || null;
+      const fileData = typeof x.fileData === 'string' && x.fileData ? x.fileData : null;
+      if (!text && !fileData) throw new Error('Add an answer or a file first.');
+      if (fileData && !fileName) throw new Error('The file needs a name.');
+      const latest = this.latestSession(a.id, who);
+      const existing = this.getSubmissionFor(a.id, who);
+      const history = existing ? cleanFeedbackHistory(existing.feedbackHistory) : [];
+      if (existing && existing.mark && existing.feedbackAt) {
+        const entry = { mark: existing.mark, feedback: existing.feedback, nextStep: existing.nextStep, nextRevisionAt: existing.nextRevisionAt, feedbackAt: existing.feedbackAt };
+        if (!history.some(function (h) { return h.feedbackAt === entry.feedbackAt; })) history.push(entry);
+      }
+      const data = {
+        id: existing ? existing.id : uid('sub'), assignmentId: a.id, studentName: who, text: text,
+        fileName: fileName, fileType: str(x.fileType, 120) || null, fileSize: Number(x.fileSize) || 0, fileData: fileData,
+        recallNote: latest ? latest.recallNote : '', teachBack: latest ? latest.teachBack : '',
+        submittedAt: existing ? existing.submittedAt : t, updatedAt: t,
+        mark: null, feedback: '', nextStep: '', nextRevisionAt: null, feedbackAt: null, feedbackHistory: history
+      };
+      if (existing) this.state.submissions[this.state.submissions.indexOf(existing)] = cleanSubmission(data);
+      else this.state.submissions.push(cleanSubmission(data));
+      this.touch(t);
+      return this.getSubmissionFor(a.id, who);
+    }
+    markSubmission(input, now) {
+      const t = nowMs(now);
+      const x = input || {};
+      const who = str(x.studentName, 80);
+      let sub = x.submissionId ? this.state.submissions.find(function (s) { return s.id === x.submissionId; }) : null;
+      if (!sub && x.assignmentId && who) sub = this.getSubmissionFor(x.assignmentId, who);
+      if (!sub) throw new Error('There is no submission to mark yet.');
+      const mark = x.mark === 'done' ? 'done' : x.mark === 'needs_work' ? 'needs_work' : null;
+      if (!mark) throw new Error('Choose Done or Needs another look.');
+      const feedback = str(x.feedback, 400);
+      const nextStep = str(x.nextStep, 240);
+      if (!feedback) throw new Error('Add one short line of feedback.');
+      if (!nextStep) throw new Error('Add one next step.');
+      let nextRevisionAt = x.nextRevisionAt === null || x.nextRevisionAt === '' || x.nextRevisionAt === undefined ? null : Number(x.nextRevisionAt);
+      if (!Number.isFinite(nextRevisionAt) || !nextRevisionAt) nextRevisionAt = t + (mark === 'done' ? 3 : 1) * DAY;
+      if (sub.mark && sub.feedbackAt) {
+        const hist = cleanFeedbackHistory(sub.feedbackHistory);
+        if (!hist.some(function (h) { return h.feedbackAt === sub.feedbackAt; })) {
+          hist.push({ mark: sub.mark, feedback: sub.feedback, nextStep: sub.nextStep, nextRevisionAt: sub.nextRevisionAt, feedbackAt: sub.feedbackAt });
+        }
+        sub.feedbackHistory = hist;
+      }
+      sub.mark = mark; sub.feedback = feedback; sub.nextStep = nextStep; sub.nextRevisionAt = nextRevisionAt; sub.feedbackAt = t; sub.updatedAt = t;
+      this.state.helpRequests.forEach(function (h) {
+        if (h.assignmentId === sub.assignmentId && h.studentName === sub.studentName && !h.resolvedAt) h.resolvedAt = t;
+      });
+      this.touch(t);
+      return sub;
+    }
+    addHelpRequest(input, now) {
+      const t = nowMs(now);
+      const x = input || {};
+      const a = this.getAssignment(x.assignmentId || (this.state.activeSession && this.state.activeSession.assignmentId));
+      const text = str(x.text, 500);
+      if (!text) throw new Error('Write one line about what you need help with.');
+      const h = cleanHelp({ assignmentId: a.id, studentName: this.studentName(), sessionId: this.state.activeSession ? this.state.activeSession.id : null, text: text, createdAt: t, resolvedAt: null });
+      this.state.helpRequests.push(h);
+      this.touch(t);
+      return h;
+    }
+    resolveHelp(id, now) {
+      const t = nowMs(now);
+      const h = this.state.helpRequests.find(function (x) { return x.id === id; });
+      if (!h) throw new Error('That help note was not found.');
+      h.resolvedAt = t;
+      this.touch(t);
+      return h;
+    }
+    latestSession(assignmentId, studentName) {
+      return this.state.sessions.filter(function (s) { return s.assignmentId === assignmentId && s.studentName === studentName; }).sort(function (a, b) { return b.endedAt - a.endedAt; })[0] || null;
+    }
+
+    // ----- Focus session -----
+    startSession(input, now) {
+      const t = nowMs(now);
+      if (this.state.activeSession) throw new Error('A focus session is already running.');
+      const x = input || {};
+      const a = this.getAssignment(x.assignmentId);
+      const plannedMin = Math.round(Number(x.plannedMin) || 25);
+      if (plannedMin < 1 || plannedMin > 180) throw new Error('Choose a length from 1 to 180 minutes.');
+      let stepId = x.stepId || null;
+      if (stepId && !a.steps.some(function (s) { return s.id === stepId; })) stepId = null;
+      const active = {
+        id: uid('focus'), assignmentId: a.id, stepId: stepId, kind: x.kind === 'review' ? 'review' : 'task',
+        studentName: this.studentName(), plannedMin: plannedMin, plannedSeconds: plannedMin * 60,
+        startedAt: t, lastTickAt: t, plannedEndsAt: t + plannedMin * 60000,
+        onTaskSeconds: 0, offTaskSeconds: 0, leaveCount: 0, attempts: [], appsUsed: {},
+        lastFrontOnTask: true, timeReached: false, authorizedForRecall: false, authorizedReason: null,
+        strict: !!x.strict, strictUntil: null, pendingReason: null, interrupted: false, recallAuthorizedAt: null,
+        helpNoteCount: this.state.helpRequests.length
+      };
+      this.state.activeSession = active;
+      this.touch(t);
+      return active;
+    }
+    _tick(now, front) {
+      const active = this.state.activeSession;
+      if (!active) return { newEpisode: false, timeReached: false };
+      const t = nowMs(now);
+      if (active.authorizedForRecall) return { newEpisode: false, timeReached: true };
+      const f = front || { onTask: true, appName: 'OnTask' };
+      let result = { newEpisode: false, timeReached: active.timeReached };
+      if (active.timeReached) return result;
+      const endLimit = Math.min(t, active.plannedEndsAt);
+      const deltaMs = Math.max(0, endLimit - active.lastTickAt);
+      const deltaSec = deltaMs / 1000;
+      if (f.onTask) {
+        active.onTaskSeconds += deltaSec;
+        const appName = f.appName || 'OnTask';
+        if (appName !== 'OnTask' && appName !== 'OnTask session') active.appsUsed[appName] = (active.appsUsed[appName] || 0) + deltaSec;
+        active.lastFrontOnTask = true;
+      } else {
+        active.offTaskSeconds += deltaSec;
+        if (active.lastFrontOnTask) {
+          active.lastFrontOnTask = false;
+          active.leaveCount += 1;
+          const attempt = { at: t, kind: f.kind || 'offTask', appName: f.appName || 'Another app', bundleId: f.bundleId || null };
+          active.attempts.push(attempt);
+          result.newEpisode = true;
+          result.attempt = attempt;
+        }
+      }
+      active.lastTickAt = t;
+      if (active.onTaskSeconds > active.plannedSeconds) active.onTaskSeconds = active.plannedSeconds;
+      if (t >= active.plannedEndsAt) { active.timeReached = true; active.onTaskSeconds = Math.min(active.onTaskSeconds, active.plannedSeconds); }
+      result.timeReached = active.timeReached;
+      return result;
+    }
+    tickSession(now, front) {
+      if (!this.state.activeSession) throw new Error('No focus session is running.');
+      return this._tick(now, front);
+    }
+    resumeActiveSession(now) {
+      const active = this.state.activeSession;
+      if (!active) return null;
+      const t = nowMs(now);
+      const gap = t - (active.lastTickAt || active.startedAt);
+      if (gap > 2000 && !active.authorizedForRecall) {
+        active.interrupted = true;
+        active.pendingReason = null;
+        active.strictUntil = null;
+        this._tick(t, { onTask: false, appName: 'OnTask was not running', bundleId: null, kind: 'interrupted' });
+        if (active.timeReached) { active.pendingReason = 'completed'; }
+      } else if (gap > 2000 && active.authorizedForRecall) {
+        active.lastTickAt = t;
+      }
+      return active;
+    }
+    recordBlockedSite(host, now) {
+      const t = nowMs(now);
+      const active = this.state.activeSession;
+      const cleanHost = normalizeSite(host);
+      if (!active || !cleanHost) return null;
+      const recent = active.attempts.some(function (a) { return a.kind === 'site' && a.host === cleanHost && t - a.at < 10000; });
+      if (recent) return null;
+      const attempt = { at: t, kind: 'site', appName: cleanHost, host: cleanHost, bundleId: null };
+      active.attempts.push(attempt);
+      return attempt;
+    }
+    beginEarlyExit(now) {
+      const t = nowMs(now);
+      const active = this.state.activeSession;
+      if (!active || active.authorizedForRecall) throw new Error('There is no running session to end.');
+      active.pendingReason = active.timeReached ? 'completed' : 'early';
+      if (active.strict && !active.timeReached) {
+        active.strictUntil = t + this.state.settings.strictWaitSeconds * 1000;
+        return { strict: true, strictUntil: active.strictUntil, pendingReason: active.pendingReason };
+      }
+      active.strictUntil = null;
+      return { strict: false, strictUntil: null, pendingReason: active.pendingReason };
+    }
+    cancelEarlyExit() {
+      const active = this.state.activeSession;
+      if (!active) return null;
+      active.strictUntil = null; active.pendingReason = null;
+      return active;
+    }
+    authorizeRecall(now, reason) {
+      const t = nowMs(now);
+      const active = this.state.activeSession;
+      if (!active) throw new Error('No focus session is running.');
+      // pick up the final part of the session before the clock freezes
+      if (!active.authorizedForRecall && !active.timeReached) this._tick(t, { onTask: true, appName: 'OnTask' });
+      const r = reason || (active.timeReached ? 'completed' : 'early');
+      active.authorizedForRecall = true;
+      active.authorizedReason = r === 'early' ? 'early' : 'completed';
+      active.recallAuthorizedAt = t;
+      active.lastTickAt = t;
+      active.strictUntil = null;
+      if (active.authorizedReason === 'completed') active.timeReached = true;
+      return active;
+    }
+    finishSession(input, now) {
+      const t = nowMs(now);
+      const active = this.state.activeSession;
+      if (!active) throw new Error('No focus session is running.');
+      if (!active.authorizedForRecall) throw new Error('Finish the focus time or enter the unlock code first.');
+      const x = input || {};
+      const recallNote = str(x.recallNote, 2000);
+      const teachBack = str(x.teachBack, 3000);
+      if (!recallNote) throw new Error('Write one thing you remember first.');
+      const reason = active.authorizedReason === 'early' ? 'early' : 'completed';
+      const endAt = active.recallAuthorizedAt || t;
+      let elapsedSec = reason === 'completed' ? active.plannedSeconds : Math.max(1, (endAt - active.startedAt) / 1000);
+      elapsedSec = clamp(elapsedSec, 1, active.plannedSeconds);
+      const onTask = clamp(active.onTaskSeconds, 0, elapsedSec);
+      const offTask = Math.max(0, elapsedSec - onTask);
+      const session = cleanSession({
+        id: active.id, assignmentId: active.assignmentId, stepId: active.stepId, kind: active.kind, studentName: active.studentName || this.studentName(),
+        startedAt: active.startedAt, endedAt: endAt, plannedSeconds: active.plannedSeconds, actualSeconds: Math.round(elapsedSec),
+        onTaskSeconds: Math.round(onTask), offTaskSeconds: Math.round(offTask), leaveCount: active.leaveCount, attempts: active.attempts,
+        appsUsed: active.appsUsed, score: Math.round(clamp(100 * onTask / elapsedSec, 0, 100)),
+        endReason: reason, strict: active.strict, recallNote: recallNote, teachBack: teachBack, hadInterruption: active.interrupted
+      });
+      this.state.sessions.push(session);
+      this.state.activeSession = null;
+      this.touch(t);
+      return session;
+    }
+
+    // ----- Pack export and import -----
+    exportClassPack(now) {
+      const t = nowMs(now);
+      const teacherAssignments = this.state.assignments.filter(function (a) { return a.source === 'teacher'; });
+      const ids = {};
+      teacherAssignments.forEach(function (a) { ids[a.id] = true; });
+      return {
+        format: 'ontask-class', version: 1, exportedAt: t,
+        classId: this.state.meta.classId, className: this.state.meta.className, teacherName: this.state.meta.teacherName,
+        assignments: teacherAssignments.map(function (a) { const c = clone(a); delete c.studentProgress; return c; }),
+        cards: this.state.cards.filter(function (c) { return ids[c.assignmentId] && c.source === 'teacher'; }).map(clone),
+        returns: this.state.submissions.filter(function (s) { return ids[s.assignmentId] && s.mark && s.feedbackAt; }).map(function (s) {
+          return { assignmentId: s.assignmentId, studentName: s.studentName, mark: s.mark, feedback: s.feedback, nextStep: s.nextStep, nextRevisionAt: s.nextRevisionAt, feedbackAt: s.feedbackAt };
+        })
+      };
+    }
+    exportWorkPack(now) {
+      const t = nowMs(now);
+      const who = this.studentName();
+      const teacherAssignments = this.state.assignments.filter(function (a) { return a.source === 'teacher'; });
+      const ids = {};
+      teacherAssignments.forEach(function (a) { ids[a.id] = true; });
+      const progress = {};
+      teacherAssignments.forEach(function (a) { progress[a.id] = normalizeProgress(a.studentProgress); });
+      const cards = this.state.cards.filter(function (c) { return ids[c.assignmentId] && c.source === 'student'; }).map(clone);
+      const cardIdsForStudent = {};
+      this.state.cards.filter(function (c) { return ids[c.assignmentId]; }).forEach(function (c) { cardIdsForStudent[c.id] = true; });
+      const cardProgress = {};
+      Object.keys(this.state.cardProgress).forEach(function (k) {
+        const p = this.state.cardProgress[k];
+        if (p && p.studentName === who && cardIdsForStudent[p.cardId]) cardProgress[k] = clone(p);
+      }, this);
+      return {
+        format: 'ontask-work', version: 1, exportedAt: t,
+        classId: this.state.meta.classId, className: this.state.meta.className, studentName: who,
+        progress: progress, cards: cards, cardProgress: cardProgress,
+        submissions: this.state.submissions.filter(function (s) { return s.studentName === who && ids[s.assignmentId]; }).map(clone),
+        sessions: this.state.sessions.filter(function (s) { return s.studentName === who && ids[s.assignmentId]; }).map(clone),
+        helpRequests: this.state.helpRequests.filter(function (h) { return h.studentName === who && ids[h.assignmentId]; }).map(clone)
+      };
+    }
+    importClassPack(pack, now) {
+      const t = nowMs(now);
+      if (!pack || pack.format !== 'ontask-class' || Number(pack.version) !== 1) throw new Error('That file is not an OnTask class pack.');
+      const summary = { assignments: 0, cards: 0, returns: 0 };
+      if (pack.classId) this.state.meta.classId = String(pack.classId);
+      if (pack.className) this.state.meta.className = str(pack.className, 80);
+      if (pack.teacherName !== undefined) this.state.meta.teacherName = str(pack.teacherName, 60);
+      const who = this.studentName();
+      (Array.isArray(pack.assignments) ? pack.assignments : []).forEach(function (inc) {
+        if (!inc || !inc.id) return;
+        const old = this.state.assignments.find(function (a) { return a.id === inc.id; });
+        const clean = cleanAssignment(Object.assign({}, inc, { source: 'teacher', createdBy: 'teacher', createdAt: old ? old.createdAt : (inc.createdAt || t), updatedAt: inc.updatedAt || t }));
+        if (old) {
+          clean.studentProgress = normalizeProgress(old.studentProgress);
+          this.state.assignments[this.state.assignments.indexOf(old)] = clean;
+        } else {
+          clean.studentProgress = defaultProgress();
+          this.state.assignments.push(clean);
+        }
+        summary.assignments += 1;
+      }, this);
+      const validAssignments = {};
+      this.state.assignments.forEach(function (a) { validAssignments[a.id] = a; });
+      (Array.isArray(pack.cards) ? pack.cards : []).forEach(function (inc) {
+        if (!inc || !inc.id || !validAssignments[inc.assignmentId] || inc.source === 'student') return;
+        const clean = cleanCard({ id: inc.id, assignmentId: inc.assignmentId, front: inc.front, back: inc.back, source: 'teacher', createdAt: inc.createdAt || t, updatedAt: inc.updatedAt || t });
+        const old = this.state.cards.find(function (c) { return c.id === clean.id; });
+        if (old) {
+          old.assignmentId = clean.assignmentId; old.front = clean.front; old.back = clean.back; old.updatedAt = clean.updatedAt;
+        } else {
+          this.state.cards.push(clean);
+        }
+        summary.cards += 1;
+      }, this);
+      (Array.isArray(pack.returns) ? pack.returns : []).forEach(function (r) {
+        if (!r || r.studentName !== who || !validAssignments[r.assignmentId]) return;
+        const sub = this.getSubmissionFor(r.assignmentId, who);
+        if (!sub) return;
+        const incomingAt = Number(r.feedbackAt) || 0;
+        if (!incomingAt || incomingAt <= (sub.feedbackAt || 0)) return;
+        const entry = { mark: r.mark === 'done' ? 'done' : 'needs_work', feedback: str(r.feedback, 400), nextStep: str(r.nextStep, 240), nextRevisionAt: Number.isFinite(Number(r.nextRevisionAt)) ? Number(r.nextRevisionAt) : null, feedbackAt: incomingAt };
+        if (sub.updatedAt <= incomingAt) {
+          sub.mark = entry.mark; sub.feedback = entry.feedback; sub.nextStep = entry.nextStep; sub.nextRevisionAt = entry.nextRevisionAt; sub.feedbackAt = entry.feedbackAt;
+        } else {
+          const hist = cleanFeedbackHistory(sub.feedbackHistory);
+          if (!hist.some(function (h) { return h.feedbackAt === entry.feedbackAt; })) hist.push(entry);
+          sub.feedbackHistory = hist;
+        }
+        summary.returns += 1;
+      }, this);
+      this.touch(t);
+      return summary;
+    }
+    importWorkPack(pack, now) {
+      const t = nowMs(now);
+      if (!pack || pack.format !== 'ontask-work' || Number(pack.version) !== 1) throw new Error('That file is not an OnTask work pack.');
+      const who = str(pack.studentName, 80);
+      if (!who) throw new Error('The work pack does not say who did the work.');
+      const summary = { submissions: 0, sessions: 0, cards: 0, helpRequests: 0, progress: 0 };
+      const teacherAssignments = {};
+      this.state.assignments.forEach(function (a) { if (a.source === 'teacher') teacherAssignments[a.id] = a; });
+      // assignment progress
+      Object.keys(pack.progress || {}).forEach(function (aid) {
+        const a = teacherAssignments[aid];
+        if (!a) return;
+        const inc = normalizeProgress(pack.progress[aid]);
+        const cur = normalizeProgress(a.studentProgress);
+        cur.learnDoneAt = Math.max(cur.learnDoneAt || 0, inc.learnDoneAt || 0) || null;
+        cur.practiceDoneAt = Math.max(cur.practiceDoneAt || 0, inc.practiceDoneAt || 0) || null;
+        cur.personalDoneAt = Math.max(cur.personalDoneAt || 0, inc.personalDoneAt || 0) || null;
+        Object.keys(inc.stepsDone).forEach(function (sid) { cur.stepsDone[sid] = Math.max(cur.stepsDone[sid] || 0, inc.stepsDone[sid]); });
+        a.studentProgress = cur;
+        summary.progress += 1;
+      });
+      // student-authored cards, then card progress
+      (Array.isArray(pack.cards) ? pack.cards : []).forEach(function (inc) {
+        if (!inc || !inc.id || !teacherAssignments[inc.assignmentId]) return;
+        const clean = cleanCard({ id: inc.id, assignmentId: inc.assignmentId, front: inc.front, back: inc.back, source: 'student', createdAt: inc.createdAt || t, updatedAt: inc.updatedAt || t });
+        const old = this.state.cards.find(function (c) { return c.id === clean.id; });
+        if (old) { old.front = clean.front; old.back = clean.back; old.updatedAt = clean.updatedAt; }
+        else this.state.cards.push(clean);
+        summary.cards += 1;
+      }, this);
+      Object.keys(pack.cardProgress || {}).forEach(function (k) {
+        const inc = pack.cardProgress[k];
+        if (!inc || !inc.cardId) return;
+        const card = this.state.cards.find(function (c) { return c.id === inc.cardId; });
+        if (!card || !teacherAssignments[card.assignmentId]) return;
+        const key = progressKey(who, inc.cardId);
+        const cur = this.state.cardProgress[key];
+        const incoming = Object.assign(defaultCardProgress(inc.cardId, who), clone(inc), { studentName: who });
+        if (!cur || (incoming.updatedAt || 0) >= (cur.updatedAt || 0)) this.state.cardProgress[key] = incoming;
+      }, this);
+      // submissions
+      (Array.isArray(pack.submissions) ? pack.submissions : []).forEach(function (inc) {
+        if (!inc || !teacherAssignments[inc.assignmentId]) return;
+        const incoming = cleanSubmission(Object.assign({}, inc, { studentName: who }));
+        const idx = this.state.submissions.findIndex(function (s) { return s.assignmentId === incoming.assignmentId && s.studentName === who; });
+        if (idx < 0) {
+          this.state.submissions.push(incoming);
+          summary.submissions += 1;
+          return;
+        }
+        const local = this.state.submissions[idx];
+        const history = cleanFeedbackHistory(local.feedbackHistory).concat(cleanFeedbackHistory(incoming.feedbackHistory));
+        const uniq = {};
+        history.forEach(function (h) { uniq[h.feedbackAt] = h; });
+        const mergedHistory = Object.keys(uniq).map(function (k) { return uniq[k]; }).sort(function (a, b) { return a.feedbackAt - b.feedbackAt; });
+        let next;
+        if ((incoming.updatedAt || 0) > (local.feedbackAt || 0)) {
+          // The student has sent work after the teacher's last marking, or there is no marking yet.
+          next = Object.assign({}, incoming, { feedbackHistory: mergedHistory });
+          if (local.mark && local.feedbackAt && !mergedHistory.some(function (h) { return h.feedbackAt === local.feedbackAt; })) {
+            mergedHistory.push({ mark: local.mark, feedback: local.feedback, nextStep: local.nextStep, nextRevisionAt: local.nextRevisionAt, feedbackAt: local.feedbackAt });
+            next.feedbackHistory = mergedHistory.sort(function (a, b) { return a.feedbackAt - b.feedbackAt; });
+          }
+        } else {
+          // Local marking is newer than the incoming work. Keep the marking.
+          next = Object.assign({}, local, {
+            text: incoming.text, fileName: incoming.fileName, fileType: incoming.fileType, fileSize: incoming.fileSize, fileData: incoming.fileData,
+            recallNote: incoming.recallNote, teachBack: incoming.teachBack, submittedAt: incoming.submittedAt,
+            updatedAt: Math.max(local.updatedAt || 0, incoming.updatedAt || 0), feedbackHistory: mergedHistory
+          });
+        }
+        this.state.submissions[idx] = cleanSubmission(next);
+        summary.submissions += 1;
+      }, this);
+      // sessions
+      (Array.isArray(pack.sessions) ? pack.sessions : []).forEach(function (inc) {
+        if (!inc || !inc.id || !teacherAssignments[inc.assignmentId]) return;
+        const clean = cleanSession(Object.assign({}, inc, { studentName: who }));
+        if (!this.state.sessions.some(function (s) { return s.id === clean.id; })) { this.state.sessions.push(clean); summary.sessions += 1; }
+      }, this);
+      // help requests
+      (Array.isArray(pack.helpRequests) ? pack.helpRequests : []).forEach(function (inc) {
+        if (!inc || !inc.id || !teacherAssignments[inc.assignmentId]) return;
+        const clean = cleanHelp(Object.assign({}, inc, { studentName: who }));
+        const old = this.state.helpRequests.find(function (h) { return h.id === clean.id; });
+        if (!old) { this.state.helpRequests.push(clean); summary.helpRequests += 1; }
+        else if (old.resolvedAt && !clean.resolvedAt) old.resolvedAt = old.resolvedAt; // keep a local resolution
+        else if (!old.resolvedAt && clean.resolvedAt) old.resolvedAt = clean.resolvedAt;
+      }, this);
+      this.touch(t);
+      return summary;
+    }
+
+    // ----- Derived views for the interface -----
+    taskView(a, studentName, now) {
+      const who = studentName || this.studentName();
+      const progress = normalizeProgress(a.studentProgress);
+      const sub = this.getSubmissionFor(a.id, who);
+      const sessions = this.state.sessions.filter(function (s) { return s.assignmentId === a.id && s.studentName === who; }).sort(function (x, y) { return x.endedAt - y.endedAt; });
+      const cards = this.state.cards.filter(function (c) { return c.assignmentId === a.id; }).map(function (c) { return getCardView(this.state, c, who); }, this);
+      const focusSeconds = sessions.reduce(function (sum, s) { return sum + s.onTaskSeconds; }, 0);
+      const steps = a.steps.map(function (s) { return { id: s.id, title: s.title, estimateMin: s.estimateMin, done: !!progress.stepsDone[s.id], doneAt: progress.stepsDone[s.id] || null }; });
+      const status = statusFor(this.state, a, who, now);
+      const latestSession = sessions.length ? sessions[sessions.length - 1] : null;
+      const lastSessionAt = latestSession ? latestSession.endedAt : null;
+      const dueCards = cards.filter(function (c) { return srs.isDue(c.progress, now); }).sort(function (x, y) { return (x.progress.dueAt || 0) - (y.progress.dueAt || 0); });
+      const mistakes = cards.filter(function (c) { return c.progress.mistake; });
+      const reviewed = cards.filter(function (c) { return c.progress.reviews > 0; });
+      const nextDueAt = cards.filter(function (c) { return c.progress.dueAt; }).map(function (c) { return c.progress.dueAt; }).sort(function (x, y) { return x - y; })[0] || null;
+      const avgScore = latestSession ? latestSession.score : null;
+      return {
+        id: a.id, source: a.source, createdBy: a.createdBy, title: a.title, subject: a.subject, instructions: a.instructions, dueAt: a.dueAt, priority: a.priority,
+        estimateMin: a.estimateMin, resources: a.resources.map(function (r) { const c = Object.assign({}, r); c.hasFile = !!r.fileData; delete c.fileData; return c; }), learn: a.learn, createdAt: a.createdAt, updatedAt: a.updatedAt,
+        steps: steps, stepsDoneCount: steps.filter(function (s) { return s.done; }).length, stepsTotal: steps.length,
+        progress: { learnDoneAt: progress.learnDoneAt, practiceDoneAt: progress.practiceDoneAt, personalDoneAt: progress.personalDoneAt },
+        status: status, statusLabel: STATUS_LABELS[status], isOverdue: !!(a.dueAt && a.dueAt < now && status !== 'done'),
+        focusMinutes: round1(focusSeconds / 60), focusSeconds: focusSeconds, sessionCount: sessions.length, leaveCount: sessions.reduce(function (sum, s) { return sum + s.leaveCount; }, 0),
+        lastSessionAt: lastSessionAt, lastScore: avgScore, lastRecallNote: latestSession ? latestSession.recallNote : '', lastTeachBack: latestSession ? latestSession.teachBack : '',
+        cardsTotal: cards.length, dueCardsCount: dueCards.length, dueCardIds: dueCards.map(function (c) { return c.id; }), mistakesCount: mistakes.length, reviewedCards: reviewed.length, nextDueCardAt: nextDueAt,
+        submissionId: sub ? sub.id : null, mark: sub ? sub.mark : null, feedback: sub ? sub.feedback : '', nextStep: sub ? sub.nextStep : '', nextRevisionAt: sub ? sub.nextRevisionAt : null,
+        submittedAt: sub ? sub.submittedAt : null, updatedSubmissionAt: sub ? sub.updatedAt : null, feedbackAt: sub ? sub.feedbackAt : null,
+        recallNote: sub ? sub.recallNote : '', teachBack: sub ? sub.teachBack : ''
+      };
+    }
+    recommend(now) {
+      const who = this.studentName();
+      const candidates = [];
+      this.state.assignments.forEach(function (a) {
+        const v = this.taskView(a, who, now);
+        if (v.status === 'done' || v.status === 'submitted') return;
+        let score = 0;
+        const reasons = [];
+        if (v.dueAt == null) { score += 8; }
+        else {
+          const hours = (v.dueAt - now) / 3600000;
+          if (hours < 0) { score += 100 + Math.min(20, (-hours / 24) * 4); reasons.push('It was due ' + relativeShort(now - v.dueAt) + ' ago.'); }
+          else if (hours <= 24) { score += 70; reasons.push('Due ' + relativeShort(v.dueAt - now) + '.'); }
+          else if (hours <= 48) { score += 55; reasons.push('Due ' + relativeShort(v.dueAt - now) + '.'); }
+          else if (hours <= 24 * 7) { score += 35; reasons.push('Due ' + relativeShort(v.dueAt - now) + '.'); }
+          else { score += 15; }
+        }
+        if (v.priority === 'high') score += 18; else if (v.priority === 'low') score -= 5;
+        if (v.status === 'needs_work') { score += 20; reasons.push('Your teacher asked for another look.'); }
+        if (v.mistakesCount) { score += Math.min(21, v.mistakesCount * 7); reasons.push(v.mistakesCount + (v.mistakesCount === 1 ? ' card to fix.' : ' cards to fix.')); }
+        if (v.dueCardsCount) score += Math.min(8, v.dueCardsCount * 2);
+        if (v.lastSessionAt == null) { score += 12; reasons.push('No focus time yet.'); }
+        else {
+          const days = (now - v.lastSessionAt) / DAY;
+          score += Math.min(20, days * 4);
+          if (days >= 2) reasons.push('Last focus was ' + Math.floor(days) + ' days ago.');
+        }
+        candidates.push({ task: v, score: score, reasons: reasons });
+      }, this);
+      candidates.sort(function (x, y) { return y.score - x.score || ((x.task.dueAt || Infinity) - (y.task.dueAt || Infinity)); });
+      if (!candidates.length) return null;
+      const top = candidates[0];
+      let reason = top.reasons.slice(0, 2).join(' ');
+      if (!reason) reason = top.task.source === 'self' ? 'A good time to start your own task.' : 'A calm next step.';
+      return { task: top.task, reason: reason, score: top.score, candidates: candidates };
+    }
+    derive(now) {
+      const t = nowMs(now);
+      const who = this.studentName();
+      const tasks = this.state.assignments.map(function (a) { return this.taskView(a, who, t); }, this);
+      const byId = {};
+      tasks.forEach(function (v) { byId[v.id] = v; });
+      const allCards = this.state.cards.filter(function (c) { return !!byId[c.assignmentId]; }).map(function (c) {
+        return Object.assign(getCardView(this.state, c, who), { task: { id: byId[c.assignmentId].id, title: byId[c.assignmentId].title, subject: byId[c.assignmentId].subject, status: byId[c.assignmentId].status } });
+      }, this).sort(function (x, y) { return (x.progress.dueAt || 0) - (y.progress.dueAt || 0) || x.front.localeCompare(y.front); });
+      const dueCards = allCards.filter(function (c) { return srs.isDue(c.progress, t); });
+      const mistakes = allCards.filter(function (c) { return c.progress.mistake; });
+      const rec = this.recommend(t);
+      let interleave = null;
+      if (rec && rec.candidates.length >= 2) {
+        const first = rec.candidates[0].task;
+        const other = rec.candidates.slice(1).find(function (c) { return (c.task.subject || c.task.id) !== (first.subject || first.id); }) || rec.candidates[1];
+        interleave = { first: first, second: other.task, text: 'After 20 minutes on ' + first.title + ', switch to ' + other.task.title + ' for 10 minutes.' };
+      }
+      const todayStart = startOfDay(t), todayEnd = todayStart + DAY;
+      const dueToday = tasks.filter(function (v) { return v.status !== 'done' && v.status !== 'submitted' && v.dueAt != null && v.dueAt >= todayStart && v.dueAt < todayEnd; }).sort(function (a, b) { return a.dueAt - b.dueAt; });
+      const overdue = tasks.filter(function (v) { return v.status !== 'done' && v.status !== 'submitted' && v.dueAt != null && v.dueAt < todayStart; }).sort(function (a, b) { return a.dueAt - b.dueAt; });
+      const revisionsToday = tasks.filter(function (v) { return v.nextRevisionAt != null && v.nextRevisionAt >= todayStart && v.nextRevisionAt < todayEnd; }).sort(function (a, b) { return a.nextRevisionAt - b.nextRevisionAt; });
+      const openTasks = tasks.filter(function (v) { return v.status !== 'done' && v.status !== 'submitted'; });
+      const eveningStart = todayStart + 19 * 3600000;
+      const eveningReview = { at: eveningStart, minutes: 10, cardsDue: dueCards.length, cardsTotal: allCards.length, title: 'Evening review', text: allCards.length ? (dueCards.length ? dueCards.length + ' cards are ready for a short look.' : 'Look back at a few cards before you stop.') : 'Add a flashcard to a task to start reviews.' };
+      // stats
+      const completed = this.state.sessions.filter(function (s) { return s.studentName === who; });
+      const weekStart = startOfWeek(t);
+      const statsFor = (from, to) => {
+        const sessions = completed.filter(function (s) { return s.endedAt >= from && s.endedAt < to; });
+        const focusSeconds = sessions.reduce(function (sum, s) { return sum + s.onTaskSeconds; }, 0);
+        const cardsReviewed = this.state.reviews.filter(function (r) { return r.studentName === who && r.at >= from && r.at < to; }).length;
+        let stepsDone = 0;
+        this.state.assignments.forEach(function (a) {
+          const p = normalizeProgress(a.studentProgress);
+          Object.keys(p.stepsDone).forEach(function (k) { if (p.stepsDone[k] >= from && p.stepsDone[k] < to) stepsDone += 1; });
+        });
+        return { focusMinutes: round1(focusSeconds / 60), focusSeconds: focusSeconds, sessions: sessions.length, cardsReviewed: cardsReviewed, stepsDone: stepsDone, leaves: sessions.reduce(function (sum, s) { return sum + s.leaveCount; }, 0) };
+      };
+      const thisWeek = statsFor(weekStart, weekStart + 7 * DAY);
+      const prevWeek = statsFor(weekStart - 7 * DAY, weekStart);
+      const days = [];
+      for (let i = 6; i >= 0; i--) {
+        const ds = startOfDay(t - i * DAY), de = ds + DAY;
+        const st = statsFor(ds, de);
+        days.push({ key: dateKey(ds), start: ds, label: new Date(ds).toLocaleDateString('en-GB', { weekday: 'short' }), focusMinutes: st.focusMinutes, cardsReviewed: st.cardsReviewed, stepsDone: st.stepsDone, leaves: st.leaves, sessions: st.sessions, isToday: ds === todayStart });
+      }
+      const focusByDate = {};
+      completed.forEach(function (s) { const k = dateKey(s.endedAt); const v = focusByDate[k] || { focusMinutes: 0, cardsReviewed: 0, stepsDone: 0, leaves: 0 }; v.focusMinutes += s.onTaskSeconds / 60; focusByDate[k] = v; });
+      const reviewsByDate = {};
+      allCards.forEach(function (c) {
+        const due = c.progress.dueAt == null ? t : c.progress.dueAt;
+        const k = dateKey(Math.max(due, todayStart));
+        reviewsByDate[k] = (reviewsByDate[k] || 0) + 1;
+      });
+      // teacher overview
+      const studentsMap = {};
+      const addStudent = function (name) { if (!name) return; if (!studentsMap[name]) studentsMap[name] = { name: name }; };
+      if (this.state.meta.studentName && completed.length) addStudent(who);
+      this.state.submissions.forEach(function (s) { if (s.studentName !== who || s) addStudent(s.studentName); });
+      this.state.sessions.forEach(function (s) { addStudent(s.studentName); });
+      const teacherAssignments = this.state.assignments.filter(function (a) { return a.source === 'teacher'; }).map(function (a) { return this.taskView(a, who, t); }, this);
+      // Rows per student for each assignment. On a teacher Mac the imported packs supply the students.
+      const students = Object.keys(studentsMap).map(function (name) {
+        const sessions = completed.filter(function (s) { return s.studentName === name; });
+        const subs = this.state.submissions.filter(function (s) { return s.studentName === name; });
+        return { name: name, focusMinutes: round1(sessions.reduce(function (sum, s) { return sum + s.onTaskSeconds; }, 0) / 60), sessions: sessions.length, leaves: sessions.reduce(function (sum, s) { return sum + s.leaveCount; }, 0), submitted: subs.filter(function (s) { return s.mark !== 'done'; }).length, done: subs.filter(function (s) { return s.mark === 'done'; }).length };
+      }, this).sort(function (a, b) { return a.name.localeCompare(b.name); });
+      const teacherRows = [];
+      teacherAssignments.forEach(function (tv) {
+        const a = this.state.assignments.find(function (x) { return x.id === tv.id; });
+        const names = {};
+        this.state.submissions.forEach(function (s) { if (s.assignmentId === a.id) names[s.studentName] = true; });
+        this.state.sessions.forEach(function (s) { if (s.assignmentId === a.id) names[s.studentName] = true; });
+        this.state.helpRequests.forEach(function (h) { if (h.assignmentId === a.id && !h.resolvedAt) names[h.studentName] = true; });
+        if (Object.keys(names).length === 0 && a.source === 'teacher' && this.state.submissions.length === 0 && this.state.sessions.length === 0) {
+          // No student data yet; keep the assignment visible with no rows.
+        }
+        const rows = Object.keys(names).sort().map(function (name) {
+          const v = this.taskView(a, name, t);
+          const sub = this.getSubmissionFor(a.id, name);
+          return { studentName: name, status: v.status, statusLabel: v.statusLabel, focusMinutes: v.focusMinutes, sessionCount: v.sessionCount, leaveCount: v.leaveCount, submissionId: sub ? sub.id : null, mark: v.mark, feedback: v.feedback, nextStep: v.nextStep, nextRevisionAt: v.nextRevisionAt, submittedAt: v.submittedAt, updatedAt: v.updatedSubmissionAt, feedbackAt: v.feedbackAt, recallNote: v.recallNote, teachBack: v.teachBack, lastSessionAt: v.lastSessionAt, cardsTotal: v.cardsTotal, dueCardsCount: v.dueCardsCount, mistakesCount: v.mistakesCount, stepsDoneCount: v.stepsDoneCount, stepsTotal: v.stepsTotal };
+        }, this);
+        teacherRows.push({ id: a.id, title: a.title, subject: a.subject, dueAt: a.dueAt, priority: a.priority, status: tv.status, statusLabel: tv.statusLabel, estimateMin: a.estimateMin, createdAt: a.createdAt, updatedAt: a.updatedAt, rows: rows, doneCount: rows.filter(function (r) { return r.status === 'done'; }).length, submittedCount: rows.filter(function (r) { return r.status === 'submitted' || r.status === 'needs_work' || r.status === 'done'; }).length });
+      }, this);
+      const helpRequests = this.state.helpRequests.map(function (h) {
+        const a = this.state.assignments.find(function (x) { return x.id === h.assignmentId; });
+        return Object.assign({}, h, { assignmentTitle: a ? a.title : 'Task' });
+      }, this).sort(function (a, b) { return b.createdAt - a.createdAt; });
+      return {
+        now: t, tasks: tasks, cards: allCards, dueCards: dueCards, mistakes: mistakes, startHere: rec ? rec.task : null, startHereReason: rec ? rec.reason : '', interleave: interleave,
+        plan: { dueToday: dueToday, overdue: overdue, revisionsToday: revisionsToday, openTasks: openTasks, nextUp: openTasks.filter(function (v) { return !rec || v.id !== rec.task.id; }).sort(function (a, b) { const ad = a.dueAt == null ? Infinity : a.dueAt; const bd = b.dueAt == null ? Infinity : b.dueAt; return ad - bd || (b.priority === 'high' ? 1 : 0) - (a.priority === 'high' ? 1 : 0); }).slice(0, 3), eveningReview: eveningReview }, weekly: { thisWeek: thisWeek, prevWeek: prevWeek, days: days, weekStart: weekStart, focusByDate: focusByDate, reviewsByDate: reviewsByDate },
+        teacher: { assignments: teacherRows, students: students, helpRequests: helpRequests }
+      };
+    }
+  }
+
+  function relativeShort(ms) {
+    const abs = Math.abs(ms);
+    if (abs < MINUTE) return 'a moment';
+    if (abs < 3600000) return Math.round(abs / MINUTE) + ' min';
+    if (abs < DAY) { const h = Math.round(abs / 3600000); return h + (h === 1 ? ' hour' : ' hours'); }
+    const d = Math.round(abs / DAY); return d + (d === 1 ? ' day' : ' days');
+  }
+
+  // Exports
+  const helpers = {
+    APP_CATALOG, DEFAULT_STUDY_IDS, DEFAULT_BLOCKED_IDS, DEFAULT_BLOCKED_SITES, PROTECTED_BUNDLE_IDS, PROTECTED_NAMES, PRIORITIES, STATUS_LABELS,
+    createInitialState, migrate, uid, normalizeSite, siteMatches, normalizeUrl, hostOf, normalizeApps, normalizeSites, normalizeSteps, normalizeResources, normalizeLearn,
+    defaultApps, defaultProgress, normalizeProgress, cardWithProgress, defaultCardProgress, progressKey, cleanSubmission, cleanHelp, cleanSession, cleanCard,
+    statusFor, dateKey, startOfDay, startOfWeek, relativeShort, round1, appByBundle, clone
+  };
+  OnTaskEngine.helpers = helpers;
+  OnTaskEngine.createInitialState = createInitialState;
+  OnTaskEngine.migrate = migrate;
+  OnTaskEngine.CATALOG = APP_CATALOG;
+  return OnTaskEngine;
+});

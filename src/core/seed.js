@@ -1,0 +1,199 @@
+'use strict';
+/* Sample workspace for tests, screenshots and a first look. No real student data. */
+const Engine = require('./engine');
+const srs = require('./srs');
+const unlock = require('./unlock');
+
+const TEST_CODE = 'ON-TASK-2026';
+
+function buildSeed(nowInput) {
+  const now = Number.isFinite(nowInput) ? nowInput : Date.now();
+  const DAY = srs.DAY, MIN = srs.MINUTE;
+  const e = new Engine(Engine.createInitialState(now), now);
+  const state = e.state;
+  const security = unlock.createRecord(TEST_CODE);
+  state.security = { codeHash: security.codeHash, codeSalt: security.codeSalt };
+  e.completeSetup({ studentName: 'Shaurjesh', className: 'Year 11', teacherName: 'Ms Patel' }, now - 14 * DAY);
+  const who = 'Shaurjesh';
+
+  function addTeacherTask(id, data, createdAt) {
+    return e.saveAssignment(Object.assign({ id: id }, data), 'teacher', createdAt);
+  }
+  function addSelfTask(id, data, createdAt) {
+    return e.saveAssignment(Object.assign({ id: id }, data), 'student', createdAt);
+  }
+  function addCard(id, assignmentId, front, back, source) {
+    return e.addCard({ id: id, assignmentId: assignmentId, front: front, back: back }, source || 'teacher', now - 10 * DAY);
+  }
+  function setProgress(cardId, p) {
+    state.cardProgress[who + '::' + cardId] = Object.assign(Engine.helpers.defaultCardProgress(cardId, who), {
+      createdAt: now - 10 * DAY, updatedAt: now - (p.daysAgo || 1) * DAY
+    }, p, { studentName: who, cardId: cardId });
+  }
+  function addReview(cardId, assignmentId, rating, daysAgo, nextStage, nextDueAt, prevStage) {
+    state.reviews.push({ id: 'rev_seed_' + state.reviews.length, cardId: cardId, assignmentId: assignmentId, studentName: who, rating: rating, at: now - daysAgo * DAY, previousStage: prevStage || 0, nextStage: nextStage, nextDueAt: nextDueAt });
+  }
+  function addSession(o) {
+    const end = now - o.daysAgo * DAY - (o.lagMs || 0);
+    const planned = o.plannedMin * 60;
+    const onTask = Math.round((o.onTaskMin || o.plannedMin - 0.5) * 60);
+    const actual = o.endReason === 'early' ? onTask + (o.offTaskSec || 0) : planned;
+    const session = Engine.helpers.cleanSession({
+      id: o.id, assignmentId: o.assignmentId, stepId: o.stepId || null, kind: 'task', studentName: who, startedAt: end - actual * 1000, endedAt: end, plannedSeconds: planned, actualSeconds: actual,
+      onTaskSeconds: onTask, offTaskSeconds: Math.max(0, actual - onTask), leaveCount: o.leaveCount || 0, attempts: o.attempts || [], appsUsed: o.appsUsed || {},
+      score: Math.round(100 * onTask / actual), endReason: o.endReason || 'completed', strict: false, recallNote: o.recallNote || '', teachBack: o.teachBack || '', hadInterruption: false
+    });
+    state.sessions.push(session);
+    return session;
+  }
+
+  // 1. English Literature
+  addTeacherTask('task_eng', {
+    title: 'An Inspector Calls: guilt and responsibility', subject: 'English Literature', priority: 'high', dueAt: now + 22 * 3600000,
+    instructions: 'Write one PEEL paragraph that answers: How does Priestley use the Inspector to teach us about responsibility? Use two short quotes.',
+    steps: [
+      { id: 'step_eng_1', title: 'Choose two quotes about guilt', estimateMin: 10 },
+      { id: 'step_eng_2', title: 'Write one PEEL paragraph', estimateMin: 20 },
+      { id: 'step_eng_3', title: 'Check it against the success criteria', estimateMin: 10 }
+    ],
+    learn: {
+      explanation: "Priestley wrote the play in 1945, just after the Second World War. He sets it in 1912 to show a society that ignored its responsibilities. The Inspector speaks for Priestley. His final speech says that everyone is connected: 'We are members of one body.'",
+      workedExample: "POINT: Priestley presents guilt as something that cannot be escaped. EVIDENCE: The Inspector warns that 'if men will not learn that lesson, then they will be taught it in fire and blood and anguish.' EXPLAIN: The noun 'fire' suggests destruction, and the audience knows two world wars follow. Priestley uses this to make the rich Birlings face the cost of ignoring other people. LINK: This teaches the audience that responsibility is shared.",
+      practice: 'Write your own PEEL paragraph about the Inspector’s final speech. Keep it to five sentences.'
+    }
+  }, now - 8 * DAY);
+  addCard('card_eng_1', 'task_eng', "What does the Inspector mean by 'We are members of one body'?", 'Everyone is connected. What one person does affects other people, so we are responsible for each other.');
+  addCard('card_eng_2', 'task_eng', 'Give one quote that shows Mr Birling only cares about profit.', "'A man has to mind his own business and look after himself and his own.'");
+  addCard('card_eng_3', 'task_eng', "What is Priestley's message about responsibility?", 'We are responsible for each other. Priestley uses the Inspector to warn that ignoring this leads to suffering and war.');
+  setProgress('card_eng_1', { stage: 0, dueAt: now - 2 * 3600000, reviews: 2, lapses: 1, lastRating: 'again', lastReviewedAt: now - 1 * DAY, mistake: true, mistakeAt: now - 1 * DAY, daysAgo: 1 });
+  setProgress('card_eng_2', { stage: 2, dueAt: now + 1 * DAY, reviews: 2, lapses: 0, lastRating: 'good', lastReviewedAt: now - 2 * DAY, mistake: false, mistakeAt: null, daysAgo: 2 });
+  setProgress('card_eng_3', { stage: 3, dueAt: now + 4 * DAY, reviews: 3, lapses: 0, lastRating: 'good', lastReviewedAt: now - 3 * DAY, mistake: false, mistakeAt: null, daysAgo: 3 });
+  addReview('card_eng_1', 'task_eng', 'good', 3, 1, now - 2 * DAY, 0);
+  addReview('card_eng_1', 'task_eng', 'again', 1, 0, now - 1 * DAY + 10 * MIN, 1);
+  addReview('card_eng_2', 'task_eng', 'good', 5, 2, now - 2 * DAY, 1);
+  addReview('card_eng_2', 'task_eng', 'good', 2, 2, now + 1 * DAY, 1);
+  addReview('card_eng_3', 'task_eng', 'good', 3, 3, now + 4 * DAY, 2);
+  e.setStepDone('task_eng', 'step_eng_1', true, now - 12 * 3600000);
+  e.setLearnDone('task_eng', 'learn', true, now - 2 * DAY);
+  addSession({ id: 'sess_eng_1', assignmentId: 'task_eng', stepId: 'step_eng_1', daysAgo: 6, lagMs: 4 * 3600000, plannedMin: 20, onTaskMin: 18, leaveCount: 1, score: 90, attempts: [{ at: now - 6 * DAY - 4 * 3600000 + 6 * MIN, kind: 'notAllowed', appName: 'Messages', bundleId: 'com.apple.MobileSMS' }], appsUsed: { Notes: 720, Preview: 180 }, recallNote: 'The Inspector interrupts the dinner and controls the questions.', teachBack: 'Each Birling refuses responsibility until the Inspector shows their part.' });
+  addSession({ id: 'sess_eng_2', assignmentId: 'task_eng', stepId: 'step_eng_1', daysAgo: 1, lagMs: 1 * 3600000, plannedMin: 25, onTaskMin: 23.2, leaveCount: 2, attempts: [{ at: now - DAY - 55 * MIN, kind: 'blocked', appName: 'Slack', bundleId: 'com.tinyspeck.slackmacgap' }, { at: now - DAY - 42 * MIN, kind: 'protected', appName: 'Finder', bundleId: 'com.apple.finder' }], appsUsed: { Notes: 240, Preview: 180, Dictionary: 60 }, recallNote: "Priestley uses the Inspector to show that everyone is linked. Mr Birling refuses to see it.", teachBack: "Guilt travels through the family like a chain. Each person's choice makes the next one worse." });
+
+  // 2. Maths
+  addTeacherTask('task_math', {
+    title: 'Quadratic equations: factorising', subject: 'Maths', priority: 'high', dueAt: now + 3 * DAY + 4 * 3600000,
+    instructions: 'Practise factorising quadratics where a = 1. Show the two numbers that multiply to c and add to b. Then solve three equations.',
+    steps: [
+      { id: 'step_math_1', title: 'Read one worked example', estimateMin: 10 },
+      { id: 'step_math_2', title: 'Practise six factorising questions', estimateMin: 20 },
+      { id: 'step_math_3', title: 'Check answers and fix one mistake', estimateMin: 15 }
+    ],
+    learn: {
+      explanation: 'To factorise x² + bx + c, find two numbers that multiply to c and add to b. Put them inside two brackets: (x + p)(x + q).',
+      workedExample: 'Factorise x² + 7x + 12. The numbers 3 and 4 multiply to 12 and add to 7. So x² + 7x + 12 = (x + 3)(x + 4). Check: 3 × 4 = 12 and 3 + 4 = 7.',
+      practice: 'Factorise x² + 9x + 20. Then solve (x + 4)(x + 5) = 0.'
+    }
+  }, now - 7 * DAY);
+  addCard('card_math_1', 'task_math', 'Factorise x² + 7x + 12.', '(x + 3)(x + 4)');
+  addCard('card_math_2', 'task_math', 'In x² + bx + c, what two numbers do you need?', 'Two numbers that multiply to c and add to b.');
+  addCard('card_math_3', 'task_math', 'Solve x² − 5x + 6 = 0.', 'x = 2 or x = 3');
+  setProgress('card_math_1', { stage: 0, dueAt: now - 45 * MIN, reviews: 1, lapses: 0, lastRating: 'good', lastReviewedAt: now - 2 * DAY, mistake: false, daysAgo: 2 });
+  setProgress('card_math_2', { stage: 0, dueAt: now - 1 * DAY + 10 * MIN, reviews: 2, lapses: 1, lastRating: 'again', lastReviewedAt: now - 1 * DAY, mistake: true, mistakeAt: now - 1 * DAY, daysAgo: 1 });
+  setProgress('card_math_3', { stage: 2, dueAt: now + 2 * DAY, reviews: 2, lapses: 0, lastRating: 'good', lastReviewedAt: now - 1 * DAY, mistake: false, daysAgo: 1 });
+  addReview('card_math_2', 'task_math', 'again', 1, 0, now - 1 * DAY + 10 * MIN, 1);
+  addReview('card_math_3', 'task_math', 'good', 1, 2, now + 2 * DAY, 1);
+  e.setStepDone('task_math', 'step_math_1', true, now - 2 * DAY);
+  e.setLearnDone('task_math', 'learn', true, now - 2 * DAY);
+  e.setLearnDone('task_math', 'practice', true, now - 2 * DAY);
+  addSession({ id: 'sess_math_1', assignmentId: 'task_math', stepId: 'step_math_2', daysAgo: 5, lagMs: 6 * 3600000, plannedMin: 20, onTaskMin: 19, leaveCount: 0, appsUsed: { Notes: 900 }, recallNote: 'c is the product, b is the sum.', teachBack: 'Look for a factor pair of c that adds to b.' });
+  addSession({ id: 'sess_math_2', assignmentId: 'task_math', stepId: 'step_math_2', daysAgo: 2, lagMs: 2 * 3600000, plannedMin: 45, onTaskMin: 38, leaveCount: 4, attempts: [{ at: now - 2 * DAY - 2 * 3600000 + 9 * MIN, kind: 'notAllowed', appName: 'Safari', bundleId: 'com.apple.Safari' }, { at: now - 2 * DAY - 2 * 3600000 + 17 * MIN, kind: 'blocked', appName: 'Discord', bundleId: 'com.hnc.Discord' }, { at: now - 2 * DAY - 2 * 3600000 + 25 * MIN, kind: 'notAllowed', appName: 'Finder', bundleId: 'com.apple.finder' }, { at: now - 2 * DAY - 2 * 3600000 + 33 * MIN, kind: 'notAllowed', appName: 'Music', bundleId: 'com.apple.Music' }], appsUsed: { Notes: 1200, Calculator: 300 }, recallNote: 'I kept mixing up the signs when c is positive and b is negative.', teachBack: 'Both numbers must be negative if c is positive and b is negative.' });
+
+  // 3. Biology (waiting for feedback)
+  addTeacherTask('task_bio', {
+    title: 'Enzymes core practical', subject: 'Biology', priority: 'normal', dueAt: now + 4 * DAY,
+    instructions: 'Write up the effect of pH on amylase. Include a method, a results table, and one conclusion.',
+    steps: [
+      { id: 'step_bio_1', title: 'Write the method in five steps', estimateMin: 10 },
+      { id: 'step_bio_2', title: 'Copy the results table', estimateMin: 10 },
+      { id: 'step_bio_3', title: 'Write a conclusion with the word optimum', estimateMin: 15 }
+    ],
+    learn: {
+      explanation: 'Enzymes are biological catalysts. Each enzyme has an optimum pH. If the pH is too high or too low, the active site changes shape and the enzyme is denatured.',
+      workedExample: 'At pH 7, starch disappeared in 45 seconds. At pH 4 it took 190 seconds. At pH 10 it never disappeared. Conclusion: the optimum pH for amylase is around 7.',
+      practice: 'Explain why the enzyme did not work at pH 10. Use the word denatured.'
+    }
+  }, now - 7 * DAY);
+  addCard('card_bio_1', 'task_bio', 'What happens to an enzyme when the pH is far from its optimum?', 'The active site changes shape. The enzyme is denatured, so the substrate no longer fits.');
+  setProgress('card_bio_1', { stage: 2, dueAt: now + 4 * DAY, reviews: 2, lapses: 0, lastRating: 'good', lastReviewedAt: now - 2 * DAY, mistake: false, daysAgo: 2 });
+  addReview('card_bio_1', 'task_bio', 'good', 2, 2, now + 4 * DAY, 1);
+  e.setStepDone('task_bio', 'step_bio_1', true, now - 3 * DAY);
+  e.setStepDone('task_bio', 'step_bio_2', true, now - 3 * DAY);
+  e.setStepDone('task_bio', 'step_bio_3', true, now - 3 * DAY);
+  e.setLearnDone('task_bio', 'learn', true, now - 3 * DAY);
+  e.setLearnDone('task_bio', 'practice', true, now - 3 * DAY);
+  addSession({ id: 'sess_bio_1', assignmentId: 'task_bio', stepId: 'step_bio_3', daysAgo: 3, lagMs: 5 * 3600000, plannedMin: 40, onTaskMin: 39.2, leaveCount: 1, attempts: [{ at: now - 3 * DAY - 5 * 3600000 + 18 * MIN, kind: 'notAllowed', appName: 'Finder', bundleId: 'com.apple.finder' }], appsUsed: { Notes: 1800, Preview: 240 }, recallNote: 'Amylase works best around pH 7. At pH 10 it denatured.', teachBack: 'The active site is like a lock. If the shape changes, the key does not fit.' });
+  e.submitWork({ assignmentId: 'task_bio', text: 'Aim: To find how pH changes the time taken for amylase to break down starch.\n\nMethod: I put starch, amylase and buffer solution in a spotting tile. I tested every 30 seconds with iodine. I repeated at pH 4, 7 and 10.\n\nResults: At pH 7 the starch was gone after 45 seconds. At pH 4 it took 190 seconds. At pH 10 the starch was still there after 5 minutes.\n\nConclusion: The optimum pH is around 7. At pH 10 the enzyme was denatured, so the active site changed shape.', fileName: 'enzymes-writeup.txt', fileType: 'text/plain', fileData: Buffer.from('Enzymes core practical write-up. pH 7: 45 s. pH 4: 190 s. pH 10: no breakdown.').toString('base64') }, now - 1 * DAY - 2 * 3600000);
+
+  // 4. Chemistry (done, marked, with next revision)
+  addTeacherTask('task_chem', {
+    title: 'Ionic bonding', subject: 'Chemistry', priority: 'normal', dueAt: now - 2 * DAY,
+    instructions: 'Explain why sodium chloride has a high melting point and why it conducts electricity when molten.',
+    steps: [
+      { id: 'step_chem_1', title: 'Draw the dot-and-cross diagram', estimateMin: 10 },
+      { id: 'step_chem_2', title: 'Write two paragraphs', estimateMin: 15 }
+    ],
+    learn: {
+      explanation: 'Ionic bonds hold positive and negative ions in a giant lattice. Strong electrostatic forces of attraction between oppositely charged ions need a lot of energy to break.',
+      workedExample: 'Sodium chloride has a high melting point because strong electrostatic forces between Na+ and Cl− ions in the giant ionic lattice need a lot of energy to overcome. It does not conduct when solid because the ions are fixed in place. When molten, the ions are free to move and carry charge.',
+      practice: 'Explain in one sentence why solid sodium chloride does not conduct electricity.'
+    }
+  }, now - 10 * DAY);
+  addCard('card_chem_1', 'task_chem', 'Why does sodium chloride conduct electricity when molten?', 'The ions are free to move, so they can carry charge through the liquid.');
+  setProgress('card_chem_1', { stage: 2, dueAt: now + 7 * DAY, reviews: 2, lapses: 0, lastRating: 'good', lastReviewedAt: now - 2 * DAY, mistake: false, daysAgo: 2 });
+  addReview('card_chem_1', 'task_chem', 'good', 2, 2, now + 7 * DAY, 1);
+  e.setStepDone('task_chem', 'step_chem_1', true, now - 5 * DAY);
+  e.setStepDone('task_chem', 'step_chem_2', true, now - 5 * DAY);
+  e.setLearnDone('task_chem', 'learn', true, now - 5 * DAY);
+  e.setLearnDone('task_chem', 'practice', true, now - 5 * DAY);
+  addSession({ id: 'sess_chem_1', assignmentId: 'task_chem', stepId: 'step_chem_2', daysAgo: 4, lagMs: 7 * 3600000, plannedMin: 25, onTaskMin: 24.5, leaveCount: 0, appsUsed: { Notes: 1200 }, recallNote: 'Conducts when molten because ions are free to move.', teachBack: 'Solid: ions fixed. Molten: ions move and carry charge.' });
+  const chemSub = e.submitWork({ assignmentId: 'task_chem', text: 'Sodium chloride has a high melting point because strong electrostatic forces of attraction between oppositely charged ions in the giant ionic lattice need a lot of energy to overcome. When solid, the ions are fixed in place so it does not conduct. When molten, the ions are free to move and carry charge.', fileName: null }, now - 3.5 * DAY);
+  const chemMarked = e.markSubmission({ submissionId: chemSub.id, mark: 'done', feedback: 'Clear explanation of why molten NaCl conducts. You linked the diagram to moving ions.', nextStep: 'Add one sentence about why solid NaCl does not conduct.', nextRevisionAt: now + 2 * DAY + 5 * 3600000 }, now - 2 * DAY);
+
+  // 5. Self tasks
+  addSelfTask('task_phys', {
+    title: 'Physics: electricity equations', subject: 'Physics', priority: 'low', dueAt: now + 8 * 3600000,
+    instructions: 'Make a one-page sheet of the three equations and when to use each one.',
+    steps: [
+      { id: 'step_phys_1', title: 'Write the three equations', estimateMin: 10 },
+      { id: 'step_phys_2', title: 'Do two practice questions', estimateMin: 15 }
+    ],
+    learn: {
+      explanation: 'Charge, current and time are linked by Q = I × t. Q is charge in coulombs (C), I is current in amps (A), and t is time in seconds (s).',
+      workedExample: 'A current of 2 A flows for 30 s. Charge Q = 2 × 30 = 60 C.',
+      practice: 'A current of 0.5 A flows for 2 minutes. Find the charge in coulombs. (Change minutes to seconds first.)'
+    }
+  }, now - 2 * DAY);
+  addCard('card_phys_1', 'task_phys', 'What is the equation linking charge, current and time?', 'Q = I × t (charge = current × time)');
+  setProgress('card_phys_1', { stage: 0, dueAt: now - 30 * MIN, reviews: 0, lapses: 0, lastRating: null, lastReviewedAt: null, mistake: false, daysAgo: 2 });
+  addSelfTask('task_hist', {
+    title: 'History: Cold War timeline', subject: 'History', priority: 'normal', dueAt: now + 5 * DAY,
+    instructions: 'Make a timeline with six key events from 1945 to 1962. Add one sentence about why each event increased tension.',
+    steps: [
+      { id: 'step_hist_1', title: 'List six key events', estimateMin: 15 },
+      { id: 'step_hist_2', title: 'Add one sentence for each event', estimateMin: 20 }
+    ],
+    learn: {
+      explanation: 'The Cold War was a time of tension between the capitalist West, led by the USA, and the communist East, led by the USSR. They never fought each other directly, but they competed for power and influence.',
+      workedExample: '1948–49: The Berlin Blockade. Stalin cut off land routes to West Berlin. The West responded with the Berlin Airlift. This increased tension because it was the first major crisis of the Cold War.',
+      practice: 'Choose one event from your timeline. Write one sentence that explains how it made the USA and USSR trust each other less.'
+    }
+  }, now - 1 * DAY);
+  addCard('card_hist_1', 'task_hist', 'Which two sides faced each other in the Cold War?', 'The capitalist West (led by the USA) and the communist East (led by the USSR).');
+  setProgress('card_hist_1', { stage: 0, dueAt: now - 15 * MIN, reviews: 0, lapses: 0, lastRating: null, lastReviewedAt: null, mistake: false, daysAgo: 1 });
+
+  e.addHelpRequest({ assignmentId: 'task_eng', text: 'I can find the quotes, but I am not sure how to explain what they show about guilt.' }, now - 2 * 3600000);
+  state.security = { codeHash: security.codeHash, codeSalt: security.codeSalt };
+  state.meta.updatedAt = now - 2 * 3600000;
+  return state;
+}
+
+module.exports = { buildSeed, TEST_CODE };

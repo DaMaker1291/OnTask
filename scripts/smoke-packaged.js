@@ -1,0 +1,20 @@
+'use strict';
+const path = require('path'); const fs = require('fs'); const os = require('os');
+const { _electron: electron } = require('playwright-core');
+(async () => {
+  const exe = path.resolve('out/linux/OnTask-linux-x64/OnTask');
+  if (!fs.existsSync(exe)) throw new Error('packaged Linux app not found at ' + exe);
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ontask-packaged-'));
+  const app = await electron.launch({ executablePath: exe, args: ['--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage', '--user-data-dir=' + path.join(dataDir, 'p')], env: { ...process.env, ELECTRON_DISABLE_SANDBOX: '1', ONTASK_TEST_MODE: '1', ONTASK_DATA_DIR: dataDir, ONTASK_SEED: 'demo' }, timeout: 30000 });
+  const page = await app.firstWindow();
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+  await page.waitForSelector('.app-shell', { timeout: 15000 });
+  await page.waitForTimeout(700);
+  const title = await page.title();
+  const text = (await page.evaluate(() => document.body.innerText)).slice(0, 120).replace(/\n+/g, ' | ');
+  console.log('PACKAGED_OK title=' + title + ' text=' + text);
+  console.log('errors=' + JSON.stringify(errors));
+  await app.close();
+})().catch(e => { console.error('PACKAGED_FAIL', e); process.exit(1); });

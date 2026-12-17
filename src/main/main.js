@@ -1,0 +1,343 @@
+'use strict';
+const { app, BrowserWindow, ipcMain, dialog, Menu, Tray, nativeImage, shell, session: electronSession } = require('electron');
+const path = require('path');
+const fs = require('fs');
+const os = require('os');
+
+const TEST_MODE = process.env.ONTASK_TEST_MODE === '1';
+const IS_MAC = process.platform === 'darwin';
+const DATA_DIR = process.env.ONTASK_DATA_DIR || null;
+if (DATA_DIR) app.setPath('userData', DATA_DIR);
+app.setName('OnTask');
+
+// OnTask never plays sound. Background network activity is off; only Study web talks to the sites the student types.
+['disable-background-networking', 'disable-component-update', 'disable-domain-reliability', 'disable-sync', 'metrics-recording-only', 'no-pings'].forEach((flag) => {
+  try { app.commandLine.appendSwitch(flag); } catch (e) {}
+});
+app.commandLine.appendSwitch('autoplay-policy', 'user-gesture-required');
+
+const Engine = require('../core/engine');
+const { OnTaskService } = require('./service');
+const { MacAdapter, NullAdapter, TestAdapter } = require('./mac-adapter');
+const guard = require('./guard');
+const { buildSeed } = require('../core/seed');
+
+let win = null;
+let tray = null;
+let service = null;
+let lockMode = false;
+let normalBounds = null;
+let serviceStarted = false;
+let studySession = null;
+
+if (!TEST_MODE) {
+  const gotLock = app.requestSingleInstanceLock();
+  if (!gotLock) app.quit();
+  else app.on('second-instance', () => { if (win) { win.show(); ensureFront(); } });
+}
+
+function trayIconPath() {
+  const p = path.join(__dirname, '..', '..', 'assets', 'trayTemplate.png');
+  return fs.existsSync(p) ? p : null;
+}
+function createTray() {
+  if (TEST_MODE || tray) return;
+  try {
+    const icon = trayIconPath();
+    const img = icon ? nativeImage.createFromPath(icon) : nativeImage.createEmpty();
+    if (IS_MAC && icon) { try { img.setTemplateImage(true); } catch (e) {} }
+    tray = new Tray(img);
+    tray.setToolTip('OnTask focus');
+    tray.setContextMenu(Menu.buildFromTemplate([
+      { label: 'Return to OnTask', click: () => { if (win) { win.show(); ensureFront(); } } },
+      { type: 'separator' },
+      { label: 'Focus is locked. Use the button in OnTask to ask for help or end early.', enabled: false }
+    ]));
+    tray.on('click', () => { if (win) { win.show(); ensureFront(); } });
+  } catch (e) { tray = null; }
+}
+function destroyTray() {
+  if (tray) { try { tray.destroy(); } catch (e) {} tray = null; }
+}
+function updateTray() {
+  if (!tray || !service) return;
+  const active = service.engine.state.activeSession;
+  if (!active) return;
+  const remaining = Math.max(0, Math.ceil((active.plannedEndsAt - service.now()) / 1000));
+  const label = String(Math.floor(remaining / 60)).padStart(2, '0') + ':' + String(remaining % 60).padStart(2, '0');
+  try {
+    if (IS_MAC) tray.setTitle(label);
+    tray.setToolTip('OnTask focus · ' + label + ' left');
+  } catch (e) {}
+}
+function buildMenu() {
+  const isMac = IS_MAC;
+  const template = [];
+  if (isMac) {
+    template.push({
+      label: 'OnTask',
+      submenu: [
+        { role: 'about' }, { type: 'separator' },
+        { role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' },
+        { role: 'quit' }
+      ]
+    });
+  }
+  template.push({
+    label: 'Edit',
+    submenu: [
+      { role: 'undo' }, { role: 'redo' }, { type: 'separator' },
+      { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'pasteAndMatchStyle' }, { role: 'delete' }, { role: 'selectAll' }
+    ]
+  });
+  template.push({
+    label: 'View',
+    submenu: [
+      { role: 'resetZoom' }, { role: 'zoomIn' }, { role: 'zoomOut' }, { type: 'separator' }, { role: 'togglefullscreen' }
+    ]
+  });
+  if (!app.isPackaged) {
+    template.push({ label: 'Develop', submenu: [{ role: 'reload' }, { role: 'toggleDevTools' }] });
+  }
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
+
+function ensureFront() {
+  if (!win || TEST_MODE) return;
+  try {
+    if (!win.isVisible()) win.show();
+    if (lockMode) {
+      win.setAlwaysOnTop(true, 'screen-saver', 1);
+      if (IS_MAC) app.focus({ steal: true });
+      win.show();
+      win.focus();
+    } else {
+      win.show(); win.focus();
+    }
+  } catch (e) {}
+}
+
+function setLockMode(lock) {
+  if (TEST_MODE) return;
+  if (!win) return;
+  if (lock) {
+    if (lockMode) return;
+    lockMode = true;
+    normalBounds = win.getBounds();
+    try {
+      win.setResizable(true);
+      if (IS_MAC) win.setKiosk(true); else win.setFullScreen(true);
+      win.setAlwaysOnTop(true, 'screen-saver', 1);
+      try { win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true }); } catch (e) {}
+      createTray();
+      updateTray();
+      win.show();
+      if (IS_MAC) app.focus({ steal: true });
+      win.focus();
+    } catch (e) { console.error('[ontask] lock window:', e.message); }
+  } else {
+    if (!lockMode) return;
+    lockMode = false;
+    destroyTray();
+    try {
+      if (IS_MAC) { try { if (win.isKiosk()) win.setKiosk(false); } catch (e) {} }
+      else { try { if (win.isFullScreen()) win.setFullScreen(false); } catch (e) {} }
+      win.setAlwaysOnTop(false);
+      try { win.setVisibleOnAllWorkspaces(false); } catch (e) {}
+      win.setResizable(true);
+      if (normalBounds) win.setBounds(normalBounds);
+      win.show();
+      win.focus();
+    } catch (e) { console.error('[ontask] restore window:', e.message); }
+  }
+}
+
+function createWindow() {
+  const preload = path.join(__dirname, '..', 'preload', 'preload.js');
+  win = new BrowserWindow({
+    width: 1320, height: 880, minWidth: 320, minHeight: 560, show: false,
+    title: 'OnTask', backgroundColor: '#0C1412',
+    titleBarStyle: IS_MAC ? 'hiddenInset' : 'default',
+    trafficLightPosition: IS_MAC ? { x: 20, y: 22 } : undefined,
+    webPreferences: {
+      preload: preload, contextIsolation: true, nodeIntegration: false, sandbox: true, webviewTag: true, spellcheck: false,
+      additionalArguments: TEST_MODE ? ['--ontask-test'] : []
+    }
+  });
+  win.once('ready-to-show', () => { if (win) { win.show(); win.focus(); } });
+  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  win.webContents.on('will-navigate', (event, url) => {
+    if (!url.startsWith('file://')) event.preventDefault();
+  });
+  win.webContents.on('will-attach-webview', (event, webPreferences, params) => {
+    delete webPreferences.preload;
+    webPreferences.nodeIntegration = false;
+    webPreferences.contextIsolation = true;
+    webPreferences.sandbox = true;
+    webPreferences.webSecurity = true;
+    webPreferences.allowRunningInsecureContent = false;
+    if (params.partition !== 'ontask-study') { event.preventDefault(); return; }
+    if (params.src && params.src !== 'about:blank' && !/^https?:\/\//i.test(params.src)) event.preventDefault();
+  });
+  win.on('close', (event) => {
+    if (!TEST_MODE && service && service.hasActiveSession()) {
+      event.preventDefault();
+      ensureFront();
+    }
+  });
+  win.on('closed', () => { win = null; });
+  win.webContents.once('did-finish-load', () => {
+    if (!serviceStarted) { serviceStarted = true; service.start(); }
+  });
+  win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
+}
+
+function setupStudyWeb() {
+  studySession = electronSession.fromPartition('ontask-study');
+  studySession.setPermissionRequestHandler((wc, permission, callback) => callback(false));
+  studySession.setPermissionCheckHandler(() => false);
+  studySession.setDisplayMediaRequestHandler((request, callback) => { callback({}); });
+  studySession.on('will-download', (event, item) => { try { item.cancel(); } catch (e) {} });
+  studySession.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*'] }, (details, callback) => {
+    try {
+      if (service && service.hasActiveSession()) {
+        const host = new URL(details.url).hostname.toLowerCase();
+        if (Engine.helpers.siteMatches(host, service.engine.state.settings.blockedSites)) {
+          service.recordBlockedSite(host);
+          callback({ cancel: true }); return;
+        }
+      }
+    } catch (e) {}
+    callback({ cancel: false });
+  });
+}
+
+function registerIpc() {
+  ipcMain.handle('ontask:call', async (_event, method, args) => {
+    const a = Array.isArray(args) ? args : [];
+    try {
+      if (method === 'getSnapshot') return { ok: true, value: service.getSnapshot() };
+      if (method === 'exportPack') {
+        const kind = a[0];
+        const pack = service.exportPack(kind);
+        const suggested = kind === 'class' ? 'OnTask Class Pack.ontask' : 'OnTask Work Pack.ontask';
+        const res = await dialog.showSaveDialog(win, { title: 'Export OnTask pack', defaultPath: path.join(app.getPath('documents'), suggested), filters: [{ name: 'OnTask pack', extensions: ['ontask'] }] });
+        if (res.canceled || !res.filePath) return { ok: true, value: { canceled: true } };
+        fs.writeFileSync(res.filePath, JSON.stringify(pack, null, 2));
+        return { ok: true, value: { canceled: false, path: res.filePath, format: pack.format } };
+      }
+      if (method === 'importPack') {
+        const res = await dialog.showOpenDialog(win, { title: 'Import OnTask pack', properties: ['openFile'], filters: [{ name: 'OnTask pack', extensions: ['ontask'] }] });
+        if (res.canceled || !res.filePaths || !res.filePaths[0]) return { ok: true, value: { canceled: true } };
+        let pack;
+        try { pack = JSON.parse(fs.readFileSync(res.filePaths[0], 'utf8')); } catch (e) { throw new Error('That file is not an OnTask pack.'); }
+        const summary = service.importPack(pack);
+        return { ok: true, value: { canceled: false, summary: summary, fileName: path.basename(res.filePaths[0]) } };
+      }
+      if (method === 'openExternal') {
+        const url = Engine.helpers.normalizeUrl(a[0]);
+        if (!url) throw new Error('That link does not look right.');
+        if (service.hasActiveSession()) throw new Error('Links open in Study web during a focus session.');
+        await shell.openExternal(url);
+        return { ok: true, value: { ok: true } };
+      }
+      if (method === 'saveSubmissionFile') {
+        if (!service.flags.teacherUnlocked) throw new Error('Enter the unlock code to open Teacher view first.');
+        const sub = service.engine.state.submissions.find((x) => x.id === a[0]);
+        if (!sub || !sub.fileData) throw new Error('That submitted file was not found.');
+        const res = await dialog.showSaveDialog(win, { title: 'Save submitted file', defaultPath: path.join(app.getPath('documents'), sub.fileName || 'submission') });
+        if (res.canceled || !res.filePath) return { ok: true, value: { canceled: true } };
+        fs.writeFileSync(res.filePath, Buffer.from(sub.fileData, 'base64'));
+        return { ok: true, value: { canceled: false, path: res.filePath } };
+      }
+      if (method === 'saveResource') {
+        const assignment = service.engine.getAssignment(a[0]);
+        const resource = (assignment.resources || []).find((r) => r.id === a[1]);
+        if (!resource || !resource.fileData) throw new Error('That file resource was not found.');
+        const res = await dialog.showSaveDialog(win, { title: 'Save resource', defaultPath: path.join(app.getPath('documents'), resource.fileName || 'resource') });
+        if (res.canceled || !res.filePath) return { ok: true, value: { canceled: true } };
+        fs.writeFileSync(res.filePath, Buffer.from(resource.fileData, 'base64'));
+        return { ok: true, value: { canceled: false, path: res.filePath } };
+      }
+      if (typeof service[method] !== 'function') throw new Error('Unknown action.');
+      const value = await service[method](...a);
+      return { ok: true, value: value === undefined ? null : value };
+    } catch (err) {
+      return { ok: false, error: (err && err.message) || 'Something went wrong.' };
+    }
+  });
+  ipcMain.handle('ontask:test', async (_event, method, args) => {
+    if (!TEST_MODE) return { ok: false, error: 'Test hooks are off.' };
+    const a = Array.isArray(args) ? args : [];
+    try {
+      const map = { advance: 'testAdvance', setFront: 'testSetFront', getFront: 'testGetFront', adapterLog: 'testAdapterLog', exportPackTo: 'testExportPackTo', importPackFrom: 'testImportPackFrom', setTeacherUnlocked: 'testSetTeacherUnlocked', getDerived: 'testGetDerived' };
+      const fn = map[method];
+      if (!fn) throw new Error('Unknown test hook.');
+      const value = await service[fn](...a);
+      return { ok: true, value: value === undefined ? null : value };
+    } catch (err) { return { ok: false, error: (err && err.message) || 'Test call failed.' }; }
+  });
+}
+
+function guardOptions() {
+  if (!IS_MAC || !app.isPackaged) return null;
+  return { dataDir: service.dataDir, appBundlePath: path.resolve(path.dirname(app.getPath('exe')), '..', '..'), uid: typeof process.getuid === 'function' ? process.getuid() : undefined };
+}
+
+app.whenReady().then(() => {
+  buildMenu();
+  const dataDir = DATA_DIR || app.getPath('userData');
+  const seedState = process.env.ONTASK_SEED === 'demo' ? buildSeed(Date.now()) : null;
+  const adapter = TEST_MODE ? new TestAdapter() : (IS_MAC ? new MacAdapter() : new NullAdapter());
+  service = new OnTaskService({
+    dataDir: dataDir, adapter: adapter, testMode: TEST_MODE, platform: process.platform, seedState: seedState,
+    callbacks: {
+      onState: (snap) => { if (win && !win.isDestroyed()) win.webContents.send('ontask:state', snap); },
+      onTick: (payload) => { if (win && !win.isDestroyed()) win.webContents.send('ontask:tick', payload); updateTray(); },
+      onLockMode: (lock) => setLockMode(lock),
+      onEnsureFront: () => ensureFront(),
+      onSetHidden: (hidden) => { if (!win || TEST_MODE) return; try { if (hidden) win.hide(); else { win.show(); updateTray(); } } catch (e) {} },
+      onGuard: (on, sessionId) => {
+        if (TEST_MODE || !IS_MAC) return;
+        const opts = guardOptions();
+        if (!opts) return;
+        if (on) { const r = guard.installGuard(Object.assign({ sessionId: sessionId }, opts)); if (!r.ok) console.error('[ontask] guard:', r.error || r.skipped); }
+        else guard.removeGuard(opts);
+      }
+    }
+  });
+  setupStudyWeb();
+  registerIpc();
+  createWindow();
+
+  app.on('activate', () => {
+    if (!win) createWindow();
+    else { win.show(); if (lockMode || (service && service.hasActiveSession())) ensureFront(); }
+  });
+});
+
+app.on('web-contents-created', (_event, contents) => {
+  // Mute every web contents. OnTask never plays sound, including Study web.
+  try { contents.setAudioMuted(true); } catch (e) {}
+  if (contents.getType() === 'webview') {
+    contents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    contents.on('will-navigate', (event, url) => { if (!/^https?:\/\//i.test(url)) event.preventDefault(); });
+  }
+});
+
+app.on('before-quit', (event) => {
+  if (TEST_MODE) return;
+  if (service && service.hasActiveSession()) {
+    event.preventDefault();
+    ensureFront();
+  }
+});
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin' && !TEST_MODE) app.quit();
+});
+
+app.on('will-quit', () => {
+  if (service) service._stopTimer();
+  destroyTray();
+});

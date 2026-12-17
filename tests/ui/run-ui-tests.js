@@ -1,0 +1,474 @@
+'use strict';
+/*
+ * Electron UI tests for OnTask. Run under a virtual display:
+ *   .tools/run-with-display.sh node tests/ui/run-ui-tests.js
+ * Screenshots are written to out/screenshots/.
+ */
+const path = require('path');
+const fs = require('fs');
+const os = require('os');
+const assert = require('assert');
+const { _electron: electron } = require('playwright-core');
+
+const ROOT = path.resolve(__dirname, '..', '..');
+const SHOTS = path.join(ROOT, 'out', 'screenshots');
+const CODE = 'ON-TASK-2026';
+const results = [];
+let current = null;
+
+function tmpDir(prefix) { return fs.mkdtempSync(path.join(os.tmpdir(), prefix || 'ontask-ui-')); }
+
+async function launch(opts) {
+  const o = opts || {};
+  const dataDir = o.dataDir || tmpDir();
+  const app = await electron.launch({
+    executablePath: path.join(ROOT, 'node_modules', 'electron', 'dist', 'electron'),
+    args: ['--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage', '--user-data-dir=' + path.join(dataDir, 'profile'), ROOT],
+    env: { ...process.env, ELECTRON_DISABLE_SANDBOX: '1', ONTASK_TEST_MODE: '1', ONTASK_DATA_DIR: dataDir, ...(o.seed ? { ONTASK_SEED: 'demo' } : {}) },
+    timeout: 30000
+  });
+  const page = await app.firstWindow();
+  const errors = [];
+  page.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
+  page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+  await page.waitForSelector(o.selector || '.app-shell, .onboard, .lock-screen', { timeout: 15000 });
+  await page.waitForTimeout(500);
+  return { app, page, dataDir, errors };
+}
+
+async function resize(app, w, h) {
+  await app.evaluate(({ BrowserWindow }, size) => {
+    const win = BrowserWindow.getAllWindows()[0];
+    if (win) { win.setSize(size.w, size.h); win.center(); }
+  }, { w, h });
+  await new Promise(r => setTimeout(r, 350));
+}
+
+async function shot(page, name) {
+  fs.mkdirSync(SHOTS, { recursive: true });
+  await page.waitForTimeout(250);
+  await page.screenshot({ path: path.join(SHOTS, name + '.png') });
+}
+
+async function click(page, sel) {
+  const loc = page.locator(sel).filter({ visible: true }).first();
+  await loc.waitFor({ state: 'visible', timeout: 8000 });
+  await loc.click();
+  await page.waitForTimeout(250);
+}
+
+async function fill(page, sel, value) {
+  const loc = page.locator(sel).filter({ visible: true }).first();
+  await loc.waitFor({ state: 'visible', timeout: 8000 });
+  await loc.fill(value);
+}
+
+async function text(page) { return page.evaluate(() => document.body.innerText); }
+
+async function waitText(page, needle, timeout) {
+  await page.waitForFunction((s) => document.body.innerText.toLowerCase().includes(String(s).toLowerCase()), needle, { timeout: timeout || 8000 });
+}
+
+async function test(name, fn) {
+  current = { name, ok: false, error: null };
+  const started = Date.now();
+  try {
+    await fn();
+    current.ok = true;
+    console.log('PASS  ' + name + '  (' + (Date.now() - started) + ' ms)');
+  } catch (e) {
+    current.error = e && e.message ? e.message : String(e);
+    console.log('FAIL  ' + name + '\n      ' + current.error.split('\n')[0]);
+    try { fs.mkdirSync(SHOTS, { recursive: true }); } catch (e2) {}
+  }
+  results.push(current);
+  current = null;
+}
+
+async function noHorizontalOverflow(page, label) {
+  const m = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, iw: window.innerWidth, bw: document.body.scrollWidth }));
+  assert.ok(m.sw <= m.iw + 1, label + ': page scrollWidth ' + m.sw + ' > viewport ' + m.iw);
+  assert.ok(m.bw <= m.iw + 1, label + ': body scrollWidth ' + m.bw + ' > viewport ' + m.iw);
+}
+
+async function main() {
+  fs.rmSync(SHOTS, { recursive: true, force: true });
+  fs.mkdirSync(SHOTS, { recursive: true });
+
+  /* ---------- 1. Onboarding on a fresh install ---------- */
+  await test('onboarding: code shown once, confirmation checked, workspace opens', async () => {
+    const { app, page, dataDir, errors } = await launch({ selector: '.onboard' });
+    try {
+      await shot(page, '01-onboarding-welcome');
+      await click(page, '[data-action="onboardStart"]');
+      await page.waitForSelector('[data-testid="setup-code"]');
+      const code = (await page.locator('[data-testid="setup-code"]').innerText()).trim();
+      assert.match(code, /^[A-Z2-9]{4}(-[A-Z2-9]{4}){4}$/);
+      await shot(page, '02-onboarding-code');
+      await click(page, '[data-action="onboardWritten"]');
+      await fill(page, '#ob-code', 'WRONG-CODE-0000');
+      await fill(page, '#ob-name', 'Shaurjesh');
+      await fill(page, '#ob-class', 'Year 11');
+      await fill(page, '#ob-teacher', 'Ms Patel');
+      await click(page, 'form[data-form="onboard"] button[type="submit"]');
+      await page.waitForFunction(() => { const e = document.querySelector('form[data-form="onboard"] .form-error'); return e && !e.hidden && e.textContent.length > 0; });
+      assert.match(await page.locator('form[data-form="onboard"] .form-error').innerText(), /does not match/i);
+      await shot(page, '03-onboarding-mismatch');
+      await fill(page, '#ob-code', code);
+      await click(page, 'form[data-form="onboard"] button[type="submit"]');
+      await page.waitForSelector('.app-shell', { timeout: 10000 });
+      await waitText(page, 'Good morning');
+      const raw = fs.readFileSync(path.join(dataDir, 'state.json'), 'utf8');
+      assert.ok(!raw.includes(code), 'plain code must not be stored');
+      assert.ok(!raw.includes(code.replace(/-/g, '')), 'normalised code must not be stored');
+      assert.ok(raw.includes('codeHash'));
+      assert.deepEqual(errors, []);
+    } finally { await app.close(); }
+  });
+
+  /* ---------- 2. Seeded student workspace ---------- */
+  const seeded = await launch({ seed: true });
+  const { app, page, dataDir, errors } = seeded;
+  try {
+    await test('today: start-here, plan, week, review, progress and settings render', async () => {
+      await waitText(page, 'An Inspector Calls');
+      await shot(page, '04-today');
+      await click(page, '[data-action="go"][data-view="week"]');
+      await waitText(page, 'This week');
+      await shot(page, '05-week');
+      await click(page, '[data-action="go"][data-view="review"]');
+      await waitText(page, 'Ready now');
+      await shot(page, '06-review');
+      await click(page, '[data-action="go"][data-view="progress"]');
+      await waitText(page, 'Recent focus sessions');
+      await shot(page, '07-progress');
+      await click(page, '[data-action="go"][data-view="settings"]');
+      await waitText(page, 'Light, dark or match this Mac');
+      await shot(page, '08-settings');
+      await click(page, '[data-action="go"][data-view="today"]');
+      await waitText(page, 'Start here');
+      assert.deepEqual(errors, []);
+    });
+
+    await test('task modal: learning loop tabs, step toggle, add card and edit lesson', async () => {
+      await click(page, '[data-action="openTask"][data-task-id="task_eng"]');
+      await page.waitForSelector('.task-modal');
+      await shot(page, '09-task-learn');
+      await click(page, '[data-action="setTaskTab"][data-tab="practise"]');
+      await waitText(page, 'Steps and time');
+      await shot(page, '10-task-practise');
+      const before = await page.locator('.step-item.is-done').count();
+      await click(page, '.step-item:not(.is-done) .step-check');
+      await page.waitForFunction((n) => document.querySelectorAll('.step-item.is-done').length === n + 1, before);
+      await click(page, '[data-action="setTaskTab"][data-tab="recall"]');
+      await waitText(page, 'Close the book');
+      await shot(page, '11-task-recall');
+      await click(page, '[data-action="addCardFromTask"]');
+      await page.waitForSelector('#card-front');
+      await fill(page, '#card-front', 'What is the Inspector a symbol of?');
+      await fill(page, '#card-back', 'Social responsibility and the consequences of ignoring it.');
+      await click(page, 'form[data-form="cardEdit"] button[type="submit"]');
+      await page.waitForSelector('.task-modal');
+      await waitText(page, 'What is the Inspector a symbol of?');
+      await click(page, '[data-action="setTaskTab"][data-tab="space"]');
+      await waitText(page, 'Come back at 1, 3, 7 and 16 days');
+      await shot(page, '12-task-space');
+      await click(page, '[data-action="closeModal"]');
+      await page.waitForSelector('.task-modal', { state: 'detached' });
+      assert.deepEqual(errors, []);
+    });
+
+    await test('active recall: show answer, rate again and good, mistakes list updates', async () => {
+      await click(page, '[data-action="go"][data-view="review"]');
+      await waitText(page, 'Ready now');
+      await click(page, '[data-action="startReview"][data-mode="due"]');
+      await page.waitForSelector('.review-modal');
+      await shot(page, '13-review-front');
+      await click(page, '[data-action="reviewShowAnswer"]');
+      await waitText(page, 'How well did you remember?');
+      await shot(page, '14-review-answer');
+      await click(page, '.rating-btn.is-again');
+      await page.waitForTimeout(350);
+      for (let i = 0; i < 24; i++) {
+        if (await page.locator('.review-done').count()) break;
+        const show = page.locator('[data-action="reviewShowAnswer"]');
+        if (await show.count()) { await show.first().click(); await page.waitForTimeout(200); }
+        const front = await page.locator('.review-front-small').innerText().catch(() => '');
+        const btn = front.includes('symbol of') ? page.locator('.rating-btn.is-again') : page.locator('.rating-btn.is-good');
+        if (await btn.count()) { await btn.first().click(); await page.waitForTimeout(350); }
+      }
+      await waitText(page, 'Review complete');
+      await shot(page, '15-review-complete');
+      await click(page, '[data-action="closeReview"]');
+      await page.waitForSelector('.review-modal', { state: 'detached' });
+      await waitText(page, 'Mistakes to fix');
+      const body = await text(page);
+      assert.match(body, /1 card to see again/);
+      await shot(page, '16-review-mistakes');
+      assert.deepEqual(errors, []);
+    });
+
+    await test('focus lock: blocked app closes, warning shows, help note saves', async () => {
+      await click(page, '[data-action="go"][data-view="today"]');
+      await click(page, '[data-action="openSessionSetup"]');
+      await page.waitForSelector('form[data-form="sessionSetup"]');
+      await shot(page, '17-session-setup');
+      await click(page, 'form[data-form="sessionSetup"] button[type="submit"]');
+      await page.waitForSelector('.lock-screen', { timeout: 10000 });
+      await waitText(page, 'left in this sitting');
+      await shot(page, '18-focus-lock');
+      await page.evaluate(() => window.ontask.test.setFront({ name: 'Discord', bundleId: 'com.hnc.Discord', pid: 4242 }));
+      await waitText(page, 'Discord is blocked');
+      await shot(page, '19-focus-warning');
+      const log = await page.evaluate(() => window.ontask.test.adapterLog());
+      assert.ok(log.some(x => x.action === 'terminate' && x.pid === 4242), 'blocked app should be terminated');
+      assert.ok(log.some(x => x.action === 'focus'), 'OnTask should come back to the front');
+      await click(page, '[data-action="lockOpenHelp"]');
+      await page.waitForSelector('#help-text');
+      await fill(page, '#help-text', 'I am stuck on how to explain the second quote.');
+      await click(page, 'form[data-form="helpNote"] button[type="submit"]');
+      await waitText(page, 'Saved. Your teacher will see this note');
+      await shot(page, '20-lock-help');
+      await click(page, '[data-action="closeLockDialog"]');
+      await page.waitForSelector('.lock-dialog', { state: 'detached' });
+      assert.deepEqual(errors, []);
+    });
+
+    await test('focus lock: wrong code rejected, correct code opens recall, summary saves', async () => {
+      await click(page, '[data-action="lockOpenHelp"]');
+      await click(page, '[data-action="lockOpenUnlock"]');
+      await page.waitForSelector('#unlock-code');
+      await fill(page, '#unlock-code', 'WRONG-CODE-0000');
+      await click(page, 'form[data-form="unlockSession"] button[type="submit"]');
+      await waitText(page, 'That code is not correct');
+      await shot(page, '21-lock-wrong-code');
+      await fill(page, '#unlock-code', CODE);
+      await click(page, 'form[data-form="unlockSession"] button[type="submit"]');
+      await page.waitForSelector('.recall-screen', { timeout: 10000 });
+      await shot(page, '22-recall');
+      await fill(page, '#recall-note', 'The Inspector makes each Birling face their part in Eva’s death.');
+      await fill(page, '#teach-back', 'Guilt is like a chain: one choice affects everyone after it.');
+      await click(page, 'form[data-form="recall"] button[type="submit"]');
+      await page.waitForSelector('.summary-page', { timeout: 10000 });
+      await waitText(page, 'Focus score');
+      await shot(page, '23-summary');
+      const body = await text(page);
+      assert.match(body, /The Inspector makes each Birling/);
+      assert.match(body, /Guilt is like a chain/);
+      assert.ok(!/lazy|bad|fail|shame/i.test(body), 'recap must not use shaming words');
+      await click(page, '[data-action="goToday"]');
+      await waitText(page, 'Start here');
+      assert.deepEqual(errors, []);
+    });
+
+    await test('strict wait: code starts a countdown, cancel returns, wait ends in recall', async () => {
+      await click(page, '[data-action="openSessionSetup"]');
+      await page.waitForSelector('form[data-form="sessionSetup"]');
+      await page.locator('input[name="strict"]').check();
+      await click(page, 'form[data-form="sessionSetup"] button[type="submit"]');
+      await page.waitForSelector('.lock-screen', { timeout: 10000 });
+      await page.evaluate(() => window.ontask.test.advance(20));
+      await page.waitForTimeout(400);
+      await click(page, '[data-action="lockOpenHelp"]');
+      await click(page, '[data-action="lockOpenUnlock"]');
+      await fill(page, '#unlock-code', CODE);
+      await click(page, 'form[data-form="unlockSession"] button[type="submit"]');
+      await page.waitForSelector('.strict-screen', { timeout: 10000 });
+      await shot(page, '24-strict-wait');
+      await click(page, '[data-action="cancelEarlyExit"]');
+      await page.waitForSelector('.lock-screen:not(.strict-screen)', { timeout: 10000 });
+      await click(page, '[data-action="lockOpenHelp"]');
+      await click(page, '[data-action="lockOpenUnlock"]');
+      await fill(page, '#unlock-code', CODE);
+      await click(page, 'form[data-form="unlockSession"] button[type="submit"]');
+      await page.waitForSelector('.strict-screen', { timeout: 10000 });
+      await page.evaluate(() => window.ontask.test.advance(61));
+      await page.waitForSelector('.recall-screen', { timeout: 10000 });
+      await fill(page, '#recall-note', 'I checked one quote and one explanation.');
+      await click(page, 'form[data-form="recall"] button[type="submit"]');
+      await page.waitForSelector('.summary-page', { timeout: 10000 });
+      await click(page, '[data-action="goToday"]');
+      await waitText(page, 'Start here');
+      assert.deepEqual(errors, []);
+    });
+
+    await test('teacher: locked view, code unlock, marking with feedback and next revision', async () => {
+      await click(page, '[data-action="go"][data-view="teacher"]');
+      await waitText(page, 'Teacher view is locked');
+      await shot(page, '25-teacher-locked');
+      await fill(page, '#teacher-code', 'WRONG-CODE-0000');
+      await click(page, 'form[data-form="unlockTeacher"] button[type="submit"]');
+      await waitText(page, 'That code is not correct');
+      await fill(page, '#teacher-code', CODE);
+      await click(page, 'form[data-form="unlockTeacher"] button[type="submit"]');
+      await waitText(page, 'Waiting to mark');
+      await shot(page, '26-teacher');
+      await click(page, '[data-action="selectTeacherAssignment"][data-task-id="task_bio"]');
+      await waitText(page, 'Enzymes core practical');
+      await click(page, '[data-action="selectTeacherStudent"]');
+      await page.waitForSelector('form[data-form="mark"]');
+      await shot(page, '27-teacher-marking');
+      await page.locator('form[data-form="mark"] input[name="mark"][value="needs_work"]').check();
+      await fill(page, '#mark-feedback', 'Clear method and results. Link the conclusion to the active site.');
+      await fill(page, '#mark-next', 'Add one sentence about why the enzyme denatured at pH 10.');
+      await click(page, 'form[data-form="mark"] button[type="submit"]');
+      await waitText(page, 'Marking saved');
+      await shot(page, '28-teacher-marked');
+      await click(page, '[data-action="lockTeacher"]');
+      await waitText(page, 'Teacher view is locked');
+      await click(page, '[data-action="go"][data-view="today"]');
+      await click(page, '[data-action="openTask"][data-task-id="task_bio"]');
+      await page.waitForSelector('.task-modal');
+      await waitText(page, 'Needs another look');
+      const body = await text(page);
+      assert.match(body, /Clear method and results/);
+      assert.match(body, /Add one sentence about why the enzyme denatured/);
+      assert.match(body, /Next revision:/);
+      await shot(page, '29-student-feedback');
+      await click(page, '[data-action="closeModal"]');
+      assert.deepEqual(errors, []);
+    });
+
+    await test('packs: class and work packs export and import through files', async () => {
+      const dir = tmpDir('ontask-packs-');
+      const classPath = path.join(dir, 'class.ontask');
+      const workPath = path.join(dir, 'work.ontask');
+      await page.evaluate(() => window.ontask.test.setTeacherUnlocked(true));
+      const c = await page.evaluate((p) => window.ontask.test.exportPackTo('class', p), classPath);
+      assert.equal(c.format, 'ontask-class');
+      const w = await page.evaluate((p) => window.ontask.test.exportPackTo('work', p), workPath);
+      assert.equal(w.format, 'ontask-work');
+      const parsed = JSON.parse(fs.readFileSync(classPath, 'utf8'));
+      assert.ok(parsed.assignments.length >= 4);
+      assert.ok(parsed.returns.length >= 1);
+      const back = await page.evaluate((p) => window.ontask.test.importPackFrom(p), classPath);
+      assert.ok(back.summary.assignments >= 4);
+      const workBack = await page.evaluate((p) => window.ontask.test.importPackFrom(p), workPath);
+      assert.ok(workBack.summary.submissions >= 1);
+      assert.ok(workBack.summary.progress >= 1);
+      await page.evaluate(() => window.ontask.test.setTeacherUnlocked(false));
+    });
+
+    await test('settings: dark mode, add blocked site, rules modal needs code', async () => {
+      await click(page, '[data-action="go"][data-view="settings"]');
+      await waitText(page, 'Light, dark or match this Mac');
+      await click(page, '[data-action="setTheme"][data-theme="dark"]');
+      await page.waitForFunction(() => document.documentElement.getAttribute('data-theme') === 'dark');
+      await shot(page, '30-settings-dark');
+      await fill(page, '#add-site', 'facebook.com');
+      await click(page, 'form[data-form="addSite"] button[type="submit"]');
+      await waitText(page, 'facebook.com');
+      await click(page, '[data-action="openRules"]');
+      await page.waitForSelector('form[data-form="rules"]');
+      await shot(page, '31-rules-modal');
+      await fill(page, '#rules-code', 'WRONG-CODE-0000');
+      await click(page, 'form[data-form="rules"] button[type="submit"]');
+      await waitText(page, 'That code is not correct');
+      await fill(page, '#rules-code', CODE);
+      await click(page, 'form[data-form="rules"] button[type="submit"]');
+      await page.waitForSelector('form[data-form="rules"]', { state: 'detached' });
+      const dbg = await page.evaluate(() => ({ title: (document.querySelector('.page-title') || {}).textContent, themes: Array.from(document.querySelectorAll('[data-action="setTheme"]')).map(x => x.dataset.theme + ':' + (x.offsetParent !== null)), modal: !!document.querySelector('.modal-backdrop') }));
+      if (!dbg.themes.some(x => x.startsWith('light:true'))) { await shot(page, 'debug-settings'); throw new Error('settings view missing after rules save: ' + JSON.stringify(dbg)); }
+      await click(page, '[data-action="setTheme"][data-theme="light"]');
+      await page.waitForFunction(() => document.documentElement.getAttribute('data-theme') === 'light');
+      await click(page, '[data-action="go"][data-view="today"]');
+      await shot(page, '32-today-dark');
+      await click(page, '[data-action="go"][data-view="settings"]');
+      await click(page, '[data-action="setTheme"][data-theme="light"]');
+      await page.waitForFunction(() => document.documentElement.getAttribute('data-theme') === 'light');
+      await click(page, '[data-action="go"][data-view="today"]');
+      assert.deepEqual(errors, []);
+    });
+
+    await test('keyboard: Escape closes task modal, focus returns to opener', async () => {
+      await click(page, '[data-action="openTask"][data-task-id="task_math"]');
+      await page.waitForSelector('.task-modal');
+      await page.keyboard.press('Escape');
+      await page.waitForSelector('.task-modal', { state: 'detached' });
+      const focused = await page.evaluate(() => document.activeElement && document.activeElement.getAttribute('data-task-id'));
+      assert.equal(focused, 'task_math');
+    });
+
+    await test('responsive: 320 px has no horizontal overflow on every main screen', async () => {
+      await page.waitForSelector('.toast', { state: 'detached', timeout: 6000 }).catch(() => {});
+      await resize(app, 320, 700);
+      await page.waitForTimeout(400);
+      const views = ['today', 'week', 'review', 'progress', 'teacher', 'settings'];
+      for (const v of views) {
+        await click(page, '[data-action="go"][data-view="' + v + '"]');
+        await page.waitForTimeout(300);
+        await noHorizontalOverflow(page, '320/' + v);
+        if (v === 'today') await shot(page, '33-mobile-today');
+        if (v === 'week') await shot(page, '34-mobile-week');
+        if (v === 'review') await shot(page, '35-mobile-review');
+        if (v === 'progress') await shot(page, '36-mobile-progress');
+        if (v === 'settings') await shot(page, '37-mobile-settings');
+      }
+      await click(page, '[data-action="go"][data-view="today"]');
+      await click(page, '[data-action="openTask"][data-task-id="task_eng"]');
+      await page.waitForSelector('.task-modal');
+      await noHorizontalOverflow(page, '320/task-modal');
+      await shot(page, '38-mobile-task');
+      await click(page, '[data-action="closeModal"]');
+      await resize(app, 768, 900);
+      await click(page, '[data-action="go"][data-view="week"]');
+      await page.waitForTimeout(300);
+      await noHorizontalOverflow(page, '768/week');
+      await shot(page, '39-tablet-week');
+      await resize(app, 1320, 880);
+      await click(page, '[data-action="go"][data-view="today"]');
+      assert.deepEqual(errors, []);
+    });
+
+    await test('responsive: 1920 px layout stays readable and centred', async () => {
+      await resize(app, 1920, 1080);
+      await page.waitForTimeout(400);
+      await noHorizontalOverflow(page, '1920/today');
+      const width = await page.evaluate(() => { const p = document.querySelector('.page'); return p ? p.getBoundingClientRect().width : 0; });
+      assert.ok(width <= 1320, 'page should stay within max width, got ' + width);
+      await shot(page, '40-wide-today');
+      await resize(app, 1320, 880);
+    });
+  } finally {
+    await app.close();
+  }
+
+  /* ---------- 3. Empty state on a fresh workspace ---------- */
+  await test('empty workspace: Today, Week, Review and Progress show calm empty states', async () => {
+    const dataDir = tmpDir('ontask-empty-');
+    const { app: app2, page: page2, errors: errors2 } = await launch({ dataDir, selector: '.onboard' });
+    try {
+      await click(page2, '[data-action="onboardStart"]');
+      const code = (await page2.locator('[data-testid="setup-code"]').innerText()).trim();
+      await click(page2, '[data-action="onboardWritten"]');
+      await fill(page2, '#ob-code', code);
+      await fill(page2, '#ob-name', 'Shaurjesh');
+      await fill(page2, '#ob-class', 'Year 11');
+      await click(page2, 'form[data-form="onboard"] button[type="submit"]');
+      await page2.waitForSelector('.app-shell', { timeout: 10000 });
+      await waitText(page2, 'Add your own task');
+      await shot(page2, '41-empty-today');
+      await click(page2, '[data-action="go"][data-view="week"]');
+      await waitText(page2, 'No tasks or reviews fall in this week');
+      await click(page2, '[data-action="go"][data-view="review"]');
+      await waitText(page2, 'No flashcards yet');
+      await click(page2, '[data-action="go"][data-view="progress"]');
+      await waitText(page2, 'By assignment');
+      await waitText(page2, '0 min');
+      await shot(page2, '42-empty-progress');
+      await click(page2, '[data-action="go"][data-view="teacher"]');
+      await fill(page2, '#teacher-code', code);
+      await click(page2, 'form[data-form="unlockTeacher"] button[type="submit"]');
+      await waitText(page2, 'No assignments yet');
+      await shot(page2, '43-empty-teacher');
+      assert.deepEqual(errors2, []);
+    } finally { await app2.close(); }
+  });
+
+  const failed = results.filter(r => !r.ok);
+  fs.writeFileSync(path.join(ROOT, 'out', 'ui-test-results.json'), JSON.stringify({ when: new Date().toISOString(), total: results.length, passed: results.length - failed.length, failed: failed.length, results }, null, 2));
+  console.log('\n' + (results.length - failed.length) + ' passed, ' + failed.length + ' failed, ' + results.length + ' total');
+  if (failed.length) { failed.forEach(f => console.log('  FAILED: ' + f.name + ' — ' + f.error)); process.exit(1); }
+}
+
+main().catch((e) => { console.error('UI TEST RUNNER ERROR', e); process.exit(1); });

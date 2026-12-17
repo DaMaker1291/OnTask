@@ -1,0 +1,29 @@
+{
+  "name": "ontask",
+  "productName": "OnTask",
+  "version": "1.0.0",
+  "description": "A calm focus lock and learning planner for macOS.",
+  "main": "src/main/main.js",
+  "private": true,
+  "license": "MIT",
+  "author": "OnTask for Shaurjesh",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test tests/unit/*.test.js",
+    "test:ui": "node tests/ui/run-ui-tests.js",
+    "test:all": "npm run test && npm run test:ui",
+    "screenshots": "node scripts/screenshots.js",
+    "pack:linux": "node scripts/pack.js linux",
+    "pack:mac": "node scripts/pack.js mac",
+    "build:mac": "node scripts/build-mac.js",
+    "smoke:packaged": "node scripts/smoke-packaged.js"
+  },
+  "devDependencies": {
+    "@electron/packager": "20.3.1",
+    "@fontsource-variable/inter": "^5.3.2",
+    "@fontsource-variable/newsreader": "^5.3.1",
+    "electron": "45.8.0",
+    "playwright-core": "1.66.0",
+    "png2icons": "^2.0.1"
+  }
+}

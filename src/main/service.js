@@ -1,0 +1,495 @@
+'use strict';
+/*
+ * OnTask service: connects the pure engine to storage, the front-app adapter,
+ * the focus guard and the window callbacks. Electron-independent for easy testing.
+ */
+const fs = require('fs');
+const path = require('path');
+const Engine = require('../core/engine');
+const unlock = require('../core/unlock');
+const srs = require('../core/srs');
+
+const PROTECTED_BUNDLE_IDS = Engine.helpers.PROTECTED_BUNDLE_IDS;
+const PROTECTED_NAMES = Engine.helpers.PROTECTED_NAMES;
+const clone = Engine.helpers.clone;
+
+class OnTaskService {
+  constructor(opts) {
+    const o = opts || {};
+    this.dataDir = o.dataDir;
+    this.adapter = o.adapter;
+    this.callbacks = o.callbacks || {};
+    this.testMode = !!o.testMode;
+    this.platform = o.platform || process.platform;
+    this.clockOffset = 0;
+    this.flags = { teacherUnlocked: false, phase: 'idle' };
+    this.warning = null;
+    this.lastSummaryId = null;
+    this.pendingSetup = null;
+    this.windowHidden = false;
+    this.timer = null;
+    this._tickQueue = Promise.resolve();
+    this._lastPersistReal = 0;
+    this._lastBackupReal = 0;
+    this._lastKilledPid = null;
+    this._lastKillReal = 0;
+    fs.mkdirSync(this.dataDir, { recursive: true });
+    this.statePath = path.join(this.dataDir, 'state.json');
+    this.backupPath = path.join(this.dataDir, 'state.bak.json');
+    let state = this._load();
+    if (!state && o.seedState) state = clone(o.seedState);
+    this.engine = new Engine(state, this.now());
+    this._persist(true);
+  }
+
+  now() { return Date.now() + this.clockOffset; }
+  _load() {
+    for (const p of [this.statePath, this.backupPath]) {
+      try {
+        if (fs.existsSync(p)) return JSON.parse(fs.readFileSync(p, 'utf8'));
+      } catch (e) {
+        try { fs.renameSync(p, p + '.corrupt-' + Date.now()); } catch (e2) {}
+      }
+    }
+    return null;
+  }
+  _persist(force) {
+    const real = Date.now();
+    if (!force && real - this._lastPersistReal < 1800) return;
+    this._lastPersistReal = real;
+    const data = JSON.stringify(this.engine.state);
+    const tmp = this.statePath + '.tmp-' + process.pid;
+    try {
+      fs.writeFileSync(tmp, data);
+      if (real - this._lastBackupReal > 60000) {
+        this._lastBackupReal = real;
+        try { if (fs.existsSync(this.statePath)) fs.copyFileSync(this.statePath, this.backupPath); } catch (e) {}
+      }
+      fs.renameSync(tmp, this.statePath);
+    } catch (e) {
+      try { fs.unlinkSync(tmp); } catch (e2) {}
+      console.error('[ontask] Could not save:', e.message);
+    }
+  }
+  _publicData() {
+    const data = clone(this.engine.state);
+    delete data.security;
+    return data;
+  }
+  getSnapshot() {
+    const now = this.now();
+    const active = this.engine.state.activeSession;
+    return {
+      data: this._publicData(),
+      derived: this.engine.derive(now),
+      flags: {
+        platform: this.platform, isMac: this.platform === 'darwin', testMode: this.testMode,
+        teacherUnlocked: this.flags.teacherUnlocked, phase: this.flags.phase, warning: this.warning ? clone(this.warning) : null,
+        serverNow: now, active: !!active, requiresCode: !!(active && active.timeReached && !active.authorizedForRecall),
+        strictUntil: active && active.strictUntil ? active.strictUntil : null, summaryId: this.lastSummaryId, setupPending: !!this.pendingSetup,
+        focusAvailable: this.platform === 'darwin' || this.testMode
+      },
+      now
+    };
+  }
+  _broadcastState() {
+    if (this.callbacks.onState) this.callbacks.onState(this.getSnapshot());
+  }
+  _tickPayload() {
+    const active = this.engine.state.activeSession;
+    return {
+      type: 'tick', serverNow: this.now(), phase: this.flags.phase, warning: this.warning ? clone(this.warning) : null,
+      active: active ? clone(active) : null, requiresCode: !!(active && active.timeReached && !active.authorizedForRecall),
+      strictUntil: active && active.strictUntil ? active.strictUntil : null, windowHidden: this.windowHidden
+    };
+  }
+  _emitTick() { if (this.callbacks.onTick) this.callbacks.onTick(this._tickPayload()); }
+  hasActiveSession() { return !!this.engine.state.activeSession; }
+
+  start() {
+    const active = this.engine.state.activeSession;
+    if (!active) {
+      this.flags.phase = 'idle'; this._persist(true);
+      if (this.callbacks.onGuard) this.callbacks.onGuard(false);
+      return this.getSnapshot();
+    }
+    this.engine.resumeActiveSession(this.now());
+    const a = this.engine.state.activeSession;
+    this.flags.phase = a.authorizedForRecall ? 'recall' : 'locked';
+    if (!a.authorizedForRecall && a.interrupted) {
+      this.warning = a.timeReached
+        ? { kind: 'interrupted', appName: 'OnTask', message: 'The timer ended while OnTask was closed. Enter your unlock code to close this session.', at: this.now() }
+        : { kind: 'interrupted', appName: 'OnTask', message: 'OnTask was closed during this session. It is back now. Time away counted as off task.', at: this.now() };
+    }
+    this._persist(true);
+    if (this.callbacks.onLockMode) this.callbacks.onLockMode(true);
+    if (this.callbacks.onGuard) this.callbacks.onGuard(true, a.id);
+    if (this.flags.phase !== 'recall') this._startTimer();
+    this._broadcastState();
+    return this.getSnapshot();
+  }
+
+  _startTimer() {
+    if (this.timer) clearInterval(this.timer);
+    this.timer = setInterval(() => { this._queueTick(); }, this.testMode ? 250 : 500);
+  }
+  _stopTimer() { if (this.timer) { clearInterval(this.timer); this.timer = null; } }
+  _queueTick() {
+    this._tickQueue = this._tickQueue.then(() => this._runTickOnce()).catch((err) => { console.error('[ontask] tick error:', err && err.message ? err.message : err); });
+    return this._tickQueue;
+  }
+  _classifyFront(app) {
+    if (!app || app.self) return { onTask: true, appName: 'OnTask', appKind: 'self' };
+    const settings = this.engine.state.settings;
+    const allowed = settings.allowedApps.find((a) => a.bundleId === app.bundleId);
+    if (allowed) return { onTask: true, allowed: true, appName: app.name || allowed.name, bundleId: app.bundleId, pid: app.pid, appKind: 'allowed' };
+    const blocked = settings.blockedApps.some((a) => a.bundleId === app.bundleId);
+    const isProtected = PROTECTED_BUNDLE_IDS.includes(app.bundleId) || PROTECTED_NAMES.includes(app.name);
+    const appKind = blocked ? 'blocked' : isProtected ? 'protected' : 'notAllowed';
+    return {
+      onTask: false, appName: app.name || 'Another app', bundleId: app.bundleId || '', pid: app.pid || null,
+      protected: isProtected, eligibleToClose: !isProtected, appKind: appKind, kind: appKind
+    };
+  }
+
+  async _runTickOnce() {
+    const active0 = this.engine.state.activeSession;
+    if (!active0 || this.flags.phase === 'recall') return;
+    const app = await this.adapter.getFrontmostApp().catch(() => null);
+    const front = this._classifyFront(app);
+    const now = this.now();
+    if (active0.authorizedForRecall) return;
+    const wasTimeReached = !!active0.timeReached;
+    const res = this.engine.tickSession(now, front);
+    let changed = false;
+    if (front.allowed) {
+      // A study app is in front. Step back; the menu-bar timer stays visible.
+      if (this.warning) { this.warning = null; changed = true; }
+      if (!this.windowHidden) {
+        this.windowHidden = true;
+        if (this.callbacks.onSetHidden) this.callbacks.onSetHidden(true);
+      }
+    } else if (front.onTask) {
+      if (this.windowHidden) {
+        this.windowHidden = false;
+        if (this.callbacks.onSetHidden) this.callbacks.onSetHidden(false);
+      }
+    } else {
+      // Off task. Close the app if it is safe to close, then come back to OnTask.
+      this.windowHidden = false;
+      if (front.eligibleToClose && front.pid) {
+        const real = Date.now();
+        if (this._lastKilledPid !== front.pid || real - this._lastKillReal > 2500) {
+          this._lastKilledPid = front.pid; this._lastKillReal = real;
+          try { this.adapter.terminateApp(front.pid); } catch (e) {}
+        }
+      }
+      if (typeof this.adapter.focusOnTask === 'function') {
+        try { this.adapter.focusOnTask(); } catch (e) {}
+      } else if (this.callbacks.onEnsureFront) {
+        this.callbacks.onEnsureFront();
+      }
+      const message = front.appKind === 'blocked'
+        ? front.appName + ' is blocked in this session. It was closed.'
+        : front.appKind === 'protected'
+          ? front.appName + ' is a system app. OnTask came back to the front.'
+          : front.appName + ' is not a study app. It was closed.';
+      if (res.newEpisode) {
+        this.warning = { kind: front.appKind, appName: front.appName, message: message, at: now };
+        changed = true;
+      } else if (!this.warning) {
+        this.warning = { kind: front.appKind, appName: front.appName, message: front.appName + ' cannot be used in this session.', at: now };
+        changed = true;
+      }
+    }
+    // Timer reached zero while OnTask was alive and enforcing: go to the recall step.
+    if (!wasTimeReached && active0.timeReached && !active0.authorizedForRecall) {
+      this.engine.authorizeRecall(now, 'completed');
+      this._enterRecall();
+      return;
+    }
+    // Strict wait ended: end the session early now.
+    if (this.flags.phase === 'strictWait' && active0.strictUntil && now >= active0.strictUntil) {
+      const reason = active0.pendingReason || (active0.timeReached ? 'completed' : 'early');
+      this.engine.authorizeRecall(now, reason);
+      this._enterRecall();
+      return;
+    }
+    if (changed || res.newEpisode) this._persist(true);
+    else this._persist(false);
+    this._emitTick();
+  }
+
+  _enterRecall() {
+    this.flags.phase = 'recall';
+    this.warning = null;
+    this._stopTimer();
+    this.windowHidden = false;
+    if (this.callbacks.onSetHidden) this.callbacks.onSetHidden(false);
+    if (this.callbacks.onEnsureFront) this.callbacks.onEnsureFront();
+    this._persist(true);
+    this._broadcastState();
+  }
+
+  // ----- Setup and code -----
+  createSetupCode() {
+    if (this.engine.state.meta.onboardingComplete) throw new Error('OnTask is already set up.');
+    const code = unlock.generateCode();
+    this.pendingSetup = { code: code, record: unlock.createRecord(code) };
+    return { code: code };
+  }
+  completeSetup(input) {
+    if (!this.pendingSetup) throw new Error('Create a code first.');
+    if (!this.engine.state.meta.onboardingComplete) {
+      const x = input || {};
+      const confirm = unlock.normalizeCode(x.codeConfirm);
+      const expect = unlock.normalizeCode(this.pendingSetup.code);
+      if (confirm !== expect) throw new Error('The code you typed does not match. Check the paper code and try again.');
+      this.engine.state.security = this.pendingSetup.record;
+      this.pendingSetup = null;
+      this.engine.completeSetup({ studentName: x.studentName, className: x.className, teacherName: x.teacherName }, this.now());
+      this._persist(true);
+      this._broadcastState();
+    }
+    return this.getSnapshot();
+  }
+  _verify(code) { return unlock.verifyCode(code, { codeHash: this.engine.state.security.codeHash, codeSalt: this.engine.state.security.codeSalt }); }
+  verifyUnlockCode(code) {
+    const active = this.engine.state.activeSession;
+    if (!active) throw new Error('There is no running focus session.');
+    if (active.authorizedForRecall) return { ok: true, phase: this.flags.phase };
+    if (!this._verify(code)) return { ok: false };
+    if (this.flags.phase === 'strictWait') return { ok: true, strict: true, strictUntil: active.strictUntil };
+    const now = this.now();
+    const begun = this.engine.beginEarlyExit(now);
+    if (begun.strict) {
+      this.flags.phase = 'strictWait';
+      this._persist(true);
+      this._broadcastState();
+      return { ok: true, strict: true, strictUntil: begun.strictUntil };
+    }
+    this.engine.authorizeRecall(now, begun.pendingReason);
+    this._enterRecall();
+    return { ok: true, strict: false };
+  }
+  cancelEarlyExit() {
+    const active = this.engine.state.activeSession;
+    if (!active) return { ok: true };
+    if (active.authorizedForRecall) return { ok: true };
+    this.engine.cancelEarlyExit();
+    this.flags.phase = 'locked';
+    this._persist(true);
+    this._broadcastState();
+    return { ok: true };
+  }
+  unlockTeacher(code) {
+    const ok = this._verify(code);
+    if (ok) { this.flags.teacherUnlocked = true; this._broadcastState(); }
+    return { ok: ok };
+  }
+  lockTeacher() {
+    this.flags.teacherUnlocked = false;
+    this._broadcastState();
+    return { ok: true };
+  }
+
+  // ----- Settings -----
+  updatePreferences(patch) {
+    this.engine.updatePreferences(patch, this.now());
+    this._persist(true);
+    this._broadcastState();
+    return { ok: true };
+  }
+  applyRestrictions(input, code) {
+    if (this.hasActiveSession()) throw new Error('Focus rules cannot be changed during a focus session.');
+    if (!this._verify(code)) throw new Error('That code is not correct. Check the paper code.');
+    this.engine.applyRestrictions(input, this.now());
+    this._persist(true);
+    this._broadcastState();
+    return { ok: true };
+  }
+  addBlockedSite(site) {
+    if (this.hasActiveSession()) throw new Error('Sites cannot be changed during a focus session.');
+    this.engine.addBlockedSite(site, this.now());
+    this._persist(true);
+    this._broadcastState();
+    return { ok: true };
+  }
+
+  // ----- Tasks and cards -----
+  saveAssignment(input, asTeacher) {
+    const x = input || {};
+    if (asTeacher && !this.flags.teacherUnlocked) throw new Error('Enter the unlock code to change class assignments.');
+    if (!x.id && x.source === 'teacher' && !this.flags.teacherUnlocked) throw new Error('Enter the unlock code to create class assignments.');
+    const actor = asTeacher ? 'teacher' : 'student';
+    const saved = this.engine.saveAssignment(x, actor, this.now());
+    this._persist(true);
+    this._broadcastState();
+    return { id: saved.id };
+  }
+  setStepDone(assignmentId, stepId, done) {
+    this.engine.setStepDone(assignmentId, stepId, !!done, this.now());
+    this._persist(true); this._broadcastState(); return { ok: true };
+  }
+  setLearnDone(assignmentId, phase, done) {
+    this.engine.setLearnDone(assignmentId, phase, !!done, this.now());
+    this._persist(true); this._broadcastState(); return { ok: true };
+  }
+  setSelfTaskDone(assignmentId, done) {
+    this.engine.setSelfTaskDone(assignmentId, !!done, this.now());
+    this._persist(true); this._broadcastState(); return { ok: true };
+  }
+  addCard(input) {
+    const source = this.flags.teacherUnlocked ? 'teacher' : 'student';
+    const card = this.engine.addCard(input, source, this.now());
+    this._persist(true); this._broadcastState(); return card;
+  }
+  updateCard(cardId, patch) {
+    const card = this.engine.updateCard(cardId, patch || {}, this.now());
+    this._persist(true); this._broadcastState(); return card;
+  }
+  deleteCard(cardId) {
+    this.engine.deleteCard(cardId, this.now());
+    this._persist(true); this._broadcastState(); return { ok: true };
+  }
+  reviewCard(cardId, rating) {
+    const result = this.engine.reviewCard(cardId, rating, this.now(), this.engine.studentName());
+    this._persist(true); this._broadcastState();
+    return { review: result.review, progress: result.progress };
+  }
+  resolveMistake(cardId, fixed) {
+    this.engine.resolveMistake(cardId, !!fixed, this.now(), this.engine.studentName());
+    this._persist(true); this._broadcastState(); return { ok: true };
+  }
+  submitWork(input) {
+    const sub = this.engine.submitWork(input, this.now());
+    this._persist(true); this._broadcastState(); return { id: sub.id };
+  }
+  markSubmission(input) {
+    if (!this.flags.teacherUnlocked) throw new Error('Enter the unlock code to mark work.');
+    const sub = this.engine.markSubmission(input, this.now());
+    this._persist(true); this._broadcastState(); return { id: sub.id };
+  }
+  addHelpRequest(input) {
+    const h = this.engine.addHelpRequest(input, this.now());
+    this._persist(true);
+    return { id: h.id };
+  }
+  resolveHelp(id) {
+    this.engine.resolveHelp(id, this.now());
+    this._persist(true); this._broadcastState(); return { ok: true };
+  }
+
+  // ----- Focus session API -----
+  startSession(input) {
+    if (this.hasActiveSession()) throw new Error('A focus session is already running.');
+    const x = Object.assign({}, input || {});
+    if (x.strict === undefined) x.strict = this.engine.state.settings.strictMode;
+    const now = this.now();
+    const active = this.engine.startSession(x, now);
+    this.flags.phase = 'locked';
+    this.warning = null;
+    this.windowHidden = false;
+    this.lastSummaryId = null;
+    this._persist(true);
+    if (this.callbacks.onLockMode) this.callbacks.onLockMode(true);
+    if (this.callbacks.onGuard) this.callbacks.onGuard(true, active.id);
+    this._startTimer();
+    this._broadcastState();
+    this._queueTick();
+    return { sessionId: active.id, phase: this.flags.phase };
+  }
+  finishSession(input) {
+    const session = this.engine.finishSession(input, this.now());
+    this.flags.phase = 'idle';
+    this.warning = null;
+    this.windowHidden = false;
+    this.lastSummaryId = session.id;
+    this._stopTimer();
+    this._persist(true);
+    if (this.callbacks.onGuard) this.callbacks.onGuard(false);
+    if (this.callbacks.onLockMode) this.callbacks.onLockMode(false);
+    if (this.callbacks.onSetHidden) this.callbacks.onSetHidden(false);
+    this._broadcastState();
+    return { sessionId: session.id };
+  }
+  async openAllowedApp(bundleId) {
+    const active = this.engine.state.activeSession;
+    if (!active) throw new Error('Study apps can be opened during a focus session.');
+    const allowed = this.engine.state.settings.allowedApps.find((a) => a.bundleId === bundleId);
+    if (!allowed) throw new Error('That app is not on the study list.');
+    const res = await this.adapter.openApp(bundleId);
+    if (res && res.ok) await this._queueTick();
+    return res || { ok: false, error: 'That app could not be opened. Check that it is installed.' };
+  }
+  clearWarning() {
+    if (this.warning && this.warning.kind === 'site') { this.warning = null; this._emitTick(); }
+    return { ok: true };
+  }
+  recordBlockedSite(host) {
+    const active = this.engine.state.activeSession;
+    if (!active) return { blocked: false };
+    const clean = Engine.helpers.normalizeSite(host);
+    if (!clean || !Engine.helpers.siteMatches(clean, this.engine.state.settings.blockedSites)) return { blocked: false };
+    const attempt = this.engine.recordBlockedSite(clean, this.now());
+    if (attempt) {
+      this.warning = { kind: 'site', appName: clean, message: clean + ' is blocked in Study web.', at: this.now() };
+      this._persist(true);
+      this._emitTick();
+    }
+    return { blocked: true };
+  }
+
+  // ----- Packs -----
+  exportPack(kind) {
+    if (kind === 'class') {
+      if (!this.flags.teacherUnlocked) throw new Error('Enter the unlock code to open Teacher view first.');
+      return this.engine.exportClassPack(this.now());
+    }
+    if (kind === 'work') return this.engine.exportWorkPack(this.now());
+    throw new Error('Unknown pack type.');
+  }
+  importPack(pack) {
+    if (!pack || typeof pack !== 'object') throw new Error('That file is not an OnTask pack.');
+    let summary;
+    if (pack.format === 'ontask-class') summary = this.engine.importClassPack(pack, this.now());
+    else if (pack.format === 'ontask-work') {
+      if (!this.flags.teacherUnlocked) throw new Error('Enter the unlock code to open Teacher view before importing a work pack.');
+      summary = this.engine.importWorkPack(pack, this.now());
+    } else throw new Error('That file is not an OnTask pack.');
+    this._persist(true);
+    this._broadcastState();
+    return summary;
+  }
+
+  // ----- Test hooks (only exposed when ONTASK_TEST_MODE=1) -----
+  async testAdvance(seconds) {
+    this.clockOffset += Math.max(0, Number(seconds) || 0) * 1000;
+    if (this.engine.state.activeSession && this.flags.phase !== 'recall') await this._queueTick();
+    return this.getSnapshot();
+  }
+  async testSetFront(app) {
+    if (typeof this.adapter.setFront !== 'function') throw new Error('Test front adapter is not active.');
+    this.adapter.setFront(app || null);
+    if (this.engine.state.activeSession && this.flags.phase !== 'recall') await this._queueTick();
+    return this.getSnapshot();
+  }
+  async testGetFront() { return this.adapter.front ? Object.assign({}, this.adapter.front) : null; }
+  async testAdapterLog() { return (this.adapter.log || []).slice(); }
+  async testExportPackTo(kind, filePath) {
+    const pack = this.exportPack(kind);
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
+    fs.writeFileSync(filePath, JSON.stringify(pack, null, 2));
+    return { path: filePath, format: pack.format };
+  }
+  async testImportPackFrom(filePath) {
+    let pack;
+    try { pack = JSON.parse(fs.readFileSync(filePath, 'utf8')); } catch (e) { throw new Error('That file is not an OnTask pack.'); }
+    const summary = this.importPack(pack);
+    return { summary: summary };
+  }
+  async testSetTeacherUnlocked(on) { this.flags.teacherUnlocked = !!on; this._broadcastState(); return { ok: true }; }
+  async testGetDerived() { return this.engine.derive(this.now()); }
+}
+
+module.exports = { OnTaskService };

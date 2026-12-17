@@ -1,0 +1,1059 @@
+/* OnTask interface: dialogs, focus lock, events and start-up. */
+'use strict';
+
+const api = window.ontask;
+const overlayRoot = document.getElementById('overlay-root');
+const lockRoot = document.getElementById('lock-root');
+const toastRoot = document.getElementById('toast-root');
+window.OnTaskCatalog = (window.OnTaskEngine && window.OnTaskEngine.CATALOG) || [];
+
+let toastTimer = null;
+function toast(message, tone) {
+  toastRoot.textContent = message;
+  toastRoot.className = 'toast is-visible' + (tone === 'error' ? ' is-error' : '');
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { toastRoot.className = 'toast'; }, 4200);
+}
+function errText(err) { return (err && err.message) ? err.message : 'Something went wrong. Try again.'; }
+function setFormError(form, message) {
+  if (!form) { toast(message, 'error'); return; }
+  const el = form.querySelector('.form-error');
+  if (el) { el.textContent = message; el.hidden = false; try { el.scrollIntoView({ block: 'nearest' }); } catch (e) {} } else toast(message, 'error');
+}
+function clearFormError(form) { const el = form && form.querySelector('.form-error'); if (el) { el.hidden = true; el.textContent = ''; } }
+function formVal(form, name) { const el = form.elements[name]; return el ? String(el.value || '') : ''; }
+function busyButton(btn, on, label) { if (!btn) return; if (on) { btn.dataset.label = btn.innerHTML; btn.disabled = true; btn.classList.add('is-busy'); if (label) btn.textContent = label; } else { btn.disabled = false; btn.classList.remove('is-busy'); if (btn.dataset.label) { btn.innerHTML = btn.dataset.label; delete btn.dataset.label; } } }
+async function syncSnapshot() { const snap = await api.getSnapshot(); if (snap) handleState(snap); return snap; }
+
+/* ---------- modal and focus helpers ---------- */
+function getFocusable(root) {
+  return Array.from(root.querySelectorAll('button:not([disabled]), [href], input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])')).filter(el => el.offsetParent !== null || el === document.activeElement);
+}
+function trapFocusIn(root, e) {
+  if (e.key !== 'Tab' || !root) return;
+  const list = getFocusable(root);
+  if (!list.length) { e.preventDefault(); root.focus(); return; }
+  const first = list[0], last = list[list.length - 1];
+  if (e.shiftKey && (document.activeElement === first || document.activeElement === root)) { e.preventDefault(); last.focus(); }
+  else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+}
+function openModal(modal) {
+  UI.overlayOpener = document.activeElement;
+  UI.modal = modal;
+  UI.taskTab = modal.tab || UI.taskTab || 'learn';
+  document.body.classList.add('modal-open');
+  renderOverlay(true);
+}
+function closeModal() {
+  UI.modal = null; UI.review = null; UI.workFile = null; UI.workDraft = {}; UI.resourceFile = null; UI.taskEditResources = [];
+  overlayRoot.innerHTML = '';
+  if (!UI.review) document.body.classList.remove('modal-open');
+  const opener = UI.overlayOpener; UI.overlayOpener = null;
+  if (opener && opener.isConnected && typeof opener.focus === 'function') { try { opener.focus({ preventScroll: true }); } catch (e) {} }
+  UI.lastFocusKey = null;
+}
+function focusModal(selector) {
+  requestAnimationFrame(() => {
+    const root = overlayRoot.querySelector('.modal');
+    if (!root) return;
+    const target = selector ? root.querySelector(selector) : root.querySelector('[data-autofocus]');
+    const el = target || root;
+    try { el.focus({ preventScroll: false }); } catch (e) {}
+  });
+}
+function renderOverlay(focus) {
+  if (UI.review) { overlayRoot.innerHTML = reviewModalHtml(); document.body.classList.add('modal-open'); if (focus) focusReviewTarget(); return; }
+  if (!UI.modal) { overlayRoot.innerHTML = ''; return; }
+  const m = UI.modal;
+  let html = '';
+  if (m.type === 'task') html = taskModalHtml();
+  else if (m.type === 'taskEdit') html = taskEditModalHtml();
+  else if (m.type === 'cardEdit') html = cardEditModalHtml();
+  else if (m.type === 'sessionSetup') html = sessionSetupModalHtml();
+  else if (m.type === 'rules') html = rulesModalHtml();
+  else if (m.type === 'howCards') html = howCardsModalHtml();
+  if (!html) { overlayRoot.innerHTML = ''; return; }
+  overlayRoot.innerHTML = html;
+  if (focus) focusModal(isTeacherMode() && m.type === 'task' ? '.modal-close' : null);
+}
+function refreshOverlayPreserve(focusKey) {
+  const body = overlayRoot.querySelector('.modal-body');
+  const scroll = body ? body.scrollTop : 0;
+  let activeKey = focusKey || null;
+  const active = document.activeElement;
+  if (!activeKey && active && overlayRoot.contains(active) && active.dataset && active.dataset.focusKey) activeKey = active.dataset.focusKey;
+  renderOverlay(false);
+  const newBody = overlayRoot.querySelector('.modal-body');
+  if (newBody) newBody.scrollTop = scroll;
+  if (activeKey) {
+    const el = overlayRoot.querySelector('[data-focus-key="' + activeKey.replace(/"/g, '\\"') + '"]');
+    if (el) { try { el.focus({ preventScroll: true }); } catch (e) {} }
+  }
+}
+
+/* ---------- task modal ---------- */
+function openTask(taskId, tab, teacherMode) {
+  const t = taskById(taskId);
+  if (!t) { toast('That task was not found.', 'error'); return; }
+  UI.workDraft = {}; UI.workFile = null; UI.workDraftTask = taskId;
+  let chosen = tab;
+  if (!chosen) {
+    if (!t.progress.learnDoneAt) chosen = 'learn';
+    else if (!t.progress.practiceDoneAt) chosen = 'practise';
+    else if (t.dueCardsCount || t.mistakesCount || (!t.reviewedCards && t.cardsTotal)) chosen = 'recall';
+    else chosen = 'space';
+  }
+  UI.taskTab = chosen;
+  openModal({ type: 'task', taskId: taskId, teacherMode: !!teacherMode });
+}
+function captureWorkDraft() {
+  if (!UI.modal || UI.modal.type !== 'task') return;
+  const ta = document.getElementById('work-text');
+  if (ta) UI.workDraft[UI.modal.taskId] = ta.value;
+}
+function loopState(t, cards) {
+  return {
+    learn: t.progress.learnDoneAt ? 'done' : 'todo',
+    practise: t.progress.practiceDoneAt ? 'done' : 'todo',
+    recall: t.reviewedCards > 0 ? 'done' : 'todo',
+    space: cards.length ? (t.reviewedCards > 0 ? 'active' : 'todo') : 'todo'
+  };
+}
+function taskModalHtml() {
+  const m = UI.modal; if (!m) return '';
+  const t = taskById(m.taskId);
+  if (!t) return emptyModalHtml('Task not found', 'This task is no longer here.');
+  const teacherMode = isTeacherMode();
+  const raw = rawTask(t.id) || {};
+  const cards = S.snap.derived.cards.filter(c => c.assignmentId === t.id);
+  const sub = t.submissionId ? submissionById(t.submissionId) : null;
+  const tab = UI.taskTab || 'learn';
+  const ls = loopState(t, cards);
+  const stateLabel = { done: 'Done', active: 'Active', todo: '' };
+  const tabs = [
+    { key: 'learn', label: 'Learn', sub: 'The idea', done: ls.learn },
+    { key: 'practise', label: 'Practise', sub: 'Try it', done: ls.practise },
+    { key: 'recall', label: 'Recall', sub: 'Book closed', done: ls.recall },
+    { key: 'space', label: 'Space', sub: '1 · 3 · 7 · 16 days', done: ls.space }
+  ];
+  const loopTabs = '<div class="loop-tabs" role="tablist" aria-label="Learning loop">' + tabs.map((x, i) => '<button type="button" role="tab" id="looptab-' + x.key + '" class="loop-tab' + (tab === x.key ? ' is-active' : '') + (x.done === 'done' || x.done === 'active' ? ' is-done' : '') + '" aria-selected="' + (tab === x.key) + '" aria-controls="loop-panel" data-action="setTaskTab" data-tab="' + x.key + '" data-focus-key="tab-' + x.key + '"><span class="loop-step">' + (x.done === 'done' || x.done === 'active' ? icon('check', 15) : (i + 1)) + '</span><span class="loop-tab-copy"><strong>' + x.label + '</strong><small>' + x.sub + '</small></span></button>').join('') + '</div>';
+  const learnContent = '<div class="loop-panel" id="loop-panel" role="tabpanel" aria-labelledby="looptab-' + tab + '">' + taskTabContent(t, tab, teacherMode, cards, raw) + '</div>';
+  const work = (t.source === 'teacher' && !teacherMode) ? workSectionHtml(t, sub) : '';
+  const sourceLabel = t.source === 'self' ? 'My task' : 'Classwork';
+  const meta = '<div class="meta-row task-meta">' + statusBadge(t) + dueChip(t, S.snap.derived.now) + (t.subject ? '<span class="chip">' + esc(t.subject) + '</span>' : '') + '<span class="chip">' + icon('clock', 14) + fmtMin(t.estimateMin) + ' planned</span>' + (t.focusMinutes > 0 ? '<span class="chip chip-quiet">' + fmtMin(t.focusMinutes) + ' focused</span>' : '') + '</div>';
+  const head = '<header class="modal-head task-head"><div class="task-head-top"><div class="task-head-main"><p class="eyebrow">' + sourceLabel + (t.subject ? ' · ' + esc(t.subject) : '') + '</p><h2 id="modal-title" class="modal-title">' + esc(t.title) + '</h2>' + meta + '</div><div class="task-head-actions">' + (teacherMode ? '<button type="button" class="btn btn-secondary btn-sm" data-action="openTaskEditFromModal" data-task-id="' + attr(t.id) + '">' + icon('edit', 15) + 'Edit task</button>' : '') + '<button type="button" class="icon-btn modal-close" data-action="closeModal" aria-label="Close task">' + icon('x', 22) + '</button></div></div></header>';
+  let footer = '<div class="modal-foot"><button type="button" class="btn btn-ghost" data-action="closeModal">Close</button><div class="foot-right">';
+  if (teacherMode) footer += '<button type="button" class="btn btn-primary" data-action="openTaskEditFromModal" data-task-id="' + attr(t.id) + '">' + icon('edit', 18) + 'Edit task</button>';
+  else {
+    if (t.source === 'self') footer += '<button type="button" class="btn btn-secondary" data-action="toggleSelfDone" data-task-id="' + attr(t.id) + '">' + (t.status === 'done' ? 'Reopen task' : 'Mark as done') + '</button>';
+    footer += '<button type="button" class="btn btn-primary btn-lg" data-action="openSessionSetup" data-task-id="' + attr(t.id) + '">' + icon('play', 18) + 'Start focus</button>';
+  }
+  footer += '</div></div>';
+  return '<div class="modal-backdrop" data-backdrop="1"><section class="modal modal-xl task-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" tabindex="-1">' + head + '<div class="modal-body">' + loopTabs + learnContent + work + '</div>' + footer + '</section></div>';
+}
+function taskTabContent(t, tab, teacherMode, cards, raw) {
+  const now = S.snap.derived.now;
+  const learn = t.learn || { explanation: '', workedExample: '', practice: '' };
+  if (tab === 'learn') {
+    const hasAny = learn.explanation || learn.workedExample || learn.practice;
+    let html = '';
+    if (hasAny) {
+      if (learn.explanation) html += '<div class="lesson-block"><p class="lesson-label">The idea</p><p class="lesson-text">' + nl2br(learn.explanation) + '</p></div>';
+      if (learn.workedExample) html += '<div class="lesson-block worked"><p class="lesson-label">' + icon('spark', 16) + 'Worked example</p><p class="lesson-text">' + nl2br(learn.workedExample) + '</p></div>';
+      if (learn.practice) html += '<div class="lesson-block practice"><p class="lesson-label">Your turn</p><p class="lesson-text">' + nl2br(learn.practice) + '</p>' + (!teacherMode ? '<button type="button" class="btn ' + (t.progress.practiceDoneAt ? 'btn-secondary' : 'btn-primary') + ' btn-sm" data-action="toggleLearn" data-task-id="' + attr(t.id) + '" data-phase="practice" data-done="' + (t.progress.practiceDoneAt ? '0' : '1') + '" data-focus-key="practice-done">' + icon('check', 15) + (t.progress.practiceDoneAt ? 'Practice done' : 'I did the practice') + '</button>' : '') + '</div>';
+      if (!teacherMode) html += '<div class="lesson-foot"><button type="button" class="btn ' + (t.progress.learnDoneAt ? 'btn-secondary' : 'btn-primary') + '" data-action="toggleLearn" data-task-id="' + attr(t.id) + '" data-phase="learn" data-done="' + (t.progress.learnDoneAt ? '0' : '1') + '" data-focus-key="learn-done">' + icon('check', 16) + (t.progress.learnDoneAt ? 'Lesson read' : 'I have read this') + '</button><button type="button" class="btn btn-ghost btn-sm" data-action="openTaskEditFromModal" data-task-id="' + attr(t.id) + '">' + icon('edit', 15) + (teacherMode ? 'Edit lesson' : 'Edit lesson notes') + '</button></div>';
+    } else {
+      html += emptyState(teacherMode ? 'No lesson note yet.' : 'No lesson note yet.', 'A short explanation and one worked example are enough. Keep it to a few lines.', '<button type="button" class="btn btn-secondary" data-action="openTaskEditFromModal" data-task-id="' + attr(t.id) + '">' + icon('edit', 16) + 'Add lesson note</button>', 'book');
+    }
+    if ((t.resources || []).length) {
+      html += '<div class="resources-block"><p class="eyebrow">Resources</p><ul class="resource-list">' + t.resources.map(r => '<li class="resource-row">' + icon(r.url ? 'link' : 'file', 17) + '<span class="resource-title">' + esc(r.title) + '</span>' + (r.url ? '<button type="button" class="btn btn-quiet btn-sm" data-action="openResource" data-task-id="' + attr(t.id) + '" data-resource-id="' + attr(r.id) + '">Open link ' + icon('external', 14) + '</button>' : '<button type="button" class="btn btn-quiet btn-sm" data-action="saveResource" data-task-id="' + attr(t.id) + '" data-resource-id="' + attr(r.id) + '">Save file ' + (r.fileSize ? '<small>(' + esc(fmtFileSize(r.fileSize)) + ')</small>' : '') + '</button>') + '</li>').join('') + '</ul></div>';
+    }
+    return html;
+  }
+  if (tab === 'practise') {
+    let html = '<div class="section-subhead"><h3 class="subhead-title">Steps and time</h3><button type="button" class="btn btn-ghost btn-sm" data-action="openTaskEditFromModal" data-task-id="' + attr(t.id) + '">' + icon('edit', 15) + 'Edit steps</button></div>';
+    if (t.stepsTotal) {
+      html += '<ul class="step-list">' + t.steps.map(s => '<li class="step-item' + (s.done ? ' is-done' : '') + '"><button type="button" role="checkbox" aria-checked="' + s.done + '" class="step-check" data-action="toggleStep" data-task-id="' + attr(t.id) + '" data-step-id="' + attr(s.id) + '" data-done="' + (s.done ? '0' : '1') + '" data-focus-key="step-' + attr(s.id) + '" aria-label="' + attr((s.done ? 'Mark not done: ' : 'Mark done: ') + s.title) + '">' + (s.done ? icon('check', 15) : '') + '</button><span class="step-title">' + esc(s.title) + '</span><span class="step-est">' + fmtMin(s.estimateMin) + '</span></li>').join('') + '</ul>';
+    } else {
+      html += '<div class="inline-empty"><p>No steps yet. Big tasks get easier when you break them into small ones.</p><button type="button" class="btn btn-secondary btn-sm" data-action="openTaskEditFromModal" data-task-id="' + attr(t.id) + '">Add steps</button></div>';
+    }
+    const est = t.estimateMin || 0, act = t.focusMinutes || 0, max = Math.max(est, act, 1);
+    let compareCopy;
+    if (t.sessionCount === 0) compareCopy = 'You planned ' + fmtMin(est) + '. No focus time yet. Start when you are ready.';
+    else if (act > est) compareCopy = 'You planned ' + fmtMin(est) + ' and have focused ' + fmtMin(act) + ' across ' + t.sessionCount + (t.sessionCount === 1 ? ' session' : ' sessions') + '. That is ' + fmtMin(act - est) + ' more than planned. Big tasks often take longer.';
+    else compareCopy = 'You planned ' + fmtMin(est) + ' and have focused ' + fmtMin(act) + ' across ' + t.sessionCount + (t.sessionCount === 1 ? ' session' : ' sessions') + '. ' + fmtMin(est - act) + ' still to go, or stop when the thinking is done.';
+    html += '<div class="compare-card"><p class="eyebrow">Plan and real time</p><p class="compare-copy">' + esc(compareCopy) + '</p><div class="compare-row"><span>Estimate</span><div class="compare-track"><div class="compare-fill is-estimate" style="width:' + Math.max(3, Math.round(est / max * 100)) + '%"></div></div><strong>' + fmtMin(est) + '</strong></div><div class="compare-row"><span>Focused</span><div class="compare-track"><div class="compare-fill is-focus" style="width:' + Math.max(act > 0 ? 3 : 0, Math.round(act / max * 100)) + '%"></div></div><strong>' + fmtMin(act) + '</strong></div></div>';
+    if (learn.practice) html += '<div class="lesson-block practice"><p class="lesson-label">Practice prompt</p><p class="lesson-text">' + nl2br(learn.practice) + '</p>' + (!teacherMode ? '<button type="button" class="btn ' + (t.progress.practiceDoneAt ? 'btn-secondary' : 'btn-primary') + ' btn-sm" data-action="toggleLearn" data-task-id="' + attr(t.id) + '" data-phase="practice" data-done="' + (t.progress.practiceDoneAt ? '0' : '1') + '" data-focus-key="practice-done">' + icon('check', 15) + (t.progress.practiceDoneAt ? 'Practice done' : 'I did the practice') + '</button>' : '') + '</div>';
+    return html;
+  }
+  if (tab === 'recall') {
+    let html = '<div class="recall-intro"><div><p class="eyebrow">Active recall</p><h3 class="subhead-title">Close the book. Try to remember.</h3><p class="section-copy">' + (cards.length ? t.cardsTotal + (t.cardsTotal === 1 ? ' card' : ' cards') + ' · ' + t.dueCardsCount + ' due now · ' + t.mistakesCount + ' to fix' : 'No flashcards yet.') + '</p></div><div class="recall-actions">' + (cards.length ? '<button type="button" class="btn btn-primary" data-action="startReviewFromTask" data-task-id="' + attr(t.id) + '" data-mode="' + (t.dueCardsCount ? 'assignmentDue' : 'assignmentAll') + '">' + icon('play', 17) + (t.dueCardsCount ? 'Review ' + t.dueCardsCount + ' due' : 'Review cards') + '</button>' : '') + '<button type="button" class="btn btn-secondary" data-action="addCardFromTask" data-task-id="' + attr(t.id) + '">' + icon('plus', 17) + 'Add flashcard</button></div></div>';
+    if (cards.length) html += '<ul class="card-list">' + cards.slice(0, 5).map(c => '<li class="card-mini"><span class="card-mini-front">' + esc(c.front) + '</span><span class="due-pill' + (c.progress.mistake ? ' is-mistake' : '') + '">' + (c.progress.mistake ? 'Mistake · ' : '') + esc(fmtReviewDue(c.progress.dueAt, now)) + '</span></li>').join('') + '</ul>' + (cards.length > 5 ? '<p class="form-hint">And ' + (cards.length - 5) + ' more in the Space tab.</p>' : '');
+    if (t.lastRecallNote || t.lastTeachBack) {
+      html += '<div class="recall-notes"><p class="eyebrow">From your last focus session</p><div class="recall-note"><p class="recall-note-label">What I remember</p><p>' + esc(t.lastRecallNote || 'No note.') + '</p></div>' + (t.lastTeachBack ? '<div class="recall-note"><p class="recall-note-label">Teach it back</p><p>' + esc(t.lastTeachBack) + '</p></div>' : '') + '</div>';
+    } else {
+      html += '<p class="recall-placeholder">After a focus session, your “what do I remember” note lands here. It goes with your next submission.</p>';
+    }
+    return html;
+  }
+  // space
+  let html = '<div class="space-intro"><div><p class="eyebrow">Spaced review</p><h3 class="subhead-title">Come back at 1, 3, 7 and 16 days.</h3><p class="section-copy">Each good answer moves a card one step along. A missed card comes back today and joins <strong>Mistakes to fix</strong>.</p></div><button type="button" class="btn btn-secondary" data-action="addCardFromTask" data-task-id="' + attr(t.id) + '">' + icon('plus', 17) + 'Add flashcard</button></div>';
+    html += '<div class="space-timeline" aria-label="Review intervals">' + [['1', 'day'], ['3', 'days'], ['7', 'days'], ['16', 'days']].map(x => '<div class="space-step"><span class="space-dot"></span><strong>' + x[0] + '</strong><small>' + x[1] + '</small></div>').join('') + '</div>';
+    if (cards.length) html += '<ul class="card-admin-list">' + cards.map(c => '<li class="card-admin-row"><div class="card-admin-copy"><p class="card-admin-front">' + esc(c.front) + '</p><p class="card-admin-back">' + esc(c.back) + '</p></div><div class="card-admin-meta">' + stageDots(c) + '<span class="due-pill' + (c.progress.mistake ? ' is-mistake' : '') + '">' + (c.progress.mistake ? 'Mistake · ' : '') + esc(fmtReviewDue(c.progress.dueAt, now)) + '</span><button type="button" class="icon-btn" data-action="editCardFromTask" data-task-id="' + attr(t.id) + '" data-card-id="' + attr(c.id) + '" aria-label="Edit card"><span>' + icon('edit', 16) + '</span></button></div></li>').join('') + '</ul>';
+    else html += '<div class="inline-empty"><p>No flashcards yet. Add one small question to start the spaced reviews.</p><button type="button" class="btn btn-primary btn-sm" data-action="addCardFromTask" data-task-id="' + attr(t.id) + '">Add first flashcard</button></div>';
+    return html;
+}
+function workSectionHtml(t, sub) {
+  const now = S.snap.derived.now;
+  let html = '<section class="work-section" aria-label="Your work"><div class="section-subhead"><h3 class="subhead-title">Your work</h3>' + (t.mark ? '<span class="badge is-' + statusClass(t.status) + '">' + esc(t.statusLabel) + '</span>' : '') + '</div>';
+  if (sub && t.feedbackAt) {
+    html += '<div class="feedback-banner is-' + (t.mark === 'done' ? 'done' : 'warn') + '"><div class="feedback-top">' + icon(t.mark === 'done' ? 'check' : 'rotate', 18) + '<strong>' + (t.mark === 'done' ? 'Marked done' : 'Needs another look') + '</strong><span>' + esc(fmtDate(t.feedbackAt, { weekday: 'short', day: 'numeric', month: 'short' })) + '</span></div><p class="feedback-text">' + esc(t.feedback) + '</p><p class="feedback-next"><span>Next step</span>' + esc(t.nextStep) + '</p>' + (t.nextRevisionAt ? '<p class="feedback-revision">' + icon('rotate', 14) + 'Next revision: <strong>' + esc(fmtDate(t.nextRevisionAt, { weekday: 'short', day: 'numeric', month: 'short' })) + '</strong></p>' : '') + '</div>';
+  } else if (t.status === 'submitted') {
+    html += '<p class="soft-note">' + icon('clock', 16) + 'Sent ' + esc(fmtDateTime(t.submittedAt)) + '. Waiting for feedback.</p>';
+  }
+  if (sub && sub.feedbackHistory && sub.feedbackHistory.length) {
+    const last = sub.feedbackHistory[sub.feedbackHistory.length - 1];
+    html += '<details class="older-feedback"><summary>Earlier feedback</summary><p><strong>' + (last.mark === 'done' ? 'Done' : 'Needs another look') + ':</strong> ' + esc(last.feedback) + ' <span class="muted-copy">Next step: ' + esc(last.nextStep) + '</span></p></details>';
+  }
+  if (sub) {
+    html += '<div class="submitted-preview"><p class="eyebrow">' + (t.status === 'done' ? 'Your submitted work' : 'Last submission') + '</p>' + (sub.text ? '<div class="work-text">' + nl2br(sub.text) + '</div>' : '<p class="muted-copy">No typed text. You sent a file.</p>') + (sub.fileName ? '<div class="file-chip">' + icon('file', 17) + '<div><strong>' + esc(sub.fileName) + '</strong><small>' + esc(fmtFileSize(sub.fileSize)) + '</small></div></div>' : '') + '</div>';
+  }
+  const draft = Object.prototype.hasOwnProperty.call(UI.workDraft, t.id) ? UI.workDraft[t.id] : (sub ? sub.text : '');
+  const file = UI.workFile;
+  let fileChip = '';
+  if (file && file.data) fileChip = '<div class="file-chip">' + icon('file', 17) + '<div><strong>' + esc(file.name) + '</strong><small>' + esc(fmtFileSize(file.size)) + ' · new file</small></div><button type="button" class="btn btn-quiet btn-sm" data-action="removeWorkFile">Remove</button></div>';
+  else if (sub && sub.fileName && !(file && file.removed)) fileChip = '<div class="file-chip">' + icon('file', 17) + '<div><strong>' + esc(sub.fileName) + '</strong><small>' + esc(fmtFileSize(sub.fileSize)) + ' · sent with your last submission</small></div><button type="button" class="btn btn-quiet btn-sm" data-action="removeWorkFile">Remove</button></div>';
+  const submitLabel = !sub ? 'Submit work' : (t.mark === 'done' ? 'Send a new version' : 'Update submission');
+  const hint = !sub ? 'Aim for one clear answer. You can update it until it is marked done.' : (t.mark === 'done' ? 'Your teacher marked this done. Send a new version only if you want to.' : 'You can improve your answer and send it again.');
+  html += '<form class="work-form" data-form="submitWork" data-task-id="' + attr(t.id) + '" novalidate><div class="field"><label for="work-text">Your answer</label><textarea class="textarea" id="work-text" name="text" rows="6" maxlength="30000" placeholder="Write your answer here. One clear paragraph is enough." data-input="workText" data-task-id="' + attr(t.id) + '">' + esc(draft) + '</textarea></div>' +
+    '<div class="file-row"><label class="btn btn-secondary btn-sm file-label">' + icon('file', 16) + 'Attach a file<input class="sr-only" type="file" data-change="workFile" aria-label="Attach a file"></label><span class="file-hint">One file, up to 20 MB.</span></div>' + fileChip +
+    '<p class="form-hint">' + (t.lastRecallNote ? 'Your last recall note and teach-back will travel with this work.' : 'Tip: start a focus session first. Its recall notes come with your work.') + '</p><p class="form-error" role="alert" hidden></p><div class="form-actions"><button type="submit" class="btn btn-primary" data-focus-key="submit-work">' + submitLabel + '</button><span class="form-hint">' + hint + '</span></div></form></section>';
+  return html;
+}
+function emptyModalHtml(title, text) {
+  return '<div class="modal-backdrop" data-backdrop="1"><section class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" tabindex="-1"><header class="modal-head"><div><h2 id="modal-title" class="modal-title">' + esc(title) + '</h2></div><button type="button" class="icon-btn modal-close" data-action="closeModal" aria-label="Close">' + icon('x', 22) + '</button></header><div class="modal-body"><p class="section-copy">' + esc(text) + '</p></div><div class="modal-foot"><button type="button" class="btn btn-primary" data-action="closeModal">Close</button></div></section></div>';
+}
+
+/* ---------- task edit modal ---------- */
+function openTaskEdit(opts) {
+  const o = opts || {};
+  let raw = o.taskId ? rawTask(o.taskId) : null;
+  UI.taskEditResources = raw && raw.resources ? raw.resources.map(r => Object.assign({}, r)) : [];
+  UI.resourceFile = null;
+  let returnToTask = null;
+  if (o.returnToTask) returnToTask = o.returnToTask;
+  else if (UI.modal && UI.modal.type === 'task') returnToTask = { taskId: UI.modal.taskId, tab: UI.taskTab, teacherMode: !!UI.modal.teacherMode };
+  openModal({ type: 'taskEdit', taskId: o.taskId || null, forTeacher: !!o.forTeacher, mode: o.mode || 'full', presetDate: o.presetDate || null, returnToTask: returnToTask });
+}
+function taskEditModalHtml() {
+  const m = UI.modal; if (!m) return '';
+  const existing = m.taskId ? rawTask(m.taskId) : null;
+  const t = m.taskId ? taskById(m.taskId) : null;
+  const learn = existing ? existing.learn : { explanation: '', workedExample: '', practice: '' };
+  const full = m.mode === 'full';
+  const isTeacher = !!m.forTeacher;
+  const title = !existing ? (isTeacher ? 'New assignment' : 'New task') : (full ? (isTeacher ? 'Edit assignment' : 'Edit task') : 'Lesson notes and steps');
+  const steps = existing && existing.steps && existing.steps.length ? existing.steps : [{ id: '', title: '', estimateMin: 10 }];
+  const stepRows = steps.map(s => stepEditRowHtml(s)).join('');
+  const resources = UI.taskEditResources.map(r => '<li class="resource-row"><span class="resource-id" data-resource-row="' + attr(r.id) + '">' + icon(r.url ? 'link' : 'file', 17) + '<span class="resource-title">' + esc(r.title) + '</span>' + (r.url ? '<small class="muted-copy">' + esc(hostOfUrl(r.url)) + '</small>' : '<small class="muted-copy">' + esc(fmtFileSize(r.fileSize || 0)) + '</small>') + '<button type="button" class="btn btn-quiet btn-sm" data-action="removeEditResource" data-resource-id="' + attr(r.id) + '">Remove</button></span></li>').join('');
+  const resFile = UI.resourceFile ? '<div class="file-chip" id="resource-file-chip">' + icon('file', 17) + '<div><strong>' + esc(UI.resourceFile.name) + '</strong><small>' + esc(fmtFileSize(UI.resourceFile.size)) + ' · new file</small></div><button type="button" class="btn btn-quiet btn-sm" data-action="removeResourceFile">Remove</button></div>' : '<div id="resource-file-chip"></div>';
+  const dueVal = existing && existing.dueAt != null ? localDatetimeValue(existing.dueAt) : (m.presetDate ? localDatetimeValue(m.presetDate) : '');
+  return '<div class="modal-backdrop" data-backdrop="1"><section class="modal modal-xl" role="dialog" aria-modal="true" aria-labelledby="modal-title" tabindex="-1">' +
+    '<header class="modal-head"><div><p class="eyebrow">' + (isTeacher ? 'Teacher' : 'Student') + ' · ' + (existing ? 'Edit' : 'New') + '</p><h2 id="modal-title" class="modal-title">' + title + '</h2></div><button type="button" class="icon-btn modal-close" data-action="closeModal" aria-label="Close">' + icon('x', 22) + '</button></header>' +
+    '<form class="modal-form" data-form="taskEdit" novalidate><div class="modal-body">' +
+    (m.mode === 'learning' ? '<p class="soft-note">' + icon('book', 17) + 'Add a short explanation, one worked example and a practice prompt. Then break the task into small steps.</p>' : '') +
+    (full ? '<div class="field"><label for="te-title">Title</label><input class="input input-lg" id="te-title" name="title" type="text" maxlength="160" value="' + attr(existing ? existing.title : '') + '" placeholder="What is this work about?" data-autofocus required></div>' +
+      '<div class="form-row form-row-3"><div class="field"><label for="te-subject">Subject <span class="label-quiet">(optional)</span></label><input class="input" id="te-subject" name="subject" type="text" maxlength="60" value="' + attr(existing ? existing.subject : '') + '" placeholder="English Literature"></div>' +
+      '<div class="field"><label for="te-due">Due <span class="label-quiet">(optional)</span></label><input class="input" id="te-due" name="dueAt" type="datetime-local" value="' + attr(dueVal) + '"></div>' +
+      '<div class="field"><label for="te-priority">Priority</label><select class="select" id="te-priority" name="priority"><option value="low"' + (existing && existing.priority === 'low' ? ' selected' : '') + '>Low</option><option value="normal"' + (!existing || existing.priority === 'normal' ? ' selected' : '') + '>Normal</option><option value="high"' + (existing && existing.priority === 'high' ? ' selected' : '') + '>High</option></select></div></div>' +
+      '<div class="field"><label for="te-instructions">Instructions <span class="label-quiet">(optional)</span></label><textarea class="textarea" id="te-instructions" name="instructions" rows="3" maxlength="6000" placeholder="What exactly needs to be done?">' + esc(existing ? existing.instructions : '') + '</textarea></div>' : '') +
+    '<fieldset class="editor-section"><legend>Learning loop</legend><p class="form-hint">Keep each part short. A few clear lines beat a wall of text.</p>' +
+      '<div class="field"><label for="te-explanation">The idea <span class="label-quiet">(short explanation)</span></label><textarea class="textarea" id="te-explanation" name="explanation" rows="3" maxlength="4000" placeholder="Three or four sentences that explain the main idea."' + (m.mode === 'learning' ? ' data-autofocus' : '') + '>' + esc(learn.explanation) + '</textarea></div>' +
+      '<div class="field"><label for="te-worked">Worked example</label><textarea class="textarea" id="te-worked" name="workedExample" rows="4" maxlength="5000" placeholder="Show one example, step by step.">' + esc(learn.workedExample) + '</textarea></div>' +
+      '<div class="field"><label for="te-practice">Your turn <span class="label-quiet">(practice prompt)</span></label><textarea class="textarea" id="te-practice" name="practice" rows="2" maxlength="3000" placeholder="One small question or task to try next.">' + esc(learn.practice) + '</textarea></div></fieldset>' +
+    '<fieldset class="editor-section"><legend>Steps and estimate</legend><p class="form-hint">Small steps make a big task feel possible. Add minutes to each step.</p><div id="steps-editor" class="steps-editor">' + stepRows + '</div><button type="button" class="btn btn-secondary btn-sm" data-action="addStepRow">' + icon('plus', 16) + 'Add step</button>' +
+      '<div class="field field-narrow" id="te-estimate-field"' + (steps.some(s => s.title && s.title.trim()) ? ' hidden' : '') + '><label for="te-estimate">Overall estimate if there are no steps</label><div class="input-suffix"><input class="input" id="te-estimate" name="estimateMin" type="number" min="1" max="600" value="' + (existing ? existing.estimateMin : 25) + '"><span>minutes</span></div></div></fieldset>' +
+    (full ? '<fieldset class="editor-section"><legend>Resources <span class="label-quiet">(optional)</span></legend><ul class="resource-list" id="edit-resource-list">' + (resources || '<li class="resource-empty">No resources yet.</li>') + '</ul>' +
+      '<div class="form-row form-row-resource"><div class="field"><label for="res-title">Link name <span class="label-quiet">(optional)</span></label><input class="input" id="res-title" type="text" maxlength="120" placeholder="BBC Bitesize guide"></div><div class="field"><label for="res-url">Link address</label><input class="input" id="res-url" type="text" inputmode="url" placeholder="https://www.bbc.co.uk/bitesize"></div></div>' +
+      '<div class="file-row"><label class="btn btn-secondary btn-sm file-label">' + icon('file', 16) + 'Attach a resource file<input class="sr-only" type="file" data-change="resourceFile" aria-label="Attach a resource file"></label><span class="file-hint">One file, up to 20 MB.</span></div>' + resFile + '</fieldset>' : '') +
+    '<p class="form-error" role="alert" hidden></p></div>' +
+    '<div class="modal-foot"><button type="button" class="btn btn-ghost" data-action="closeModal">Cancel</button><button type="submit" class="btn btn-primary">' + (existing ? 'Save changes' : (isTeacher ? 'Create assignment' : 'Add task')) + '</button></div></form></section></div>';
+}
+let stepRowSeq = 0;
+function stepEditRowHtml(s) {
+  const key = s.id || ('new-' + (++stepRowSeq));
+  return '<div class="step-edit-row" data-step-id="' + attr(s.id || '') + '"><span class="step-grip" aria-hidden="true">' + icon('check', 15) + '</span><label class="sr-only" for="step-title-' + attr(key) + '">Step</label><input class="input" id="step-title-' + attr(key) + '" name="stepTitle" type="text" maxlength="160" value="' + attr(s.title || '') + '" placeholder="One small step"><label class="sr-only" for="step-est-' + attr(key) + '">Minutes</label><input class="input step-est" id="step-est-' + attr(key) + '" name="stepEstimate" type="number" min="1" max="600" value="' + (s.estimateMin || 10) + '" aria-label="Estimated minutes"><button type="button" class="icon-btn" data-action="removeStepRow" aria-label="Remove step">' + icon('x', 18) + '</button></div>';
+}
+
+/* ---------- flashcard editor ---------- */
+function openCardEditor(assignmentId, cardId, teacherMode) {
+  const card = cardId ? cardById(cardId) : null;
+  openModal({ type: 'cardEdit', assignmentId: assignmentId, cardId: cardId || null, teacherMode: !!teacherMode, returnToTask: { taskId: assignmentId, tab: UI.taskTab || 'recall', teacherMode: !!teacherMode }, front: card ? card.front : '', back: card ? card.back : '' });
+}
+function cardEditModalHtml() {
+  const m = UI.modal; if (!m) return '';
+  const t = taskById(m.assignmentId);
+  const card = m.cardId ? cardById(m.cardId) : null;
+  const title = card ? 'Edit flashcard' : 'Add a flashcard';
+  return '<div class="modal-backdrop" data-backdrop="1"><section class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" tabindex="-1"><header class="modal-head"><div><p class="eyebrow">' + esc(t ? t.title : 'Flashcard') + '</p><h2 id="modal-title" class="modal-title">' + title + '</h2></div><button type="button" class="icon-btn modal-close" data-action="closeModal" aria-label="Close">' + icon('x', 22) + '</button></header>' +
+    '<form class="modal-form" data-form="cardEdit" novalidate><div class="modal-body">' +
+    '<p class="section-copy">One small question on the front. One clear answer on the back. Keep it short enough to remember.</p>' +
+    '<input type="hidden" name="assignmentId" value="' + attr(m.assignmentId) + '"><input type="hidden" name="cardId" value="' + attr(m.cardId || '') + '">' +
+    '<div class="field"><label for="card-front">Question or prompt</label><textarea class="textarea" id="card-front" name="front" rows="3" maxlength="600" placeholder="What does the Inspector mean by “we are members of one body”?" data-autofocus required>' + esc(card ? card.front : '') + '</textarea></div>' +
+    '<div class="field"><label for="card-back">Answer</label><textarea class="textarea" id="card-back" name="back" rows="3" maxlength="1500" placeholder="Everyone is connected. What one person does affects others." required>' + esc(card ? card.back : '') + '</textarea></div>' +
+    '<p class="form-error" role="alert" hidden></p></div><div class="modal-foot"><button type="button" class="btn btn-ghost" data-action="closeModal">Cancel</button>' + (card ? '<button type="button" class="btn btn-danger-ghost" data-action="deleteCard" data-card-id="' + attr(card.id) + '">Delete card</button>' : '') + '<button type="submit" class="btn btn-primary">' + (card ? 'Save card' : 'Add flashcard') + '</button></div></form></section></div>';
+}
+
+/* ---------- session setup ---------- */
+function sessionSetupModalHtml() {
+  const m = UI.modal; if (!m) return '';
+  const t = taskById(m.taskId); if (!t) return emptyModalHtml('Task not found', 'This task is no longer here.');
+  const strictOn = !!S.snap.data.settings.strictMode;
+  const defaultMin = 25;
+  const presets = [15, 25, 45, 60];
+  const stepOptions = t.steps.map(s => '<option value="' + attr(s.id) + '">' + esc(s.title) + ' · ' + fmtMin(s.estimateMin) + '</option>').join('');
+  return '<div class="modal-backdrop" data-backdrop="1"><section class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" tabindex="-1"><header class="modal-head"><div><p class="eyebrow">Focus session</p><h2 id="modal-title" class="modal-title">' + esc(t.title) + '</h2><p class="modal-sub">' + esc(t.subject || (t.source === 'self' ? 'My task' : 'Classwork')) + ' · ' + fmtMin(t.estimateMin) + ' planned' + (t.focusMinutes > 0 ? ' · ' + fmtMin(t.focusMinutes) + ' focused so far' : '') + '</p></div><button type="button" class="icon-btn modal-close" data-action="closeModal" aria-label="Close">' + icon('x', 22) + '</button></header>' +
+    '<form class="modal-form" data-form="sessionSetup" data-task-id="' + attr(t.id) + '" novalidate><div class="modal-body">' +
+    '<div class="field"><span class="field-label" id="duration-label">How long?</span><div class="duration-grid" role="group" aria-labelledby="duration-label">' + presets.map(n => '<label class="duration-option"><input type="radio" name="durationPreset" value="' + n + '"' + (n === defaultMin ? ' checked' : '') + '><span><strong>' + n + '</strong> min</span></label>').join('') + '<label class="duration-option duration-custom"><input type="radio" name="durationPreset" value="custom"><span><input class="input" type="number" name="customMinutes" min="1" max="180" value="30" aria-label="Custom minutes"><small>min</small></span></label></div></div>' +
+    (t.stepsTotal ? '<div class="field"><label for="ss-step">What are you working on?</label><select class="select" id="ss-step" name="stepId"><option value="">Whole task</option>' + stepOptions + '</select></div>' : '') +
+    '<div class="notice"><strong>What happens when you start</strong><ul><li>OnTask covers the screen and shows this task and the time left.</li><li>Only OnTask and your study apps stay open. Other apps are closed.</li><li>Study web blocks every site on your block list. Other browsers are closed.</li><li>If you end early, you need the unlock code' + (strictOn ? ' and then wait ' + S.snap.data.settings.strictWaitSeconds + ' seconds.' : '.') + '</li></ul></div>' +
+    '<label class="check-row"><input type="checkbox" name="strict"' + (strictOn ? ' checked disabled' : '') + '><span><strong>Strict wait</strong><small>' + (strictOn ? 'Strict mode is on in Settings. It stays on for this session.' : 'Add a ' + S.snap.data.settings.strictWaitSeconds + '-second wait after the correct code, before the session ends. You can turn this on here, but not off.') + '</small></span></label>' +
+    '<p class="form-error" role="alert" hidden></p></div><div class="modal-foot"><button type="button" class="btn btn-ghost" data-action="closeModal">Not yet</button><button type="submit" class="btn btn-primary btn-lg">' + icon('play', 18) + 'Start focus</button></div></form></section></div>';
+}
+
+/* ---------- rules modal ---------- */
+function rulesModalHtml() {
+  const st = S.snap.data.settings;
+  const allowed = new Set(st.allowedApps.map(a => a.bundleId));
+  const blocked = new Set(st.blockedApps.map(a => a.bundleId));
+  const cat = window.OnTaskCatalog || [];
+  const studyIds = ['com.apple.calculator', 'com.apple.Dictionary', 'com.apple.Notes', 'com.apple.Preview', 'com.apple.TextEdit', 'com.apple.iWork.Pages', 'com.apple.iWork.Keynote', 'com.apple.iWork.Numbers', 'com.microsoft.Word', 'com.microsoft.Powerpoint', 'com.microsoft.Excel', 'com.apple.freeform', 'com.apple.iBooksX'];
+  const blockIds = ['com.apple.Safari', 'com.google.Chrome', 'org.mozilla.firefox', 'com.microsoft.edgemac', 'com.brave.Browser', 'company.thebrowser.Browser', 'com.operasoftware.Opera', 'com.hnc.Discord', 'com.tinyspeck.slackmacgap', 'com.apple.MobileSMS', 'net.whatsapp.WhatsApp', 'ru.keepcoder.Telegram', 'org.whispersystems.signal-desktop', 'com.spotify.client', 'com.apple.Music', 'com.valvesoftware.steam', 'com.roblox.RobloxPlayer', 'com.mojang.minecraftlauncher', 'com.epicgames.EpicGamesLauncher', 'com.netflix.Netflix', 'com.amazon.primeservices', 'tv.twitch.desktop', 'com.chess.Desktop'];
+  const studyApps = cat.filter(a => studyIds.includes(a.bundleId));
+  const blockApps = cat.filter(a => blockIds.includes(a.bundleId));
+  return '<div class="modal-backdrop" data-backdrop="1"><section class="modal modal-xl" role="dialog" aria-modal="true" aria-labelledby="modal-title" tabindex="-1"><header class="modal-head"><div><p class="eyebrow">Focus rules · code needed</p><h2 id="modal-title" class="modal-title">Choose what can stay open</h2><p class="modal-sub">These rules apply to every focus session. You can add blocks any time, but removing a block or changing these lists needs the unlock code.</p></div><button type="button" class="icon-btn modal-close" data-action="closeModal" aria-label="Close">' + icon('x', 22) + '</button></header>' +
+    '<form class="modal-form" data-form="rules" novalidate><div class="modal-body">' +
+    '<fieldset class="editor-section"><legend>Study apps that can stay open</legend><p class="form-hint">Keep this list short. OnTask and these apps count as on-task time. Every other app closes.</p><div class="app-check-grid">' + studyApps.map(a => '<label class="app-check"><input type="checkbox" name="allowedApp" value="' + attr(a.bundleId) + '"' + (allowed.has(a.bundleId) ? ' checked' : '') + '><span>' + esc(a.name) + '</span></label>').join('') + '</div></fieldset>' +
+    '<fieldset class="editor-section"><legend>Always blocked apps</legend><p class="form-hint">These close as soon as they come to the front. Any app not on the study list closes too.</p><div class="app-check-grid">' + blockApps.map(a => '<label class="app-check"><input type="checkbox" name="blockedApp" value="' + attr(a.bundleId) + '"' + (blocked.has(a.bundleId) ? ' checked' : '') + '><span>' + esc(a.name) + '</span></label>').join('') + '</div></fieldset>' +
+    '<fieldset class="editor-section"><legend>Blocked sites in Study web</legend><p class="form-hint">One site per line. Subdomains are blocked too. Study web is the only browser during focus.</p><div class="field"><label class="sr-only" for="rules-sites">Blocked sites</label><textarea class="textarea code-textarea" id="rules-sites" name="blockedSites" rows="5" spellcheck="false">' + esc(st.blockedSites.join('\n')) + '</textarea></div></fieldset>' +
+    '<fieldset class="editor-section"><legend>Strict wait</legend><label class="check-row"><input type="checkbox" name="strictMode"' + (st.strictMode ? ' checked' : '') + '><span><strong>Add a wait after the correct code</strong><small>Useful when stopping quickly is the problem. It can add a little friction before an early end.</small></span></label><div class="field field-narrow"><label for="rules-wait">Wait length (seconds)</label><div class="input-suffix"><input class="input" id="rules-wait" name="strictWaitSeconds" type="number" min="15" max="300" step="15" value="' + st.strictWaitSeconds + '"><span>seconds</span></div></div></fieldset>' +
+    '<div class="field"><label for="rules-code">Unlock code</label><input class="input code-input" id="rules-code" name="code" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX" required><p class="form-hint">Needed to save these focus rules. OnTask will check the code and save only if it is correct.</p></div>' +
+    '<p class="form-error" role="alert" hidden></p></div><div class="modal-foot"><button type="button" class="btn btn-ghost" data-action="closeModal">Cancel</button><button type="submit" class="btn btn-primary">' + icon('lock', 17) + 'Save focus rules</button></div></form></section></div>';
+}
+function howCardsModalHtml() {
+  return '<div class="modal-backdrop" data-backdrop="1"><section class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" tabindex="-1"><header class="modal-head"><div><p class="eyebrow">How cards work</p><h2 id="modal-title" class="modal-title">Short reviews that come back at the right time.</h2></div><button type="button" class="icon-btn modal-close" data-action="closeModal" aria-label="Close">' + icon('x', 22) + '</button></header><div class="modal-body"><div class="space-timeline">' + [['1', 'day'], ['3', 'days'], ['7', 'days'], ['16', 'days']].map(x => '<div class="space-step"><span class="space-dot"></span><strong>' + x[0] + '</strong><small>' + x[1] + '</small></div>').join('') + '</div><p class="section-copy">A flashcard asks one small question. Close the book, say the answer, then check. Rate how it felt:</p><ul class="method-list simple"><li><span>A</span><div><strong>Again</strong><p>The card comes back in 10 minutes today and joins Mistakes to fix.</p></div></li><li><span>H</span><div><strong>Hard</strong><p>Stay at the same spacing and see it again at that step.</p></div></li><li><span>G</span><div><strong>Good</strong><p>Move to the next step: 1, 3, 7, 16 days, then 35.</p></div></li><li><span>E</span><div><strong>Easy</strong><p>Skip one step. It comes back later.</p></div></li></ul><p class="form-hint">Open any task and use the Recall tab to add a card. The Today plan shows reviews when they are due.</p></div><div class="modal-foot"><button type="button" class="btn btn-primary" data-action="closeModal" data-autofocus>Got it</button></div></section></div>';
+}
+
+/* ---------- review flashcards ---------- */
+function startReview(opts) {
+  const o = opts || {};
+  const d = S.snap.derived;
+  let ids = [];
+  if (o.mode === 'card') ids = [o.cardId];
+  else if (o.mode === 'mistakes') ids = d.mistakes.map(c => c.id);
+  else if (o.mode === 'assignmentDue') ids = d.cards.filter(c => c.assignmentId === o.assignmentId && !c.progress.dueAt || c.assignmentId === o.assignmentId && c.progress.dueAt <= d.now).map(c => c.id);
+  else if (o.mode === 'assignmentAll') ids = d.cards.filter(c => c.assignmentId === o.assignmentId).map(c => c.id);
+  else if (o.mode === 'all') ids = d.cards.slice().sort((a, b) => (a.progress.dueAt || 0) - (b.progress.dueAt || 0)).map(c => c.id);
+  else if (o.mode === 'evening' || o.mode === 'due') ids = d.dueCards.map(c => c.id);
+  if ((o.mode === 'evening') && !ids.length) ids = d.cards.slice().sort((a, b) => (a.progress.dueAt || 0) - (b.progress.dueAt || 0)).map(c => c.id);
+  ids = ids.filter(id => !!cardById(id));
+  if (o.mode === 'assignmentDue') { ids = d.cards.filter(c => c.assignmentId === o.assignmentId && (!c.progress.dueAt || c.progress.dueAt <= d.now)).map(c => c.id); }
+  if (!ids.length) { toast(o.mode === 'mistakes' ? 'No mistakes to fix right now.' : 'No cards are due right now.'); return; }
+  const first = cardById(ids[0]);
+  UI.reviewOpener = document.activeElement;
+  UI.review = { ids: ids, idx: 0, shown: false, results: { again: 0, hard: 0, good: 0, easy: 0 }, answered: 0, requeued: {}, done: false, title: first ? first.assignmentTitle : 'Review', mode: o.mode || 'due', busy: false };
+  document.body.classList.add('modal-open');
+  renderOverlay(true);
+}
+function reviewModalHtml() {
+  const r = UI.review; if (!r) return '';
+  if (r.done) {
+    const total = r.answered;
+    const again = r.results.again;
+    return '<div class="modal-backdrop"><section class="modal review-modal" role="dialog" aria-modal="true" aria-labelledby="review-title" tabindex="-1"><header class="review-head"><div><p class="eyebrow">Review complete</p><p class="review-count">' + total + (total === 1 ? ' answer' : ' answers') + '</p></div><button type="button" class="icon-btn review-close" data-action="closeReview" aria-label="Close review" data-autofocus>' + icon('x', 22) + '</button></header>' +
+      '<div class="review-body review-done"><div class="review-done-mark">' + icon('check', 28) + '</div><h2 id="review-title" class="review-done-title">Review done. That is how memory grows.</h2><p class="review-done-copy">' + (again ? again + (again === 1 ? ' card' : ' cards') + ' came back as Again and will return sooner.' : 'No cards needed an early return this time.') + ' The next reviews are set.</p>' +
+      '<div class="review-result-grid"><div><strong>' + r.results.good + '</strong><span>Good</span></div><div><strong>' + r.results.easy + '</strong><span>Easy</span></div><div><strong>' + r.results.hard + '</strong><span>Hard</span></div><div><strong>' + r.results.again + '</strong><span>Again</span></div></div>' +
+      '<div class="review-done-actions"><button type="button" class="btn btn-primary btn-lg" data-action="closeReview">Back to my day</button>' + (S.snap.derived.mistakes.length ? '<button type="button" class="btn btn-secondary" data-action="reviewAgainMistakes">Practice remaining mistakes · ' + S.snap.derived.mistakes.length + '</button>' : '') + '</div></div></section></div>';
+  }
+  const c = cardById(r.ids[r.idx]);
+  if (!c) { return '<div class="modal-backdrop"><section class="modal review-modal" role="dialog" aria-modal="true" aria-labelledby="review-title" tabindex="-1"><header class="review-head"><div><p class="eyebrow">Review</p><p class="review-count">Card ' + (r.idx + 1) + ' of ' + r.ids.length + '</p></div><button type="button" class="icon-btn review-close" data-action="closeReview" aria-label="Close review">' + icon('x', 22) + '</button></header><div class="review-body review-done"><h2 id="review-title" class="review-done-title">Review done.</h2><div class="review-done-actions"><button type="button" class="btn btn-primary" data-action="closeReview">Close</button></div></div></section></div>'; }
+  const pct = Math.round((r.idx / r.ids.length) * 100);
+  const total = r.ids.length;
+  let body = '';
+  if (!r.shown) {
+    body = '<div class="review-body"><p class="review-label">' + esc(c.assignmentSubject || 'Question') + ' · ' + esc(c.assignmentTitle) + '</p><h2 id="review-title" class="review-front">' + esc(c.front) + '</h2><p class="review-hint">Say the answer in your head first. Then check.</p><button type="button" class="btn btn-primary btn-lg review-show" data-action="reviewShowAnswer" data-autofocus>Show answer</button><p class="review-key-hint">Press Space to show the answer. Press Esc to stop for now.</p></div>';
+  } else {
+    const ratings = [['again', 'Again', '1'], ['hard', 'Hard', '2'], ['good', 'Good', '3'], ['easy', 'Easy', '4']];
+    body = '<div class="review-body"><p class="review-label">' + esc(c.assignmentSubject || 'Question') + ' · ' + esc(c.assignmentTitle) + '</p><p class="review-front-small">' + esc(c.front) + '</p><div class="review-answer" role="region" aria-label="Answer"><p class="review-label">Answer</p><p class="review-back">' + esc(c.back) + '</p></div><p class="review-rating-q">How well did you remember?</p><div class="rating-grid">' + ratings.map(x => '<button type="button" class="rating-btn is-' + x[0] + '" data-action="rateCard" data-rating="' + x[0] + '"' + (x[0] === 'again' ? ' data-autofocus' : '') + ' aria-label="' + x[1] + ', next review in ' + attr(intervalText(c, x[0])) + '"><span class="rating-key">' + x[2] + '</span><span class="rating-name">' + x[1] + '</span><small>' + esc(intervalText(c, x[0])) + '</small></button>').join('') + '</div><p class="review-key-hint">Use keys 1–4 to rate. Be honest. A hard card is useful information.</p></div>';
+  }
+  return '<div class="modal-backdrop"><section class="modal review-modal" role="dialog" aria-modal="true" aria-labelledby="review-title" tabindex="-1"><header class="review-head"><div><p class="eyebrow">' + (r.mode === 'mistakes' ? 'Fixing mistakes' : r.mode === 'all' || r.mode === 'evening' ? 'Review' : 'Active recall') + ' · ' + esc(c.assignmentTitle || r.title || 'Review') + '</p><p class="review-count">Card ' + (r.idx + 1) + ' of ' + total + '</p></div><button type="button" class="icon-btn review-close" data-action="closeReview" aria-label="Close review">' + icon('x', 22) + '</button></header><div class="review-progress" aria-hidden="true"><span style="width:' + pct + '%"></span></div>' + body + '</section></div>';
+}
+function focusReviewTarget() {
+  requestAnimationFrame(() => {
+    const root = overlayRoot.querySelector('.modal'); if (!root) return;
+    let el = root.querySelector('[data-autofocus]') || root;
+    if (UI.review && !UI.review.done) el = UI.review.shown ? (root.querySelector('.rating-btn.is-again') || root) : (root.querySelector('[data-action="reviewShowAnswer"]') || root);
+    try { el.focus({ preventScroll: false }); } catch (e) {}
+  });
+}
+
+/* ---------- focus lock ---------- */
+function warningHtml(w) {
+  if (!w) return '';
+  return '<div class="session-warning" role="alert">' + icon(w.kind === 'site' ? 'lock' : 'target', 18) + '<span>' + esc(w.message) + '</span></div>';
+}
+function lockSlotHtml() { return '<div id="session-warning" class="session-warning-slot" aria-live="assertive">' + warningHtml(S.snap.flags.warning) + '</div>'; }
+function activeTask() { const a = S.snap.data.activeSession; return a ? taskById(a.assignmentId) : null; }
+function lockTimer(active, now, requiresCode) {
+  const remaining = (requiresCode || active.authorizedForRecall) ? 0 : Math.max(0, (active.plannedEndsAt - now) / 1000);
+  const frac = active.plannedSeconds ? clampNum(1 - remaining / active.plannedSeconds, 0, 1) : 0;
+  return { remaining, frac };
+}
+function lockEncouragement(frac) { if (frac < 0.12) return 'Settle in. One line at a time.'; if (frac < 0.72) return 'You are in the middle of it. Keep going.'; return 'Last few minutes. Stay with the task.'; }
+function lockTopHtml(tag) {
+  return '<header class="lock-top"><div class="lock-brand">' + logoMark(30) + '<span class="lock-brand-name">OnTask</span><span class="lock-tag">' + esc(tag) + '</span></div><div class="lock-status">' + icon('lock', 15) + '<span>Locked in</span></div></header>';
+}
+function focusLockHtml() {
+  const f = S.snap.flags, a = S.snap.data.activeSession, t = activeTask(), now = f.serverNow;
+  const requiresCode = !!f.requiresCode;
+  const { remaining, frac } = lockTimer(a, now, requiresCode);
+  const C = 2 * Math.PI * 140;
+  const step = a.stepId && t ? t.steps.find(s => s.id === a.stepId) : null;
+  const title = t ? t.title : 'Focus session';
+  const subject = t ? (t.subject || (t.source === 'self' ? 'My task' : 'Classwork')) : 'Focus';
+  const apps = S.snap.data.settings.allowedApps || [];
+  const tools = apps.map(app => '<button type="button" class="lock-tool" data-action="openAllowedApp" data-bundle-id="' + attr(app.bundleId) + '" title="Open ' + attr(app.name) + '">' + icon('book', 15) + '<span>' + esc(app.name) + '</span></button>').join('');
+  const warning = lockSlotHtml();
+  const callout = requiresCode ? '<div class="lock-code-callout"><div>' + icon('clock', 20) + '<div><strong>The timer ended while OnTask was closed.</strong><p>Enter your unlock code to close this session. Time away was counted as off task.</p></div></div><button type="button" class="btn btn-lock-primary" data-action="lockOpenHelp">Enter unlock code</button></div>' : '';
+  return '<div class="lock-screen"><div class="lock-glow" aria-hidden="true"></div>' + lockTopHtml('Focus session') + warning +
+    '<main class="lock-main"><div class="lock-task-block"><p class="lock-subject">' + esc(subject) + '</p><h1 class="lock-title">' + esc(title) + '</h1>' + (step ? '<p class="lock-step">' + icon('target', 15) + 'Step: ' + esc(step.title) + '</p>' : '') + '</div>' +
+    '<div class="lock-ring-wrap"><svg class="lock-ring" viewBox="0 0 320 320" aria-hidden="true"><circle class="ring-track" cx="160" cy="160" r="140"/><circle class="ring-fill" data-ring-progress cx="160" cy="160" r="140" stroke-dasharray="' + C.toFixed(2) + '" stroke-dashoffset="' + (C * (1 - frac)).toFixed(2) + '" data-circ="' + C.toFixed(2) + '"/><circle class="ring-tick" cx="160" cy="10" r="3"/><circle class="ring-tick" cx="310" cy="160" r="3"/><circle class="ring-tick" cx="160" cy="310" r="3"/><circle class="ring-tick" cx="10" cy="160" r="3"/></svg>' +
+      '<div class="lock-time"><span class="lock-time-value" data-timer aria-label="Time left">' + minutesToClock(remaining) + '</span><small>' + (requiresCode ? 'Time is up' : remaining > 0 ? 'left in this sitting' : 'Time is up') + '</small></div></div>' +
+    (requiresCode ? '' : '<p class="lock-encourage">' + esc(lockEncouragement(frac)) + '</p>') + callout +
+    '<div class="lock-actions"><button type="button" class="btn btn-lock-primary btn-lg" data-action="lockOpenWeb"' + (requiresCode ? ' disabled' : '') + '>' + icon('book', 19) + 'Study web</button><button type="button" class="btn btn-lock-ghost btn-lg" data-action="lockOpenHelp">' + icon('target', 18) + (requiresCode ? 'Enter unlock code' : 'Need help / end early') + '</button></div>' +
+    (requiresCode ? '' : '<div class="lock-tools-wrap"><p class="lock-tools-label">Study apps that can stay open</p><div class="lock-tools">' + tools + '</div></div>') +
+    '</main><footer class="lock-foot"><span>' + icon('lock', 14) + 'Other apps close. Listed sites stay blocked in Study web.</span><span>Study apps open in front. The menu-bar timer keeps the time.</span></footer></div>';
+}
+function studyWebHtml() {
+  const st = UI.studyWeb, a = S.snap.data.activeSession, t = activeTask(), f = S.snap.flags;
+  const warning = st.status === 'blocked' ? '' : lockSlotHtml();
+  let body = '';
+  if (st.status === 'blocked') {
+    body = '<div class="studyweb-state"><div class="studyweb-state-mark">' + icon('lock', 30) + '</div><h1 class="studyweb-state-title">' + esc(st.host || 'That site') + ' is blocked in Study web.</h1><p class="studyweb-state-copy">It is on your block list for this focus session. Nothing loaded. Try a study site or go back to your task.</p><div class="studyweb-example-row"><button type="button" class="btn btn-lock-ghost" data-action="studyWebClose">Back to focus</button><button type="button" class="btn btn-lock-primary" data-action="focusStudyWebInput">Try another site</button></div></div>';
+  } else if (!st.url) {
+    const resources = (t && t.resources ? t.resources : []).filter(r => r.url);
+    body = '<div class="studyweb-state studyweb-start"><div class="studyweb-state-mark">' + icon('book', 30) + '</div><h1 class="studyweb-state-title">Study web</h1><p class="studyweb-state-copy">Type a web address above. Only OnTask and your study apps are open. Every site on your block list stays closed here, and other browsers cannot run.</p>' +
+      (resources.length ? '<div class="studyweb-links"><p class="lock-tools-label">From this task</p><div class="studyweb-example-row">' + resources.map(r => '<button type="button" class="btn btn-lock-ghost btn-sm" data-action="studyWebGo" data-url="' + attr(r.url) + '">' + icon('link', 15) + esc(r.title) + '</button>').join('') + '</div></div>' : '') +
+      '<div class="studyweb-links"><p class="lock-tools-label">Useful places to start</p><div class="studyweb-example-row"><button type="button" class="btn btn-lock-ghost btn-sm" data-action="studyWebGo" data-url="https://www.bbc.co.uk/bitesize">BBC Bitesize</button><button type="button" class="btn btn-lock-ghost btn-sm" data-action="studyWebGo" data-url="https://corbettmaths.com">Corbettmaths</button><button type="button" class="btn btn-lock-ghost btn-sm" data-action="studyWebGo" data-url="https://www.thenational.academy">Oak National Academy</button></div></div>' +
+      '<div class="studyweb-blocked-list"><p class="lock-tools-label">Blocked right now</p><p>' + esc(S.snap.data.settings.blockedSites.slice(0, 8).join(' · ')) + (S.snap.data.settings.blockedSites.length > 8 ? ' · and more' : '') + '</p></div></div>';
+  } else if (st.status === 'error') {
+    body = '<div class="studyweb-state"><div class="studyweb-state-mark">' + icon('book', 30) + '</div><h1 class="studyweb-state-title">That page did not load.</h1><p class="studyweb-state-copy">' + esc(st.message || 'Check the address and try again.') + '</p><div class="studyweb-example-row"><button type="button" class="btn btn-lock-primary" data-action="focusStudyWebInput">Try another address</button><button type="button" class="btn btn-lock-ghost" data-action="studyWebClose">Back to focus</button></div></div>';
+  } else {
+    body = '<div class="studyweb-frame-wrap"><webview id="study-webview" class="studyweb-frame" partition="ontask-study" src="' + attr(st.url) + '" webpreferences="contextIsolation=yes,nodeIntegration=no,sandbox=yes"></webview><div id="studyweb-loading" class="studyweb-loading" role="status">Loading ' + esc(hostOfUrl(st.url)) + '…</div><p class="studyweb-error" id="studyweb-error" hidden></p></div>';
+  }
+  return '<div class="studyweb-shell"><header class="studyweb-bar"><div class="studyweb-brand">' + logoMark(28) + '<span>Study web</span></div><form class="studyweb-form" data-form="studyWeb" novalidate><label class="sr-only" for="study-web-url">Web address</label><input class="input studyweb-url" id="study-web-url" name="url" type="text" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Type a web address, for example bbc.co.uk/bitesize" value="' + attr(st.status === 'blocked' ? '' : st.url) + '" data-autofocus><button type="submit" class="btn btn-lock-primary btn-sm">Open</button></form><button type="button" class="btn btn-lock-ghost btn-sm" data-action="studyWebClose">' + icon('x', 16) + 'Close web</button></header>' + warning + '<div class="studyweb-body">' + body + '</div><p class="studyweb-error" id="studyweb-error-global" role="alert" hidden></p></div>';
+}
+function attachStudyWeb() {
+  const wv = document.getElementById('study-webview'); if (!wv) return;
+  const loading = document.getElementById('studyweb-loading');
+  const err = document.getElementById('studyweb-error');
+  const setLoading = (on, text) => { if (!loading) return; loading.hidden = !on; if (text) loading.textContent = text; };
+  wv.addEventListener('did-start-loading', () => { setLoading(true, 'Loading ' + hostOfUrl(UI.studyWeb.url) + '…'); if (err) err.hidden = true; });
+  wv.addEventListener('did-stop-loading', () => { setLoading(false); const input = document.getElementById('study-web-url'); if (input) { try { const u = wv.getURL(); if (/^https?:/i.test(u)) { UI.studyWeb.url = u; input.value = u; } } catch (e) {} } });
+  wv.addEventListener('did-fail-load', (e) => { if (e && e.errorCode === -3) return; setLoading(false); if (err) { err.textContent = UI.studyWeb.url ? 'That page did not load. Check the address and try again.' : ''; err.hidden = false; } });
+  wv.addEventListener('dom-ready', () => { setLoading(false); });
+}
+function strictWaitHtml() {
+  const a = S.snap.data.activeSession, now = S.snap.flags.serverNow;
+  const remain = Math.max(0, ((a.strictUntil || now) - now) / 1000);
+  return '<div class="lock-screen strict-screen"><div class="lock-glow" aria-hidden="true"></div>' + lockTopHtml('Strict wait') + lockSlotHtml() + '<main class="strict-main"><div class="strict-card"><div class="strict-mark">' + icon('clock', 28) + '</div><p class="eyebrow">Your code was correct</p><h1 class="strict-title">Wait a moment before you stop.</h1><p class="strict-lede">Use this time to decide if you really want to end early. The session is still running.</p><div class="strict-countdown" data-strict-countdown>' + minutesToClock(remain) + '</div><p class="strict-hint">The session ends when the countdown reaches zero.</p><button type="button" class="btn btn-lock-primary btn-lg" data-action="cancelEarlyExit">Keep working</button></div></main></div>';
+}
+function recallHtml() {
+  const a = S.snap.data.activeSession, t = activeTask();
+  return '<div class="recall-screen"><div class="lock-glow" aria-hidden="true"></div>' + lockTopHtml('Before your break') +
+    '<main class="recall-main"><form class="recall-card" data-form="recall" novalidate><p class="eyebrow">' + esc(t ? t.title : 'Focus session') + '</p><h1 class="recall-title">Before your break, close the loop.</h1><p class="recall-lede">No notes. Just what is in your head. This helps your memory and helps your teacher see your thinking.</p>' +
+    '<div class="field"><label for="recall-note">What do I remember?</label><textarea class="recall-textarea" id="recall-note" name="recallNote" rows="3" maxlength="2000" placeholder="One line is enough. A fact, a quote, a step." data-autofocus required></textarea></div>' +
+    '<div class="field"><label for="teach-back">Teach it back in your own words <span class="label-quiet">(optional)</span></label><textarea class="recall-textarea" id="teach-back" name="teachBack" rows="3" maxlength="3000" placeholder="Explain it like you are telling a friend. Two sentences is plenty."></textarea></div>' +
+    '<p class="form-error" role="alert" hidden></p><div class="recall-actions"><button type="submit" class="btn btn-lock-primary btn-lg">Save and finish ' + icon('arrowRight', 18) + '</button></div><p class="recall-foot">Your notes are saved with this session and travel with your next submission.</p></form></main></div>';
+}
+function lockDialogHtml() {
+  if (!UI.lockDialog) return '';
+  const err = UI.lockDialogError ? '<p class="form-error" role="alert">' + esc(UI.lockDialogError) + '</p>' : '<p class="form-error" role="alert" hidden></p>';
+  if (UI.lockDialog === 'help') {
+    return '<div class="lock-dialog-backdrop" data-lock-backdrop="1"><section class="lock-dialog" role="dialog" aria-modal="true" aria-labelledby="lock-dialog-title" tabindex="-1"><div class="lock-dialog-head"><div><p class="eyebrow">Need a hand?</p><h2 id="lock-dialog-title">Ask for help or end early</h2></div><button type="button" class="icon-btn" data-action="closeLockDialog" aria-label="Close">' + icon('x', 22) + '</button></div>' +
+      '<form class="lock-dialog-form" data-form="helpNote" novalidate><div class="field"><label for="help-text">Ask for help</label><textarea class="textarea" id="help-text" name="text" rows="3" maxlength="500" placeholder="What are you stuck on? One line is enough." data-autofocus>' + '</textarea><p class="form-hint">This saves a note for your teacher in OnTask. It does not send a message or pause the session.</p></div>' + (UI.helpSaved ? '<p class="notice notice-ok" role="status">' + icon('check', 16) + 'Saved. Your teacher will see this note with your work pack.</p>' : '') + err + '<div class="lock-dialog-actions"><button type="submit" class="btn btn-primary">Save help note</button></div></form>' +
+      '<div class="lock-dialog-end"><p class="eyebrow">End this session early</p><p>You need the unlock code from your paper or your study partner. Every early end is logged as a fact, not a failure.</p><button type="button" class="btn btn-danger-ghost" data-action="lockOpenUnlock">Enter unlock code</button></div></section></div>';
+  }
+  const a = S.snap.data.activeSession;
+  const title = S.snap.flags.requiresCode ? 'Time is up. Enter your unlock code.' : 'End this session early?';
+  const copy = S.snap.flags.requiresCode ? 'The timer ended while OnTask was not running. Enter the code to close this session and write your recall note.' : 'Type the unlock code from your paper. If the code is correct, you can write your recall note and finish early.' + (a && a.strict ? ' Strict mode adds a ' + S.snap.data.settings.strictWaitSeconds + '-second wait first.' : '');
+  return '<div class="lock-dialog-backdrop" data-lock-backdrop="1"><section class="lock-dialog" role="dialog" aria-modal="true" aria-labelledby="lock-dialog-title" tabindex="-1"><div class="lock-dialog-head"><div><p class="eyebrow">Unlock code</p><h2 id="lock-dialog-title">' + title + '</h2></div><button type="button" class="icon-btn" data-action="closeLockDialog" aria-label="Close">' + icon('x', 22) + '</button></div><p class="lock-dialog-copy">' + esc(copy) + '</p>' +
+    '<form class="lock-dialog-form" data-form="unlockSession" novalidate><div class="field"><label for="unlock-code">Unlock code</label><input class="input code-input" id="unlock-code" name="code" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX" data-autofocus required><p class="form-hint">Letters and numbers only. Dashes are optional.</p></div>' + err + '<div class="lock-dialog-actions"><button type="button" class="btn btn-ghost" data-action="closeLockDialog">Keep working</button><button type="submit" class="btn btn-primary">Check code</button></div></form></section></div>';
+}
+function renderLock() {
+  const f = S.snap.flags, a = S.snap.data.activeSession;
+  if (!a) return;
+  let html;
+  if (f.phase === 'recall') html = recallHtml();
+  else if (f.phase === 'strictWait') html = strictWaitHtml();
+  else if (UI.studyWeb.open) html = studyWebHtml();
+  else html = focusLockHtml();
+  lockRoot.innerHTML = html;
+  if (f.phase === 'locked' && UI.studyWeb.open && UI.studyWeb.url && UI.studyWeb.status === 'loading') attachStudyWeb();
+  updateLockDialog(false);
+}
+function updateLockDialog(focus) {
+  const root = document.getElementById('lock-dialog-root'); if (!root) return;
+  root.innerHTML = lockDialogHtml();
+  if (focus) {
+    requestAnimationFrame(() => {
+      const dlg = root.querySelector('.lock-dialog'); if (!dlg) return;
+      const target = dlg.querySelector('[data-autofocus]') || dlg.querySelector('button, input, textarea') || dlg;
+      try { target.focus({ preventScroll: false }); } catch (e) {}
+    });
+  }
+}
+function openLockDialog(kind) {
+  UI.lockDialog = kind; UI.lockDialogError = ''; if (kind === 'help') UI.helpSaved = false;
+  if (!document.getElementById('lock-dialog-root')) {
+    const div = document.createElement('div'); div.id = 'lock-dialog-root'; lockRoot.appendChild(div);
+  }
+  updateLockDialog(true);
+}
+function closeLockDialog() { UI.lockDialog = null; UI.lockDialogError = ''; UI.helpSaved = false; updateLockDialog(false); }
+function updateLockTick(p) {
+  const a = p.active; if (!a) return;
+  const requires = !!p.requiresCode;
+  const remaining = (requires || a.authorizedForRecall) ? 0 : Math.max(0, (a.plannedEndsAt - p.serverNow) / 1000);
+  const timerEl = lockRoot.querySelector('[data-timer]');
+  if (timerEl) timerEl.textContent = minutesToClock(remaining);
+  const frac = a.plannedSeconds ? clampNum(1 - remaining / a.plannedSeconds, 0, 1) : 0;
+  const ring = lockRoot.querySelector('[data-ring-progress]');
+  if (ring) { const C = Number(ring.dataset.circ) || 879.65; ring.style.strokeDashoffset = (C * (1 - frac)).toFixed(2); }
+  const enc = lockRoot.querySelector('.lock-encourage'); if (enc && !requires) enc.textContent = lockEncouragement(frac);
+  const strictEl = lockRoot.querySelector('[data-strict-countdown]');
+  if (strictEl) strictEl.textContent = minutesToClock(Math.max(0, ((p.strictUntil || p.serverNow) - p.serverNow) / 1000));
+  const slot = document.getElementById('session-warning');
+  if (slot) {
+    const old = (slot.querySelector('.session-warning') || {}).textContent || '';
+    const nw = p.warning ? p.warning.message : '';
+    if (old !== nw) slot.innerHTML = warningHtml(p.warning);
+  }
+}
+async function goStudyWeb(urlInput) {
+  const url = normalizeWebUrl(urlInput);
+  const errEl = document.getElementById('studyweb-error-global');
+  if (!url) { if (errEl) { errEl.textContent = 'That does not look like a web address. Try bbc.co.uk/bitesize.'; errEl.hidden = false; } else toast('Type a web address first.', 'error'); return; }
+  const host = hostOfUrl(url);
+  if (isSiteBlocked(host)) {
+    UI.studyWeb = { open: true, url: '', status: 'blocked', host: host, message: '' };
+    try { await api.recordBlockedSite(host); } catch (e) {}
+    renderLock();
+    return;
+  }
+  try { await api.clearWarning(); } catch (e) {}
+  UI.studyWeb = { open: true, url: url, status: 'loading', host: host, message: '' };
+  renderLock();
+}
+
+/* ---------- onboarding and lesson edits ---------- */
+function syncEstimateField() {
+  const editor = document.getElementById('steps-editor'); const field = document.getElementById('te-estimate-field'); if (!editor || !field) return;
+  const hasSteps = Array.from(editor.querySelectorAll('.step-edit-row')).some(row => { const inp = row.querySelector('input[name="stepTitle"]'); return inp && inp.value.trim(); });
+  field.hidden = hasSteps;
+}
+function stepRowDom() {
+  const editor = document.getElementById('steps-editor'); if (!editor) return;
+  const div = document.createElement('div'); div.innerHTML = stepEditRowHtml({ id: '', title: '', estimateMin: 10 });
+  editor.appendChild(div.firstElementChild);
+  syncEstimateField();
+  const rows = editor.querySelectorAll('.step-edit-row'); const last = rows[rows.length - 1]; const inp = last && last.querySelector('input[name="stepTitle"]'); if (inp) inp.focus();
+}
+
+/* ---------- actions ---------- */
+const actions = {
+  go(btn) { UI.view = btn.dataset.view; closeAllOverlays(); renderApp(); const main = document.getElementById('main'); if (main) { try { main.focus({ preventScroll: true }); } catch (e) {} } },
+  goToday() { UI.view = 'today'; closeAllOverlays(); renderApp(); },
+  goProgress() { UI.view = 'progress'; closeAllOverlays(); renderApp(); },
+  closeModal,
+  weekPrev() { UI.view = 'week'; UI.weekOffset -= 1; renderApp(); },
+  weekNext() { UI.view = 'week'; UI.weekOffset += 1; renderApp(); },
+  weekToday() { UI.view = 'week'; UI.weekOffset = 0; renderApp(); },
+  async setTheme(btn) { try { await api.updatePreferences({ theme: btn.dataset.theme }); } catch (e) { toast(errText(e), 'error'); } },
+  async onboardStart(btn) {
+    busyButton(btn, true, 'Making a code…');
+    try { const res = await api.createSetupCode(); UI.onboard.code = res.code; UI.onboard.step = 2; UI.onboard.error = ''; renderOnboarding(); }
+    catch (e) { UI.onboard.error = errText(e); renderOnboarding(); }
+  },
+  async onboardRestartCode(btn) { busyButton(btn, true); try { const res = await api.createSetupCode(); UI.onboard.code = res.code; UI.onboard.error = ''; UI.onboard.step = 2; renderOnboarding(); } catch (e) { UI.onboard.error = errText(e); renderOnboarding(); } },
+  onboardWritten() { UI.onboard.step = 3; UI.onboard.error = ''; renderOnboarding(); const el = document.getElementById('ob-code'); if (el) el.focus(); },
+  onboardShowCode() { UI.onboard.step = 2; UI.onboard.error = ''; renderOnboarding(); },
+  addTask() { openTaskEdit({ new: true, forTeacher: false, mode: 'full' }); },
+  addTeacherTask() { openTaskEdit({ new: true, forTeacher: true, mode: 'full' }); },
+  openTask(btn) { openTask(btn.dataset.taskId, btn.dataset.tab || null, btn.dataset.teacher === '1' || UI.view === 'teacher' && btn.closest('.teacher-list')); },
+  openTeacherTask(btn) { openTask(btn.dataset.taskId, 'learn', true); },
+  openTaskEditFromModal(btn) {
+    const m = UI.modal; if (!m) return;
+    const t = taskById(m.taskId); if (!t) return;
+    const teacherMode = !!m.teacherMode;
+    const canFull = teacherMode || t.source === 'self';
+    captureWorkDraft();
+    openTaskEdit({ taskId: m.taskId, forTeacher: teacherMode, mode: canFull ? 'full' : 'learning', returnToTask: { taskId: m.taskId, tab: UI.taskTab, teacherMode: teacherMode } });
+  },
+  openSessionSetup(btn) { captureWorkDraft(); UI.workFile = null; openModal({ type: 'sessionSetup', taskId: btn.dataset.taskId, stepId: btn.dataset.stepId || null }); },
+  openTaskAndClose(btn) { closeModal(); openTask(btn.dataset.taskId); },
+  setTaskTab(btn) {
+    captureWorkDraft();
+    UI.taskTab = btn.dataset.tab; UI.lastFocusKey = 'tab-' + btn.dataset.tab;
+    renderOverlay(false);
+    const el = overlayRoot.querySelector('[data-focus-key="tab-' + btn.dataset.tab + '"]'); if (el) { try { el.focus({ preventScroll: true }); } catch (e) {} }
+  },
+  async toggleStep(btn) {
+    captureWorkDraft();
+    btn.disabled = true;
+    try { await api.setStepDone(btn.dataset.taskId, btn.dataset.stepId, btn.dataset.done === '1'); UI.lastFocusKey = 'step-' + btn.dataset.stepId; }
+    catch (e) { btn.disabled = false; toast(errText(e), 'error'); }
+  },
+  async toggleLearn(btn) {
+    captureWorkDraft();
+    btn.disabled = true;
+    try { await api.setLearnDone(btn.dataset.taskId, btn.dataset.phase, btn.dataset.done === '1'); UI.lastFocusKey = btn.dataset.focusKey || null; }
+    catch (e) { btn.disabled = false; toast(errText(e), 'error'); }
+  },
+  async toggleSelfDone(btn) {
+    const t = taskById(btn.dataset.taskId); if (!t) return;
+    try { await api.setSelfTaskDone(t.id, t.status !== 'done'); toast(t.status !== 'done' ? 'Marked as done.' : 'Task reopened.'); } catch (e) { toast(errText(e), 'error'); }
+  },
+  addCardFromTask(btn) { const m = UI.modal; openCardEditor(btn.dataset.taskId, null, !!(m && m.teacherMode)); },
+  editCardFromTask(btn) { const m = UI.modal; openCardEditor(btn.dataset.taskId, btn.dataset.cardId, !!(m && m.teacherMode)); },
+  async deleteCard(btn) {
+    if (!btn.dataset.confirmed) { btn.dataset.confirmed = '1'; btn.textContent = 'Tap again to delete'; return; }
+    const m = UI.modal; if (!m || m.type !== 'cardEdit') return;
+    try { await api.deleteCard(btn.dataset.cardId); toast('Flashcard deleted.'); const ret = m.returnToTask; UI.modal = null; await syncSnapshot(); if (ret && taskById(ret.taskId)) openTask(ret.taskId, ret.tab, ret.teacherMode); else closeModal(); }
+    catch (e) { setFormError(btn.closest('form'), errText(e)); }
+  },
+  async startReviewFromTask(btn) {
+    captureWorkDraft(); UI.taskTab = 'recall';
+    startReview({ mode: btn.dataset.mode === 'assignmentAll' ? 'assignmentAll' : 'assignmentDue', assignmentId: btn.dataset.taskId });
+  },
+  startReview(btn) { startReview({ mode: btn.dataset.mode || 'due', assignmentId: btn.dataset.assignmentId, cardId: btn.dataset.cardId }); },
+  reviewShowAnswer() { if (!UI.review || UI.review.busy) return; UI.review.shown = true; renderOverlay(false); focusReviewTarget(); },
+  async rateCard(btn) {
+    const r = UI.review; if (!r || r.busy || !r.shown) return;
+    const rating = btn.dataset.rating; const id = r.ids[r.idx]; if (!id) return;
+    r.busy = true; overlayRoot.querySelectorAll('.rating-btn').forEach(b => { b.disabled = true; });
+    try {
+      await api.reviewCard(id, rating);
+      r.results[rating] = (r.results[rating] || 0) + 1; r.answered += 1;
+      if (rating === 'again' && (r.requeued[id] || 0) < 2) { r.requeued[id] = (r.requeued[id] || 0) + 1; r.ids.push(id); }
+      r.idx += 1; r.shown = false; r.busy = false;
+      if (r.idx >= r.ids.length) r.done = true;
+      renderOverlay(false); focusReviewTarget();
+    } catch (e) { r.busy = false; overlayRoot.querySelectorAll('.rating-btn').forEach(b => { b.disabled = false; }); toast(errText(e), 'error'); }
+  },
+  closeReview() {
+    const wasOpen = !!UI.review;
+    UI.review = null;
+    if (UI.modal) { document.body.classList.add('modal-open'); renderOverlay(false); }
+    else { overlayRoot.innerHTML = ''; document.body.classList.remove('modal-open'); }
+    UI.review = null;
+    if (wasOpen && UI.overlayOpener && UI.overlayOpener.isConnected && !UI.modal) { try { UI.overlayOpener.focus({ preventScroll: true }); } catch (e) {} }
+  },
+  reviewAgainMistakes() { UI.review = null; startReview({ mode: 'mistakes' }); },
+  openSummary(btn) { UI.summaryId = btn.dataset.sessionId; UI.summaryFrom = 'progress'; UI.view = 'summary'; closeAllOverlays(); renderApp(); },
+  async exportPack(btn) { try { const res = await api.exportPack(btn.dataset.kind); if (!res.canceled) toast('Pack saved to ' + (res.path || 'your chosen folder') + '.'); } catch (e) { toast(errText(e), 'error'); } },
+  async importPack(btn) {
+    try {
+      const res = await api.importPack();
+      if (res.canceled) return;
+      const s = res.summary || {};
+      const bits = [];
+      if (s.assignments) bits.push(s.assignments + ' assignments'); if (s.cards) bits.push(s.cards + ' cards'); if (s.submissions) bits.push(s.submissions + ' submissions'); if (s.sessions) bits.push(s.sessions + ' sessions'); if (s.helpRequests) bits.push(s.helpRequests + ' help notes');
+      toast('Imported ' + (bits.length ? bits.join(', ') : 'the pack') + '.');
+    } catch (e) { toast(errText(e), 'error'); }
+  },
+  async unlockTeacher() { /* handled by form */ },
+  async lockTeacher() { try { await api.lockTeacher(); toast('Teacher view locked.'); } catch (e) { toast(errText(e), 'error'); } },
+  async selectTeacherAssignment(btn) { UI.teacherSelected = btn.dataset.taskId; UI.teacherStudent = null; renderApp(); },
+  async selectTeacherStudent(btn) { UI.teacherStudent = btn.dataset.student; renderApp(); },
+  async resolveHelp(btn) { try { await api.resolveHelp(btn.dataset.helpId); toast('Help note marked as read.'); } catch (e) { toast(errText(e), 'error'); } },
+  async saveSubmissionFile(btn) { try { const res = await api.saveSubmissionFile(btn.dataset.submissionId); if (!res.canceled) toast('File saved.'); } catch (e) { toast(errText(e), 'error'); } },
+  async openResource(btn) {
+    const raw = rawTask(btn.dataset.taskId); const r = raw && raw.resources.find(x => x.id === btn.dataset.resourceId); if (!r) return;
+    if (r.url) { try { await api.openExternal(r.url); } catch (e) { toast(errText(e), 'error'); } }
+    else if (r.fileData) { try { const res = await api.saveResource(btn.dataset.taskId, r.id); if (!res.canceled) toast('Resource saved.'); } catch (e) { toast(errText(e), 'error'); } }
+  },
+  async saveResource(btn) { try { const res = await api.saveResource(btn.dataset.taskId, btn.dataset.resourceId); if (!res.canceled) toast('Resource saved.'); } catch (e) { toast(errText(e), 'error'); } },
+  openRules() { openModal({ type: 'rules' }); },
+  openHowCards() { openModal({ type: 'howCards' }); },
+  addStepRow() { stepRowDom(); },
+  removeStepRow(btn) { const row = btn.closest('.step-edit-row'); if (row) row.remove(); syncEstimateField(); },
+  removeEditResource(btn) {
+    UI.taskEditResources = UI.taskEditResources.filter(r => r.id !== btn.dataset.resourceId);
+    const row = btn.closest('.resource-row'); if (row) { const li = row.querySelector('[data-resource-row]'); if (li) li.closest('li').remove(); else row.remove(); }
+  },
+  removeResourceFile() { UI.resourceFile = null; const chip = document.getElementById('resource-file-chip'); if (chip) chip.innerHTML = ''; },
+  removeWorkFile() { UI.workFile = { removed: true }; if (UI.modal && UI.modal.type === 'task') refreshOverlayPreserve(); },
+  // lock actions
+  async lockOpenHelp() {
+    if (!S.snap || S.snap.flags.phase !== 'locked') return;
+    if (S.snap.flags.requiresCode) openLockDialog('unlock'); else openLockDialog('help');
+  },
+  closeLockDialog,
+  lockOpenUnlock() { UI.lockDialog = 'unlock'; UI.lockDialogError = ''; updateLockDialog(true); },
+  async cancelEarlyExit() { try { await api.cancelEarlyExit(); await syncSnapshot(); } catch (e) { toast(errText(e), 'error'); } },
+  async openAllowedApp(btn) {
+    try { const res = await api.openAllowedApp(btn.dataset.bundleId); if (res && res.ok === false) toast(res.error || 'That app could not be opened.', 'error'); }
+    catch (e) { toast(errText(e), 'error'); }
+  },
+  lockOpenWeb() {
+    if (S.snap.flags.requiresCode) return;
+    UI.studyWeb = { open: true, url: '', status: 'idle', message: '' };
+    if (!document.getElementById('lock-dialog-root')) {}
+    renderLock();
+    const input = document.getElementById('study-web-url'); if (input) input.focus();
+  },
+  studyWebClose() { UI.studyWeb = { open: false, url: '', status: 'idle', message: '' }; try { api.clearWarning(); } catch (e) {} renderLock(); },
+  studyWebGo(btn) { goStudyWeb(btn.dataset.url || ''); },
+  focusStudyWebInput() { UI.studyWeb = { open: true, url: '', status: 'idle', message: '' }; renderLock(); const input = document.getElementById('study-web-url'); if (input) input.focus(); }
+};
+
+/* ---------- form handlers ---------- */
+const forms = {
+  async onboard(form) {
+    const o = UI.onboard; o.fields = { studentName: formVal(form, 'studentName'), className: formVal(form, 'className'), teacherName: formVal(form, 'teacherName') };
+    const code = formVal(form, 'codeConfirm');
+    clearFormError(form);
+    if (!o.fields.studentName.trim()) { setFormError(form, 'Add your name first.'); return; }
+    if (!o.fields.className.trim()) { setFormError(form, 'Add your class first.'); return; }
+    if (!code.trim()) { setFormError(form, 'Type the code from your paper.'); return; }
+    const btn = form.querySelector('button[type="submit"]'); busyButton(btn, true, 'Saving…');
+    try { await api.completeSetup({ codeConfirm: code, studentName: o.fields.studentName, className: o.fields.className, teacherName: o.fields.teacherName }); await syncSnapshot(); }
+    catch (e) { busyButton(btn, false); setFormError(form, errText(e)); const inp = document.getElementById('ob-code'); if (inp) inp.focus(); }
+  },
+  async unlockTeacher(form) {
+    const code = formVal(form, 'code'); clearFormError(form);
+    if (!code.trim()) { setFormError(form, 'Type the unlock code first.'); return; }
+    const btn = form.querySelector('button[type="submit"]'); busyButton(btn, true);
+    try { const res = await api.unlockTeacher(code); if (!res.ok) { busyButton(btn, false); setFormError(form, 'That code is not correct. Check the paper code.'); const inp = document.getElementById('teacher-code'); if (inp) { inp.focus(); inp.select(); } return; } await syncSnapshot(); }
+    catch (e) { busyButton(btn, false); setFormError(form, errText(e)); }
+  },
+  async addSite(form) {
+    clearFormError(form); const site = formVal(form, 'site'); if (!site.trim()) { setFormError(form, 'Type a website first, for example youtube.com.'); return; }
+    try { await api.addBlockedSite(site); toast('Site blocked in Study web.'); }
+    catch (e) { setFormError(form, errText(e)); }
+  },
+  async sessionSetup(form) {
+    const m = UI.modal; if (!m) return; clearFormError(form);
+    const preset = form.querySelector('input[name="durationPreset"]:checked'); let minutes = preset ? preset.value : '25';
+    if (minutes === 'custom') minutes = Number(formVal(form, 'customMinutes'));
+    minutes = Math.round(Number(minutes));
+    if (!Number.isFinite(minutes) || minutes < 1 || minutes > 180) { setFormError(form, 'Choose a length from 1 to 180 minutes.'); return; }
+    const stepSel = form.querySelector('[name="stepId"]');
+    const stepId = stepSel ? stepSel.value || null : m.stepId || null;
+    const strictBox = form.querySelector('input[name="strict"]');
+    const strict = !!S.snap.data.settings.strictMode || !!(strictBox && strictBox.checked);
+    const btn = form.querySelector('button[type="submit"]'); busyButton(btn, true, 'Starting…');
+    try {
+      // close the dialog first: the state event switches the whole window to the lock view
+      UI.modal = null; UI.workFile = null; UI.workDraft = {}; UI.taskTab = 'learn'; overlayRoot.innerHTML = ''; document.body.classList.remove('modal-open');
+      await api.startSession({ assignmentId: m.taskId, stepId: stepId, plannedMin: minutes, strict: strict });
+      await syncSnapshot();
+    } catch (e) { busyButton(btn, false); await syncSnapshot(); toast(errText(e), 'error'); }
+  },
+  async taskEdit(form) {
+    const m = UI.modal; if (!m || m.type !== 'taskEdit') return; clearFormError(form);
+    const existing = m.taskId ? rawTask(m.taskId) : null;
+    const steps = [];
+    form.querySelectorAll('#steps-editor .step-edit-row').forEach(row => {
+      const titleInput = row.querySelector('input[name="stepTitle"]'); const estInput = row.querySelector('input[name="stepEstimate"]');
+      const title = titleInput ? titleInput.value.trim() : '';
+      if (!title) return;
+      steps.push({ id: row.dataset.stepId || undefined, title: title, estimateMin: Math.max(1, Number(estInput && estInput.value) || 10) });
+    });
+    const learn = { explanation: formVal(form, 'explanation'), workedExample: formVal(form, 'workedExample'), practice: formVal(form, 'practice') };
+    let input;
+    if (m.mode === 'learning') {
+      input = { id: m.taskId, learn: learn, steps: steps };
+      if (!steps.length) { const est = Number(formVal(form, 'estimateMin')); if (Number.isFinite(est) && est > 0) input.estimateMin = est; }
+    } else {
+      let resources = UI.taskEditResources.slice();
+      const resTitle = (form.querySelector('#res-title') || {}).value || ''; const resUrl = (form.querySelector('#res-url') || {}).value || '';
+      if (resUrl.trim()) {
+        const u = normalizeWebUrl(resUrl); if (!u) { setFormError(form, 'That link does not look right. Use a full web address, for example https://www.bbc.co.uk/bitesize.'); return; }
+        resources.push({ title: resTitle.trim() || hostOfUrl(u), url: u });
+      }
+      if (UI.resourceFile && UI.resourceFile.data) resources.push({ title: resTitle.trim() || UI.resourceFile.name, fileName: UI.resourceFile.name, fileType: UI.resourceFile.type, fileSize: UI.resourceFile.size, fileData: UI.resourceFile.data });
+      const dueVal = formVal(form, 'dueAt');
+      input = {
+        id: m.taskId || undefined, title: formVal(form, 'title'), subject: formVal(form, 'subject'), dueAt: dueVal ? new Date(dueVal).getTime() : null,
+        priority: formVal(form, 'priority') || 'normal', instructions: formVal(form, 'instructions'), steps: steps, estimateMin: Number(formVal(form, 'estimateMin')) || 25,
+        resources: resources, learn: learn
+      };
+      if (!input.title.trim()) { setFormError(form, 'Add a title first.'); return; }
+      if (m.forTeacher && !existing) input.source = 'teacher';
+    }
+    const btn = form.querySelector('button[type="submit"]'); busyButton(btn, true, 'Saving…');
+    try {
+      const res = await api.saveAssignment(input, !!m.forTeacher && !!(S.snap.flags.teacherUnlocked));
+      UI.taskEditResources = []; UI.resourceFile = null;
+      await syncSnapshot();
+      const ret = m.returnToTask;
+      if (ret && taskById(ret.taskId)) openTask(ret.taskId, ret.tab, ret.teacherMode);
+      else if (!existing && m.forTeacher) { UI.teacherSelected = res.id; UI.teacherStudent = null; openTask(res.id, 'recall', true); }
+      else closeModal();
+      toast(!existing ? (m.forTeacher ? 'Assignment created. Add flashcards in the Recall tab.' : 'Task added.') : 'Saved.');
+    } catch (e) { busyButton(btn, false); setFormError(form, errText(e)); }
+  },
+  async cardEdit(form) {
+    const m = UI.modal; if (!m || m.type !== 'cardEdit') return; clearFormError(form);
+    const front = formVal(form, 'front').trim(), back = formVal(form, 'back').trim();
+    if (!front) { setFormError(form, 'Add a question for the front of the card.'); return; }
+    if (!back) { setFormError(form, 'Add the answer for the back of the card.'); return; }
+    const btn = form.querySelector('button[type="submit"]'); busyButton(btn, true, 'Saving…');
+    try {
+      await api.addCard({ id: m.cardId || undefined, assignmentId: m.assignmentId, front: front, back: back });
+      await syncSnapshot();
+      const ret = m.returnToTask; UI.modal = null;
+      if (ret && taskById(ret.taskId)) openTask(ret.taskId, ret.tab, ret.teacherMode); else closeModal();
+      toast(m.cardId ? 'Flashcard saved.' : 'Flashcard added.');
+    } catch (e) { busyButton(btn, false); setFormError(form, errText(e)); }
+  },
+  async submitWork(form) {
+    const m = UI.modal; if (!m || m.type !== 'task') return; clearFormError(form);
+    const taskId = form.dataset.taskId; const t = taskById(taskId); const sub = t && t.submissionId ? submissionById(t.submissionId) : null;
+    const text = formVal(form, 'text');
+    const file = UI.workFile;
+    let payload = { assignmentId: taskId, text: text };
+    if (file && file.data) { payload.fileName = file.name; payload.fileType = file.type; payload.fileSize = file.size; payload.fileData = file.data; }
+    else if (sub && sub.fileData && !(file && file.removed)) { payload.fileName = sub.fileName; payload.fileType = sub.fileType; payload.fileSize = sub.fileSize; payload.fileData = sub.fileData; }
+    if (!text.trim() && !payload.fileData) { setFormError(form, 'Add an answer or a file first.'); return; }
+    const btn = form.querySelector('button[type="submit"]'); busyButton(btn, true, 'Sending…');
+    try {
+      await api.submitWork(payload);
+      UI.workDraft = {}; UI.workFile = null; UI.workDraft[taskId] = '';
+      await syncSnapshot();
+      toast('Work submitted with your focus and recall notes.');
+      const ta = document.getElementById('work-text'); if (ta) ta.blur();
+    } catch (e) { busyButton(btn, false); setFormError(form, errText(e)); }
+  },
+  async mark(form) {
+    clearFormError(form);
+    const markEl = form.querySelector('input[name="mark"]:checked');
+    const feedback = formVal(form, 'feedback').trim(), nextStep = formVal(form, 'nextStep').trim();
+    if (!markEl) { setFormError(form, 'Choose Done or Needs another look.'); return; }
+    if (!feedback) { setFormError(form, 'Add one short line of feedback.'); return; }
+    if (!nextStep) { setFormError(form, 'Add one next step.'); return; }
+    const revVal = formVal(form, 'nextRevisionAt');
+    const btn = form.querySelector('button[type="submit"]'); busyButton(btn, true, 'Saving…');
+    try {
+      await api.markSubmission({ submissionId: form.dataset.submissionId, mark: markEl.value, feedback: feedback, nextStep: nextStep, nextRevisionAt: revVal ? new Date(revVal).getTime() : null });
+      await syncSnapshot();
+      toast('Marking saved. The student view updates now, and the next class pack carries it.');
+    } catch (e) { busyButton(btn, false); setFormError(form, errText(e)); }
+  },
+  async rules(form) {
+    clearFormError(form);
+    const code = formVal(form, 'code'); if (!code.trim()) { setFormError(form, 'Type the unlock code to save focus rules.'); return; }
+    const allowedIds = Array.from(form.querySelectorAll('input[name="allowedApp"]:checked')).map(x => x.value);
+    const blockedIds = Array.from(form.querySelectorAll('input[name="blockedApp"]:checked')).map(x => x.value).filter(id => !allowedIds.includes(id));
+    const cat = window.OnTaskCatalog || [];
+    const toApp = id => { const c = cat.find(a => a.bundleId === id); return { bundleId: id, name: c ? c.name : id }; };
+    const sites = formVal(form, 'blockedSites').split(/[\s,]+/).map(s => s.trim()).filter(Boolean);
+    const strictMode = !!form.querySelector('input[name="strictMode"]').checked;
+    const wait = Number(formVal(form, 'strictWaitSeconds')) || 60;
+    const btn = form.querySelector('button[type="submit"]'); busyButton(btn, true, 'Checking code…');
+    try {
+      await api.applyRestrictions({ allowedApps: allowedIds.map(toApp), blockedApps: blockedIds.map(toApp), blockedSites: sites, strictMode: strictMode, strictWaitSeconds: wait }, code);
+      await syncSnapshot(); closeModal(); toast('Focus rules saved.');
+    } catch (e) { busyButton(btn, false); setFormError(form, errText(e)); const inp = document.getElementById('rules-code'); if (inp) { inp.focus(); inp.select(); } }
+  },
+  async helpNote(form) {
+    clearFormError(form); const text = formVal(form, 'text').trim(); if (!text) { setFormError(form, 'Write one line about what you need help with.'); return; }
+    const btn = form.querySelector('button[type="submit"]'); busyButton(btn, true, 'Saving…');
+    try { await api.addHelpRequest({ text: text }); UI.helpSaved = true; UI.lockDialogError = ''; updateLockDialog(true); }
+    catch (e) { busyButton(btn, false); UI.lockDialogError = errText(e); updateLockDialog(false); }
+  },
+  async unlockSession(form) {
+    UI.lockDialogError = ''; const code = formVal(form, 'code'); if (!code.trim()) { UI.lockDialogError = 'Type the unlock code first.'; updateLockDialog(true); return; }
+    const btn = form.querySelector('button[type="submit"]'); busyButton(btn, true, 'Checking…');
+    try {
+      const res = await api.verifyUnlockCode(code);
+      if (!res.ok) { UI.lockDialogError = 'That code is not correct. Check the paper code.'; updateLockDialog(true); const inp = document.getElementById('unlock-code'); if (inp) { inp.focus(); inp.select(); } return; }
+      closeLockDialog(); await syncSnapshot();
+    } catch (e) { UI.lockDialogError = errText(e); updateLockDialog(true); }
+  },
+  async recall(form) {
+    clearFormError(form); const recallNote = formVal(form, 'recallNote').trim(); const teachBack = formVal(form, 'teachBack').trim();
+    if (!recallNote) { setFormError(form, 'Write one thing you remember first. One line is enough.'); const ta = document.getElementById('recall-note'); if (ta) ta.focus(); return; }
+    const btn = form.querySelector('button[type="submit"]'); busyButton(btn, true, 'Saving…');
+    try {
+      const res = await api.finishSession({ recallNote: recallNote, teachBack: teachBack });
+      UI.view = 'summary'; UI.summaryId = res.sessionId; UI.summaryFrom = 'focus'; UI.lastViewKey = '';
+      await syncSnapshot();
+    } catch (e) { busyButton(btn, false); setFormError(form, errText(e)); }
+  },
+  async studyWeb(form) {
+    const errEl = document.getElementById('studyweb-error-global'); if (errEl) errEl.hidden = true;
+    await goStudyWeb(formVal(form, 'url'));
+  }
+};
+function closeAllOverlays() {
+  UI.modal = null; UI.review = null; UI.rulesDraft = null; UI.workFile = null; UI.workDraft = {};
+  if (overlayRoot) overlayRoot.innerHTML = '';
+  document.body.classList.remove('modal-open');
+}
+
+/* ---------- changes and inputs ---------- */
+const changes = {
+  async workFile(input) {
+    const file = input.files && input.files[0]; if (!file) return;
+    const form = input.closest('form'); clearFormError(form);
+    if (file.size > 20 * 1024 * 1024) { setFormError(form, 'That file is larger than 20 MB. Choose a smaller file.'); input.value = ''; return; }
+    try { const data = await readFileBase64(file); UI.workFile = { name: file.name, type: file.type, size: file.size, data: data }; refreshOverlayPreserve('work-file'); }
+    catch (e) { setFormError(form, 'That file could not be read. Try another file.'); }
+  },
+  async resourceFile(input) {
+    const file = input.files && input.files[0]; if (!file) return;
+    const form = input.closest('form'); clearFormError(form);
+    if (file.size > 20 * 1024 * 1024) { setFormError(form, 'That file is larger than 20 MB. Choose a smaller file.'); input.value = ''; return; }
+    try {
+      const data = await readFileBase64(file); UI.resourceFile = { name: file.name, type: file.type, size: file.size, data: data };
+      const chip = document.getElementById('resource-file-chip');
+      if (chip) chip.innerHTML = '<div class="file-chip">' + icon('file', 17) + '<div><strong>' + esc(file.name) + '</strong><small>' + esc(fmtFileSize(file.size)) + ' · new file</small></div><button type="button" class="btn btn-quiet btn-sm" data-action="removeResourceFile">Remove</button></div>';
+    } catch (e) { setFormError(form, 'That file could not be read. Try another file.'); }
+  }
+};
+function readFileBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('read failed'));
+    reader.onload = () => { const s = String(reader.result || ''); const i = s.indexOf(','); resolve(i >= 0 ? s.slice(i + 1) : ''); };
+    reader.readAsDataURL(file);
+  });
+}
+const inputs = {
+  workText(el) { const id = el.dataset.taskId; if (!id) return; UI.workDraft[id] = el.value; }
+};
+
+/* ---------- state and events ---------- */
+function handleState(snap) {
+  const prev = S.snap;
+  S.snap = snap;
+  applyTheme();
+  if (!snap.data.meta.onboardingComplete) { document.body.classList.remove('lock-active'); renderApp(); return; }
+  if (snap.flags.phase !== 'idle') {
+    const activeId = snap.data.activeSession ? snap.data.activeSession.id : null;
+    const prevId = prev && prev.data.activeSession ? prev.data.activeSession.id : null;
+    if (prevId !== activeId || (prev && prev.flags.phase === 'idle')) {
+      closeAllOverlays(); UI.lockDialog = null; UI.lockDialogError = ''; UI.helpSaved = false; UI.studyWeb = { open: false, url: '', status: 'idle', message: '' };
+    }
+    if (snap.flags.phase === 'recall') { UI.lockDialog = null; UI.lockDialogError = ''; UI.helpSaved = false; UI.studyWeb = { open: false, url: '', status: 'idle', message: '' }; }
+    renderApp();
+    return;
+  }
+  if (prev && prev.flags.phase !== 'idle' && snap.flags.phase === 'idle') {
+    closeAllOverlays();
+    UI.lockDialog = null; UI.studyWeb = { open: false, url: '', status: 'idle', message: '' };
+    if (snap.flags.summaryId) { UI.view = 'summary'; UI.summaryId = snap.flags.summaryId; UI.summaryFrom = 'focus'; UI.lastViewKey = ''; }
+  }
+  document.body.classList.remove('lock-active');
+  renderApp();
+  if (UI.review) { /* keep the flashcard state; no overlay refresh */ }
+  else if (UI.modal) {
+    if (UI.modal.type === 'task') {
+      if (!taskById(UI.modal.taskId)) { closeModal(); return; }
+      refreshOverlayPreserve(UI.lastFocusKey); UI.lastFocusKey = null;
+    } else if (UI.modal.type === 'sessionSetup') {
+      if (!taskById(UI.modal.taskId)) closeModal();
+    }
+  }
+}
+function handleTick(p) {
+  if (!S.snap || !p) return;
+  const prevPhase = S.snap.flags.phase, prevRequires = S.snap.flags.requiresCode, prevWarning = JSON.stringify(S.snap.flags.warning || null);
+  if (p.active) S.snap.data.activeSession = p.active;
+  S.snap.flags.phase = p.phase; S.snap.flags.warning = p.warning; S.snap.flags.serverNow = p.serverNow; S.snap.flags.requiresCode = p.requiresCode; S.snap.flags.strictUntil = p.strictUntil; S.snap.flags.windowHidden = !!p.windowHidden;
+  if (p.phase !== prevPhase) { renderApp(); return; }
+  if (p.phase === 'locked' || p.phase === 'strictWait') {
+    if ((p.requiresCode !== prevRequires) || (JSON.stringify(p.warning || null) !== prevWarning && !lockRoot.querySelector('[data-timer]') && p.phase === 'locked' && !UI.studyWeb.open)) { renderLock(); return; }
+    updateLockTick(p);
+  }
+}
+function handleKeydown(e) {
+  if (e.key === 'Escape') {
+    if (UI.lockDialog && S.snap && S.snap.flags.phase === 'locked') { e.preventDefault(); closeLockDialog(); return; }
+    if (UI.review) { e.preventDefault(); closeReviewFromKeyboard(); return; }
+    if (UI.modal) { e.preventDefault(); closeModal(); return; }
+  }
+  if (e.key === 'Tab') {
+    if (UI.review || UI.modal) { const root = overlayRoot.querySelector('.modal'); if (root) trapFocusIn(root, e); return; }
+    if (UI.lockDialog) { const root = lockRoot.querySelector('.lock-dialog'); if (root) trapFocusIn(root, e); return; }
+  }
+  if (UI.review && !UI.review.done && !UI.review.busy) {
+    const tag = (e.target && e.target.tagName) || '';
+    if (UI.review.shown && ['1', '2', '3', '4'].includes(e.key) && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      e.preventDefault(); const map = { '1': 'again', '2': 'hard', '3': 'good', '4': 'easy' };
+      const b = overlayRoot.querySelector('.rating-btn[data-rating="' + map[e.key] + '"]'); if (b) actions.rateCard(b);
+    } else if (!UI.review.shown && (e.key === ' ' || e.key === 'Enter') && tag !== 'BUTTON') {
+      e.preventDefault(); actions.reviewShowAnswer();
+    }
+  }
+}
+function closeReviewFromKeyboard() { if (UI.review && UI.review.busy) return; actions.closeReview(); }
+
+document.addEventListener('click', (e) => {
+  const actionEl = e.target.closest('[data-action]');
+  if (!actionEl) {
+    const backdrop = e.target.closest('[data-backdrop]');
+    if (backdrop && e.target === backdrop && UI.modal && !UI.review) { closeModal(); return; }
+    const lockBackdrop = e.target.closest('[data-lock-backdrop]');
+    if (lockBackdrop && e.target === lockBackdrop && UI.lockDialog) closeLockDialog();
+    return;
+  }
+  if (actionEl.disabled) return;
+  const name = actionEl.dataset.action;
+  if (actionEl.closest('form') && actionEl.getAttribute('type') !== 'submit' && !['button'].includes(actionEl.getAttribute('type'))) return;
+  if (actionEl.tagName === 'A' && actionEl.getAttribute('href') === '#') e.preventDefault();
+  e.preventDefault();
+  const fn = actions[name];
+  if (!fn) return;
+  Promise.resolve().then(() => fn(actionEl, e)).catch(err => { console.error(err); toast(errText(err), 'error'); });
+});
+document.addEventListener('submit', (e) => {
+  const form = e.target.closest('form[data-form]');
+  if (!form) return;
+  e.preventDefault();
+  const fn = forms[form.dataset.form];
+  if (!fn) return;
+  Promise.resolve().then(() => fn(form)).catch(err => { console.error(err); setFormError(form, errText(err)); });
+});
+document.addEventListener('change', (e) => {
+  const el = e.target.closest('[data-change]');
+  if (!el) return;
+  const fn = changes[el.dataset.change];
+  if (!fn) return;
+  Promise.resolve().then(() => fn(el)).catch(err => { toast(errText(err), 'error'); });
+});
+document.addEventListener('input', (e) => {
+  if (e.target.closest && e.target.closest('#steps-editor')) syncEstimateField();
+  const el = e.target.closest('[data-input]');
+  if (!el) return;
+  const fn = inputs[el.dataset.input];
+  if (fn) fn(el);
+});
+document.addEventListener('keydown', handleKeydown);
+
+/* ---------- boot ---------- */
+async function boot() {
+  renderApp();
+  api.onState((snap) => { try { handleState(snap); } catch (e) { console.error(e); } });
+  api.onTick((p) => { try { handleTick(p); } catch (e) { console.error(e); } });
+  try {
+    const snap = await api.getSnapshot();
+    handleState(snap);
+  } catch (e) {
+    document.getElementById('app').innerHTML = '<div class="boot"><div class="boot-brand">' + logoMark(44) + '<span>OnTask</span></div><p class="boot-text">OnTask could not open its local data. Close the app and open it again.</p><p class="boot-text">' + esc(errText(e)) + '</p></div>';
+  }
+}
+boot();

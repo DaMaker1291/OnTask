@@ -1,0 +1,118 @@
+'use strict';
+/* Copy UI-test screenshots into docs/screenshots, build a contact sheet and print it to PDF. */
+const path = require('path'); const fs = require('fs'); const { spawnSync } = require('child_process');
+const ROOT = path.resolve(__dirname, '..');
+const SRC = path.join(ROOT, 'out', 'screenshots');
+const DOCS = path.join(ROOT, 'docs');
+const DEST = path.join(DOCS, 'screenshots');
+
+const GROUPS = [
+  ['First run', [
+    ['01-onboarding-welcome', 'Welcome and the three promises'],
+    ['02-onboarding-code', 'Setup shows the unlock code once'],
+    ['03-onboarding-mismatch', 'Confirmation catches a mistyped code']
+  ]],
+  ['Plan and learn', [
+    ['04-today', 'Today: Start Here, plan, week summary and evening review'],
+    ['05-week', 'Week view with due work and review days'],
+    ['06-review', 'Review: due cards and mistakes to fix'],
+    ['07-progress', 'Progress: focus time, cards, steps and plan accuracy'],
+    ['08-settings', 'Settings: appearance, focus rules and packs']
+  ]],
+  ['Task and learning loop', [
+    ['09-task-learn', 'Task: Learn tab with explanation and worked example'],
+    ['10-task-practise', 'Task: Practise tab with steps and estimate'],
+    ['11-task-recall', 'Task: Recall tab with flashcards'],
+    ['12-task-space', 'Task: Space tab with spaced review dates']
+  ]],
+  ['Active recall', [
+    ['13-review-front', 'Card front: say the answer first'],
+    ['14-review-answer', 'Card back with Again, Hard, Good, Easy'],
+    ['15-review-complete', 'Review complete'],
+    ['16-review-mistakes', 'Mistakes to fix list']
+  ]],
+  ['Focus lock', [
+    ['17-session-setup', 'Session setup: task, minutes and strict wait'],
+    ['18-focus-lock', 'Focus lock: task, time left and one help path'],
+    ['19-focus-warning', 'Leaving focus logs a warning and returns to the lock'],
+    ['20-lock-help', 'Help note for the teacher'],
+    ['21-lock-wrong-code', 'Wrong code is rejected'],
+    ['22-recall', 'Post-session recall before the break'],
+    ['23-summary', 'Session summary with focus score'],
+    ['24-strict-wait', 'Strict wait countdown']
+  ]],
+  ['Classwork and teacher', [
+    ['25-teacher-locked', 'Teacher view locked behind the code'],
+    ['26-teacher', 'Teacher classwork view'],
+    ['27-teacher-marking', 'Marking with feedback and one next step'],
+    ['28-teacher-marked', 'Marked work and next revision date'],
+    ['29-student-feedback', 'Student sees feedback and next revision date']
+  ]],
+  ['Dark mode and rules', [
+    ['30-settings-dark', 'Settings in dark mode'],
+    ['31-rules-modal', 'Focus rules need the unlock code'],
+    ['32-today-dark', 'Today in dark mode']
+  ]],
+  ['Small screens (320 px)', [
+    ['33-mobile-today', 'Today at 320 px'],
+    ['34-mobile-week', 'Week at 320 px'],
+    ['35-mobile-review', 'Review at 320 px'],
+    ['36-mobile-progress', 'Progress at 320 px'],
+    ['37-mobile-settings', 'Settings at 320 px'],
+    ['38-mobile-task', 'Task modal at 320 px']
+  ]],
+  ['Tablet, wide and empty states', [
+    ['39-tablet-week', 'Week at tablet width'],
+    ['40-wide-today', 'Today at 1920 px'],
+    ['41-empty-today', 'Empty workspace: Today'],
+    ['42-empty-progress', 'Empty workspace: Progress'],
+    ['43-empty-teacher', 'Empty workspace: Teacher']
+  ]]
+];
+
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+
+function main() {
+  if (!fs.existsSync(SRC)) { console.error('No screenshots in out/screenshots. Run the UI tests first.'); process.exit(1); }
+  fs.mkdirSync(DEST, { recursive: true });
+  for (const f of fs.readdirSync(DEST)) if (f.endsWith('.png')) fs.unlinkSync(path.join(DEST, f));
+  const missing = [];
+  let count = 0;
+  for (const [, items] of GROUPS) for (const [name] of items) {
+    const from = path.join(SRC, name + '.png');
+    if (!fs.existsSync(from)) { missing.push(name); continue; }
+    fs.copyFileSync(from, path.join(DEST, name + '.png')); count++;
+  }
+  const sections = GROUPS.map(([title, items]) => {
+    const figs = items.filter(([name]) => fs.existsSync(path.join(DEST, name + '.png'))).map(([name, cap]) =>
+      '<figure><a href="screenshots/' + name + '.png"><img src="screenshots/' + name + '.png" alt="' + esc(cap) + '"></a><figcaption><span class="num">' + esc(name.slice(0, 2)) + '</span>' + esc(cap) + '</figcaption></figure>'
+    ).join('\n');
+    return '<section><h2>' + esc(title) + '</h2><div class="grid">' + figs + '</div></section>';
+  }).join('\n');
+  const html = '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>OnTask screenshots</title><style>' +
+    '@page { size: A4; margin: 12mm 11mm; }' +
+    '* { box-sizing: border-box; }' +
+    'body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Inter", "Helvetica Neue", Arial, sans-serif; color: #17352d; background: #fff; font-size: 10pt; line-height: 1.35; }' +
+    'header { border-bottom: 2px solid #1f6f5c; padding-bottom: 10px; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; }' +
+    'h1 { font-family: Georgia, "Newsreader", serif; font-size: 26pt; font-weight: 500; margin: 0; letter-spacing: -0.01em; }' +
+    '.sub { color: #5c6f68; font-size: 9pt; margin: 4px 0 0; max-width: 105mm; }' +
+    '.meta { text-align: right; color: #5c6f68; font-size: 8.5pt; }' +
+    'h2 { font-size: 11pt; text-transform: uppercase; letter-spacing: 0.09em; color: #1f6f5c; margin: 14px 0 7px; border-bottom: 1px solid #dbe5e0; padding-bottom: 4px; }' +
+    'section { break-inside: auto; }' +
+    '.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 9px 12px; }' +
+    'figure { margin: 0; break-inside: avoid; }' +
+    'figure img { width: 100%; display: block; border: 1px solid #d5dfda; border-radius: 6px; background: #f4f7f5; }' +
+    'figcaption { font-size: 8.2pt; color: #33473f; padding-top: 3px; }' +
+    '.num { display: inline-block; min-width: 17px; font-weight: 700; color: #1f6f5c; }' +
+    'footer { margin-top: 14px; border-top: 1px solid #dbe5e0; padding-top: 7px; font-size: 8pt; color: #5c6f68; }' +
+    '</style></head><body><header><div><h1>OnTask</h1><p class="sub">Screens from the Electron UI tests, captured under a virtual display. Light and dark, 320 px to 1920 px, plus empty states.</p></div><div class="meta">' + count + ' screenshots<br>17 December 2026<br>OnTask 1.0.0</div></header>' +
+    sections + '<footer>Full-size images are in docs/screenshots/. The demo data uses the test unlock code ON-TASK-2026. OnTask is local only and never plays sound.</footer></body></html>';
+  fs.writeFileSync(path.join(DOCS, 'contact-sheet.html'), html);
+  console.log('[screenshots] copied ' + count + ' images to docs/screenshots' + (missing.length ? ' (missing: ' + missing.join(', ') + ')' : ''));
+  const electron = path.join(ROOT, 'node_modules', '.bin', 'electron');
+  const res = spawnSync(electron, [path.join(ROOT, 'scripts', 'contact-sheet-main.js'), '--no-sandbox', '--disable-gpu'], { cwd: ROOT, stdio: 'inherit', env: { ...process.env, ELECTRON_DISABLE_SANDBOX: '1' } });
+  if (res.status !== 0) { console.error('[screenshots] PDF step failed'); process.exit(res.status || 1); }
+  const pdf = path.join(DOCS, 'OnTask-screenshots.pdf');
+  console.log('[screenshots] wrote ' + pdf + ' (' + Math.round(fs.statSync(pdf).size / 1024) + ' KB)');
+}
+main();
