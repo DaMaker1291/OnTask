@@ -3,9 +3,9 @@
  * No Electron, no file access, no network.
  */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('./srs'), require('./lesson'), require('./lesson-gen'), require('./mock-papers'), require('./planner'), require('./whiteboard'));
-  else root.OnTaskEngine = factory(root.OnTaskSrs, root.OnTaskLesson, root.OnTaskLessonGen, root.OnTaskMockPapers, root.OnTaskPlanner, root.OnTaskWhiteboard);
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (srs, Lesson, LessonGen, MockPapers, Planner, Whiteboard) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./srs'), require('./lesson'), require('./lesson-gen'), require('./mock-papers'), require('./planner'), require('./whiteboard'), require('./past-papers'));
+  else root.OnTaskEngine = factory(root.OnTaskSrs, root.OnTaskLesson, root.OnTaskLessonGen, root.OnTaskMockPapers, root.OnTaskPlanner, root.OnTaskWhiteboard, root.OnTaskPastPapers);
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (srs, Lesson, LessonGen, MockPapers, Planner, Whiteboard, PastPapers) {
   'use strict';
 
   const DAY = srs.DAY;
@@ -1126,7 +1126,7 @@
     markWhiteboard(input, now) {
       const t = nowMs(now);
       const x = Object.assign({}, input || {});
-      if (!x.question && !x.mockQuestion) {
+      if (!x.question && !x.mockQuestion && !x.pastPaperQuestion) {
         const active = this.state.activeSession;
         if (!active || active.mode !== 'lesson') throw new Error('Open a lesson or mock paper question first.');
         if (active.kind === 'mock') {
@@ -1139,14 +1139,25 @@
         } else {
           const pair = this._lessonForActive();
           const lesson = pair.lesson, s = pair.active.lesson;
-          const retry = s.retry && s.retry.question ? s.retry : null;
-          const isFinal = retry ? !!retry.final : s.stage === 'final';
-          const stepsNow = Lesson.effectiveSteps(lesson, s);
-          const q = retry ? retry.question : (isFinal ? Lesson.finalQuestionFor(lesson, s) : (stepsNow[s.stepIndex] || {}).question);
-          if (!q) throw new Error('There is no question open right now.');
-          x.kind = 'lesson'; x.question = q; x.title = lesson.title; x.lessonId = lesson.id; x.subject = lesson.subject; x.track = lesson.track || '';
-          x.prompt = q.prompt || ''; x.questionRef = lesson.id + ':' + (isFinal ? 'final' : 'step-' + (s.stepIndex + 1));
+          if (s.stage === 'pastpaper') {
+            const pp = Lesson.ensurePastPaper(s, lesson);
+            const pq = pp.question;
+            if (!pq) throw new Error('There is no past paper question open right now.');
+            x.kind = 'pastpaper'; x.pastPaperQuestion = PastPapers ? PastPapers.markQuestion(pq) : pq;
+            x.title = lesson.title; x.lessonId = lesson.id; x.subject = lesson.subject; x.track = lesson.track || '';
+            x.prompt = pq.prompt || ''; x.questionRef = pq.id;
+          } else {
+            const retry = s.retry && s.retry.question ? s.retry : null;
+            const isFinal = retry ? !!retry.final : s.stage === 'final';
+            const stepsNow = Lesson.effectiveSteps(lesson, s);
+            const q = retry ? retry.question : (isFinal ? Lesson.finalQuestionFor(lesson, s) : (stepsNow[s.stepIndex] || {}).question);
+            if (!q) throw new Error('There is no question open right now.');
+            x.kind = 'lesson'; x.question = q; x.title = lesson.title; x.lessonId = lesson.id; x.subject = lesson.subject; x.track = lesson.track || '';
+            x.prompt = q.prompt || ''; x.questionRef = lesson.id + ':' + (isFinal ? 'final' : 'step-' + (s.stepIndex + 1));
+          }
         }
+      } else if (x.pastPaperQuestion && x.kind !== 'pastpaper') {
+        x.kind = 'pastpaper';
       }
       const marked = Whiteboard.markTyped(x);
       if (!marked || !marked.ok || !marked.record) return marked || { ok: false, marked: false, error: 'Could not mark that answer.' };
@@ -1156,6 +1167,30 @@
       if (!Array.isArray(this.state.whiteboardAttempts)) this.state.whiteboardAttempts = [];
       this.state.whiteboardAttempts.push(record);
       if (this.state.whiteboardAttempts.length > 100) this.state.whiteboardAttempts = this.state.whiteboardAttempts.slice(-100);
+      if (record.kind === 'pastpaper') {
+        const active = this.state.activeSession;
+        if (active && active.mode === 'lesson' && active.kind !== 'mock') {
+          try {
+            const pair = this._lessonForActive();
+            const lesson = pair.lesson, lsession = pair.active.lesson;
+            if (lsession.stage === 'pastpaper') {
+              const pp = Lesson.ensurePastPaper(lsession, lesson);
+              if (pp.question && pp.question.id === record.pastPaperId) {
+                const prev = pp.state.results[pp.index] || null;
+                pp.state.results[pp.index] = {
+                  questionId: record.pastPaperId, sourceLabel: record.sourceLabel || PastPapers.sourceLabel(pp.question), real: !!record.real,
+                  prompt: pp.question.prompt, marks: pp.question.marks || 1, examMarks: pp.question.examMarks || 0,
+                  awarded: Number(record.awarded) || 0, total: Number(record.total) || 0, correct: !!record.correct,
+                  summary: record.summary || '', points: (record.points || []).map(function (p) { return { label: p.label, earned: !!p.earned, marks: Number(p.marks) || 1 }; }),
+                  missingPoints: (record.missingPoints || []).slice(), model: record.model || '', why: record.why || '', reteach: record.reteach || '',
+                  attempts: (prev ? Number(prev.attempts) || 1 : 0) + 1, at: t
+                };
+                pp.state.attempts = (Number(pp.state.attempts) || 0) + 1;
+              }
+            }
+          } catch (e) { /* result stays in whiteboard history even if the session changed */ }
+        }
+      }
       if (Planner && Planner.classifyWhiteboard) {
         let cls;
         if (x.kind === 'mock' && x.paperId) cls = Planner.classifyPaperQuestion(MockPapers.getPaper(x.paperId), x.mockQuestion);
@@ -1200,6 +1235,23 @@
       }
       const pair = this._lessonForActive();
       const lesson = pair.lesson, s = pair.active.lesson;
+      if (s.stage === 'pastpaper') {
+        const pp = Lesson.ensurePastPaper(s, lesson);
+        const pq = pp.question;
+        if (!pq) return null;
+        const mq = PastPapers ? PastPapers.markQuestion(pq) : pq;
+        return {
+          kind: 'pastpaper', title: lesson.title, lessonId: lesson.id, subject: lesson.subject || '', track: lesson.track || '',
+          questionRef: pq.id, sourceLabel: mq.sourceLabel || PastPapers.sourceLabel(pq),
+          stepLabel: 'Past paper ' + (pp.index + 1) + ' of ' + pp.questions.length + ' · ' + (mq.sourceLabel || PastPapers.sourceLabel(pq)),
+          prompt: pq.prompt || '', marks: Number(pq.marks) || 1, questionType: mq.questionType || 'written',
+          keyPoints: (mq.keyPoints || []).map(function (k) { return { label: k.label || '', any: k.any || [], marks: 1 }; }),
+          model: mq.model || '', why: mq.why || '', reteach: mq.reteach || '', unit: mq.unit || '',
+          answer: mq.questionType === 'numeric' ? String(mq.answer != null ? mq.answer : '') + (mq.unit ? ' ' + mq.unit : '') : '',
+          paperTitle: mq.paperTitle || '', board: mq.board || '', code: mq.code || '', session: mq.session || '', year: mq.year || 0,
+          marksNote: mq.marksNote || '', examMarks: mq.examMarks || 0, real: !!mq.real, url: mq.url || '', markSchemeUrl: mq.markSchemeUrl || ''
+        };
+      }
       const retry = s.retry && s.retry.question ? s.retry : null;
       const isFinal = retry ? !!retry.final : s.stage === 'final';
       const stepsNow = Lesson.effectiveSteps(lesson, s);
@@ -1430,14 +1482,15 @@
         sessionId: active.id, mode: 'lesson', lessonId: lesson.id, title: lesson.title, subject: lesson.subject, level: lesson.level, levelLabel: lesson.levelLabel || Lesson.levelLabel(lesson.level), difficulty: lesson.difficulty || '', difficultyLabel: lesson.difficultyLabel || '', beyond: typeof lesson.beyond === 'boolean' ? lesson.beyond : false, beyondNote: lesson.beyondNote || '', specCodes: (lesson.specCodes || []).slice(), triple: typeof lesson.triple === 'boolean' ? lesson.triple : false, tripleLabel: lesson.tripleLabel || '', practical: typeof lesson.practical === 'boolean' ? lesson.practical : false, practicalLabel: lesson.practicalLabel || '', rich: typeof lesson.rich === 'boolean' ? lesson.rich : false, paper: typeof lesson.paper === 'number' ? lesson.paper : 0, paperLabel: lesson.paperLabel || '', paperTitle: lesson.paperTitle || '', caseStudy: typeof lesson.caseStudy === 'boolean' ? lesson.caseStudy : false, caseStudyName: lesson.caseStudyName || '', caseStudyLabel: lesson.caseStudyLabel || '', skills: typeof lesson.skills === 'boolean' ? lesson.skills : false, skillsLabel: lesson.skillsLabel || '', englishSubject: lesson.englishSubject || '', englishSubjectLabel: lesson.englishSubjectLabel || '',
         track: lesson.track || '', unit: lesson.unit || '', unitTitle: lesson.unitTitle || '', glossary: (lesson.glossary || []).slice(), specPoint: lesson.specPoint || '', spec: lesson.spec || '', trial: typeof lesson.trial === 'boolean' ? lesson.trial : null, examWindow: lesson.examWindow || '', trialLabel: lesson.trialLabel || '', trialNote: lesson.trialNote || '', tier: lesson.tier || '', tierLabel: lesson.tierLabel || '', core: typeof lesson.core === 'boolean' ? lesson.core : null, extension: typeof lesson.extension === 'boolean' ? lesson.extension : null, bold: typeof lesson.bold === 'boolean' ? lesson.bold : null, section: lesson.section || '', sectionTitle: lesson.sectionTitle || '',
         stage: s.stage, stageLabel: Lesson.stepLabelFor(s), stepNumber: prog.stepNumber, totalSteps: prog.totalSteps,
-        questionNumber: prog.questionNumber, questionTotal: prog.totalQuestions, hard: prog.hard,
+        questionNumber: prog.questionNumber, questionTotal: prog.totalQuestions, pathNumber: prog.pathNumber, pathTotal: prog.pathTotal, hard: prog.hard,
         expectedMin: prog.expectedMin, expectedLabel: prog.expectedLabel, mastery: prog.mastery,
         minQuestions: lesson.minQuestions || Lesson.targetQuestionsFor(lesson), drill: !!lesson.drill,
         stepIndex: s.stepIndex, tries: s.tries, maxTries: Lesson.MAX_TRIES, lastFeedback: s.lastFeedback ? clone(s.lastFeedback) : null,
         reminder: s.lastReminder || '', levelNote: s.levelNote || '', lessonHash: lesson.contentHash || '',
         reteachFirst: !!(s.reteachFirst && !s.reteachDone && s.stage === 'teach'), reteachDone: !!s.reteachDone,
         skippedSteps: s.skippedSteps || 0, reteachReminder: (s.reteachFirst && !s.reteachDone && firstStep && firstStep.question && firstStep.question.reteach) || '',
-        source: lesson.source || 'builtin', generator: lesson.generator || '', accuracyNote: lesson.accuracyNote || ''
+        source: lesson.source || 'builtin', generator: lesson.generator || '', accuracyNote: lesson.accuracyNote || '',
+        pastPaperStart: prog.pathStart, pastPaper: Lesson.pastPaperView(lesson, s)
       };
     }
     lessonPayloadForActive() {
@@ -1478,7 +1531,12 @@
       const t = nowMs(now);
       const pair = this._lessonForActive();
       const active = pair.active, lesson = pair.lesson;
+      if (active.lesson.stage === 'pastpaper') throw new Error('Answer the past paper questions first.');
       if (active.lesson.stage !== 'done') throw new Error('Finish the final check first.');
+      if (PastPapers) {
+        const pp = Lesson.ensurePastPaper(active.lesson, lesson);
+        if (pp.questions.length && pp.questions.some(function (q, i) { return !pp.state.results[i]; })) throw new Error('Answer all the past paper questions first.');
+      }
       const summary = Lesson.summary(active.lesson, lesson, t, 'completed');
       const record = Lesson.cleanHistoryRecord(Object.assign({}, summary, { id: active.id, studentName: active.studentName || this.studentName(), completed: true, endReason: 'completed' }));
       this.state.lessonSessions.push(record);

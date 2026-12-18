@@ -1,0 +1,290 @@
+/*
+ * Real past-paper questions: Spanish.
+ *
+ * All questions below are verbatim translation sentences from official
+ * Pearson Edexcel GCSE Spanish (1SP0) Paper 4F question papers and mark
+ * schemes (June 2019 and June 2022). The mark scheme for each translation
+ * uses a mark grid (meaning fully/partially communicated with accurate
+ * language); the keyPoints below turn the official example response and
+ * mark-scheme guidance into content points for point-by-point whiteboard
+ * marking, so marks may differ from a holistic examiner award.
+ */
+
+module.exports = {
+  questions: [
+    {
+      id: 'spa-1sp0-jun2019-q4a',
+      subject: 'spanish',
+      board: 'Edexcel',
+      code: '1SP0',
+      paperCode: '1SP0/4F',
+      session: 'Jun 2019',
+      year: 2019,
+      questionRef: 'Q4(a)',
+      paperTitle: 'Pearson Edexcel GCSE Spanish, Paper 4F: Writing in Spanish (Foundation) (1SP0/4F)',
+      url: 'https://qualifications.pearson.com/content/dam/pdf/GCSE/Spanish/2016/exam-materials/1SP0_4F_que_201908222.pdf',
+      markSchemeUrl: 'https://qualifications.pearson.com/content/dam/pdf/GCSE/Spanish/2016/exam-materials/1SP0_4F_rms_201908222.pdf',
+      prompt: 'Traduce las frases siguientes al español.\n(a) The planet is important. (2 marks)',
+      marks: 2,
+      questionType: 'written',
+      marksNote: 'Official mark scheme uses a 2-mark translation grid (meaning fully communicated with occasional errors). OnTask marks the key content points.',
+      keyPoints: [
+        { label: 'El planeta (the planet)', any: ['el planeta', 'planeta'] },
+        { label: 'es importante (is important)', any: ['es importante', 'resulta importante', 'es muy importante'] }
+      ],
+      minPoints: 2,
+      model: 'El planeta es importante.',
+      why: 'The official example response is “El planeta es importante”. The mark scheme awards 2 marks when the meaning is fully communicated with occasional errors.',
+      reteach: 'Start with “El planeta” (the planet), then add “es” and “importante”.',
+      topics: ['environment', 'medio ambiente', 'planet', 'ser estar', 'present tense', 'description'],
+      lessonIds: ['languages-spanish-ser-estar-gcse', 'spanish-course-theme-environment-1', 'spanish-course-theme-environment-2', 'spanish-course-recap-core-2']
+    },
+    {
+      id: 'spa-1sp0-jun2019-q4b',
+      subject: 'spanish',
+      board: 'Edexcel',
+      code: '1SP0',
+      paperCode: '1SP0/4F',
+      session: 'Jun 2019',
+      year: 2019,
+      questionRef: 'Q4(b)',
+      paperTitle: 'Pearson Edexcel GCSE Spanish, Paper 4F: Writing in Spanish (Foundation) (1SP0/4F)',
+      url: 'https://qualifications.pearson.com/content/dam/pdf/GCSE/Spanish/2016/exam-materials/1SP0_4F_que_201908222.pdf',
+      markSchemeUrl: 'https://qualifications.pearson.com/content/dam/pdf/GCSE/Spanish/2016/exam-materials/1SP0_4F_rms_201908222.pdf',
+      prompt: 'Traduce las frases siguientes al español.\n(b) There are a lot of problems. (2 marks)',
+      marks: 2,
+      questionType: 'written',
+      marksNote: 'Official mark scheme uses a 2-mark translation grid (meaning fully communicated with occasional errors). OnTask marks the key content points.',
+      keyPoints: [
+        { label: 'Hay (there are)', any: ['hay', 'existen'] },
+        { label: 'muchos problemas (a lot of problems)', any: ['muchos problemas', 'un montón de problemas', 'un monton de problemas', 'bastantes problemas'] }
+      ],
+      minPoints: 2,
+      model: 'Hay muchos problemas.',
+      why: 'The official example response is “Hay muchos problemas”. “Hay” expresses “there are” and “muchos problemas” means “a lot of problems”.',
+      reteach: 'Use “Hay” for “there are”, then add “muchos problemas”.',
+      topics: ['environment', 'medio ambiente', 'problems', 'hay', 'present tense'],
+      lessonIds: ['spanish-course-theme-environment-1', 'spanish-course-theme-environment-2', 'spanish-course-a01-present-ar-participar', 'spanish-course-recap-core-2']
+    },
+    {
+      id: 'spa-1sp0-jun2019-q4c',
+      subject: 'spanish',
+      board: 'Edexcel',
+      code: '1SP0',
+      paperCode: '1SP0/4F',
+      session: 'Jun 2019',
+      year: 2019,
+      questionRef: 'Q4(c)',
+      paperTitle: 'Pearson Edexcel GCSE Spanish, Paper 4F: Writing in Spanish (Foundation) (1SP0/4F)',
+      url: 'https://qualifications.pearson.com/content/dam/pdf/GCSE/Spanish/2016/exam-materials/1SP0_4F_que_201908222.pdf',
+      markSchemeUrl: 'https://qualifications.pearson.com/content/dam/pdf/GCSE/Spanish/2016/exam-materials/1SP0_4F_rms_201908222.pdf',
+      prompt: 'Traduce las frases siguientes al español.\n(c) I ride a bicycle and recycle the rubbish. (2 marks)',
+      marks: 2,
+      questionType: 'written',
+      marksNote: 'Official mark scheme uses a 2-mark translation grid (meaning fully communicated with occasional errors). OnTask marks the two clauses as key content points.',
+      keyPoints: [
+        { label: 'Monto en bicicleta / voy en bicicleta (I ride a bicycle)', any: ['monto en bicicleta', 'voy en bicicleta', 'monto bicicleta', 'uso la bicicleta', 'cojo la bicicleta', 'viajo en bicicleta'] },
+        { label: 'reciclo la basura (recycle the rubbish)', any: ['reciclo la basura', 'reciclamos la basura', 'reciclo basura', 'reciclo los residuos', 'separo la basura', 'reciclar la basura'] }
+      ],
+      minPoints: 2,
+      model: 'Monto en bicicleta y reciclo la basura.',
+      why: 'The official example response is “Monto en bicicleta y reciclo la basura”. Both actions need to be communicated clearly.',
+      reteach: 'Use “Monto en bicicleta” for “I ride a bicycle”, then link the second action with “y” and “reciclo la basura”.',
+      topics: ['environment', 'medio ambiente', 'recycling', 'bicycle', 'present tense', 'daily routine'],
+      lessonIds: ['spanish-course-theme-environment-1', 'spanish-course-theme-environment-2', 'spanish-present-ar-ks3', 'spanish-course-a01-present-ar-participar']
+    },
+    {
+      id: 'spa-1sp0-jun2019-q4d',
+      subject: 'spanish',
+      board: 'Edexcel',
+      code: '1SP0',
+      paperCode: '1SP0/4F',
+      session: 'Jun 2019',
+      year: 2019,
+      questionRef: 'Q4(d)',
+      paperTitle: 'Pearson Edexcel GCSE Spanish, Paper 4F: Writing in Spanish (Foundation) (1SP0/4F)',
+      url: 'https://qualifications.pearson.com/content/dam/pdf/GCSE/Spanish/2016/exam-materials/1SP0_4F_que_201908222.pdf',
+      markSchemeUrl: 'https://qualifications.pearson.com/content/dam/pdf/GCSE/Spanish/2016/exam-materials/1SP0_4F_rms_201908222.pdf',
+      prompt: 'Traduce las frases siguientes al español.\n(d) At home I save water; it’s very easy. (3 marks)',
+      marks: 3,
+      questionType: 'written',
+      marksNote: 'Official mark scheme uses a 3-mark translation grid (full meaning plus accurate vocabulary and structures). OnTask marks the three content points.',
+      keyPoints: [
+        { label: 'En casa / en mi casa (at home)', any: ['en casa', 'en mi casa'] },
+        { label: 'ahorro el agua (save water)', any: ['ahorro el agua', 'ahorro agua', 'ahorramos el agua', 'ahorramos agua', 'no gasto mucha agua'] },
+        { label: 'es muy fácil (it’s very easy)', any: ['es muy fácil', 'es muy facil', 'es fácil', 'es facil', 'resulta muy fácil', 'resulta muy facil'] }
+      ],
+      minPoints: 3,
+      model: 'En casa ahorro el agua; es muy fácil.',
+      why: 'The mark scheme awards 3 marks when the meaning is fully communicated and vocabulary and structures are accurate. The sentence needs “at home”, “save water” and “it’s very easy”.',
+      reteach: 'Build it in three parts: “En casa” + “ahorro el agua” + “es muy fácil”.',
+      topics: ['environment', 'medio ambiente', 'water', 'home', 'house', 'present tense', 'daily routine'],
+      lessonIds: ['spanish-course-theme-environment-1', 'spanish-course-theme-house-home-1', 'spanish-course-theme-daily-routines-1', 'spanish-present-ar-ks3']
+    },
+    {
+      id: 'spa-1sp0-jun2019-q4e',
+      subject: 'spanish',
+      board: 'Edexcel',
+      code: '1SP0',
+      paperCode: '1SP0/4F',
+      session: 'Jun 2019',
+      year: 2019,
+      questionRef: 'Q4(e)',
+      paperTitle: 'Pearson Edexcel GCSE Spanish, Paper 4F: Writing in Spanish (Foundation) (1SP0/4F)',
+      url: 'https://qualifications.pearson.com/content/dam/pdf/GCSE/Spanish/2016/exam-materials/1SP0_4F_que_201908222.pdf',
+      markSchemeUrl: 'https://qualifications.pearson.com/content/dam/pdf/GCSE/Spanish/2016/exam-materials/1SP0_4F_rms_201908222.pdf',
+      prompt: 'Traduce las frases siguientes al español.\n(e) Yesterday, I had a shower because it uses less water. (3 marks)',
+      marks: 3,
+      questionType: 'written',
+      marksNote: 'Official mark scheme uses a 3-mark translation grid (full meaning plus accurate vocabulary and structures). OnTask marks the three content points.',
+      keyPoints: [
+        { label: 'Ayer me duché (yesterday I had a shower)', any: ['ayer me duché', 'ayer me duche', 'ayer tomé una ducha', 'ayer tome una ducha', 'me duché ayer', 'me duche ayer'] },
+        { label: 'porque (because)', any: ['porque', 'ya que', 'puesto que', 'dado que'] },
+        { label: 'gasta/usa menos agua (it uses less water)', any: ['gasta menos agua', 'usa menos agua', 'consume menos agua', 'utiliza menos agua', 'necesita menos agua', 'menos agua'] }
+      ],
+      minPoints: 3,
+      model: 'Ayer me duché porque gasta menos agua.',
+      why: 'The mark scheme awards 3 marks when the meaning is fully communicated and vocabulary and structures are accurate. Use the preterite for “yesterday” and a reason with “porque”.',
+      reteach: 'Start with the past action “Ayer me duché”, add “porque”, then give the reason “gasta menos agua”.',
+      topics: ['preterite', 'past tense', 'environment', 'water', 'daily routine', 'routines', 'time expressions'],
+      lessonIds: ['languages-spanish-preterite-gcse', 'spanish-course-theme-daily-routines-2', 'spanish-course-theme-environment-2', 'spanish-course-theme-time-expressions-1']
+    },
+    {
+      id: 'spa-1sp0-jun2022-q4a',
+      subject: 'spanish',
+      board: 'Edexcel',
+      code: '1SP0',
+      paperCode: '1SP0/4F',
+      session: 'Jun 2022',
+      year: 2022,
+      questionRef: 'Q4(a)',
+      paperTitle: 'Pearson Edexcel GCSE Spanish, Paper 4F: Writing in Spanish (Foundation) (1SP0/4F)',
+      url: 'https://qualifications.pearson.com/content/dam/pdf/GCSE/Spanish/2016/exam-materials/1sp0-4f-que-20220618.pdf',
+      markSchemeUrl: 'https://qualifications.pearson.com/content/dam/pdf/GCSE/Spanish/2016/exam-materials/1sp0-4f-rms-20220825.pdf',
+      prompt: 'Traduce las frases siguientes al español:\n(a) I have many friends. (2 marks)',
+      marks: 2,
+      questionType: 'written',
+      marksNote: 'Official mark scheme uses a 2-mark translation grid (meaning fully communicated with occasional errors). OnTask marks the key content points.',
+      keyPoints: [
+        { label: 'Tengo (I have)', any: ['tengo', 'tengo yo'] },
+        { label: 'muchos amigos (many friends)', any: ['muchos amigos', 'unos cuantos amigos', 'muchísimos amigos', 'muchisimos amigos', 'bastantes amigos'] }
+      ],
+      minPoints: 2,
+      model: 'Tengo muchos amigos.',
+      why: 'The official example response is “Tengo muchos amigos”. Use the present tense of “tener” and “muchos amigos”.',
+      reteach: '“I have” is “Tengo”, and “many friends” is “muchos amigos”.',
+      topics: ['friends', 'family', 'present tense', 'tener', 'descriptions'],
+      lessonIds: ['spanish-course-theme-family-friends-1', 'spanish-course-theme-family-friends-2', 'spanish-present-ar-ks3', 'spanish-course-a01-present-ar-participar']
+    },
+    {
+      id: 'spa-1sp0-jun2022-q4b',
+      subject: 'spanish',
+      board: 'Edexcel',
+      code: '1SP0',
+      paperCode: '1SP0/4F',
+      session: 'Jun 2022',
+      year: 2022,
+      questionRef: 'Q4(b)',
+      paperTitle: 'Pearson Edexcel GCSE Spanish, Paper 4F: Writing in Spanish (Foundation) (1SP0/4F)',
+      url: 'https://qualifications.pearson.com/content/dam/pdf/GCSE/Spanish/2016/exam-materials/1sp0-4f-que-20220618.pdf',
+      markSchemeUrl: 'https://qualifications.pearson.com/content/dam/pdf/GCSE/Spanish/2016/exam-materials/1sp0-4f-rms-20220825.pdf',
+      prompt: 'Traduce las frases siguientes al español:\n(b) I always play football with Roberto. (2 marks)',
+      marks: 2,
+      questionType: 'written',
+      marksNote: 'Official mark scheme uses a 2-mark translation grid (meaning fully communicated with occasional errors). OnTask marks the key content points.',
+      keyPoints: [
+        { label: 'Siempre juego al fútbol (I always play football)', any: ['siempre juego al fútbol', 'siempre juego al futbol', 'siempre juego fútbol', 'siempre juego futbol', 'juego siempre al fútbol', 'juego siempre al futbol'] },
+        { label: 'con Roberto (with Roberto)', any: ['con roberto'] }
+      ],
+      minPoints: 2,
+      model: 'Siempre juego al fútbol con Roberto.',
+      why: 'The official example response is “Siempre juego al fútbol con Roberto”. Remember “jugar al fútbol” and “con” for “with”.',
+      reteach: 'Put the frequency word “siempre” first, then “juego al fútbol”, then “con Roberto”.',
+      topics: ['free time', 'hobbies', 'sports', 'football', 'present tense', 'frequency'],
+      lessonIds: ['spanish-course-theme-hobbies-1', 'spanish-course-theme-hobbies-2', 'spanish-course-a04-spotting-stem-changing-verbs', 'spanish-course-a05-stem-changing-verbs-practice']
+    },
+    {
+      id: 'spa-1sp0-jun2022-q4c',
+      subject: 'spanish',
+      board: 'Edexcel',
+      code: '1SP0',
+      paperCode: '1SP0/4F',
+      session: 'Jun 2022',
+      year: 2022,
+      questionRef: 'Q4(c)',
+      paperTitle: 'Pearson Edexcel GCSE Spanish, Paper 4F: Writing in Spanish (Foundation) (1SP0/4F)',
+      url: 'https://qualifications.pearson.com/content/dam/pdf/GCSE/Spanish/2016/exam-materials/1sp0-4f-que-20220618.pdf',
+      markSchemeUrl: 'https://qualifications.pearson.com/content/dam/pdf/GCSE/Spanish/2016/exam-materials/1sp0-4f-rms-20220825.pdf',
+      prompt: 'Traduce las frases siguientes al español:\n(c) He is funny and very nice. (2 marks)',
+      marks: 2,
+      questionType: 'written',
+      marksNote: 'Official mark scheme uses a 2-mark translation grid (meaning fully communicated with occasional errors). OnTask marks the key content points.',
+      keyPoints: [
+        { label: 'Es divertido (he is funny)', any: ['es divertido', 'es gracioso', 'él es divertido', 'el es divertido', 'él es gracioso', 'el es gracioso'] },
+        { label: 'muy simpático (very nice)', any: ['muy simpático', 'muy simpatico', 'muy amable', 'muy agradable'] }
+      ],
+      minPoints: 2,
+      model: 'Es divertido y muy simpático.',
+      why: 'The official example response is “Es divertido y muy simpático”. “Es” means “he is”, and “muy simpático” means “very nice”.',
+      reteach: 'Use “Es” for “he is”, then give two descriptions joined by “y”: “divertido” and “muy simpático”.',
+      topics: ['friends', 'descriptions', 'personality', 'ser estar', 'adjectives', 'family'],
+      lessonIds: ['spanish-course-theme-family-friends-1', 'spanish-course-theme-role-models-1', 'languages-spanish-ser-estar-gcse', 'spanish-course-a06-giving-opinions']
+    },
+    {
+      id: 'spa-1sp0-jun2022-q4d',
+      subject: 'spanish',
+      board: 'Edexcel',
+      code: '1SP0',
+      paperCode: '1SP0/4F',
+      session: 'Jun 2022',
+      year: 2022,
+      questionRef: 'Q4(d)',
+      paperTitle: 'Pearson Edexcel GCSE Spanish, Paper 4F: Writing in Spanish (Foundation) (1SP0/4F)',
+      url: 'https://qualifications.pearson.com/content/dam/pdf/GCSE/Spanish/2016/exam-materials/1sp0-4f-que-20220618.pdf',
+      markSchemeUrl: 'https://qualifications.pearson.com/content/dam/pdf/GCSE/Spanish/2016/exam-materials/1sp0-4f-rms-20220825.pdf',
+      prompt: 'Traduce las frases siguientes al español:\n(d) On Saturdays we watch films at my house. (3 marks)',
+      marks: 3,
+      questionType: 'written',
+      marksNote: 'Official mark scheme uses a 3-mark translation grid (full meaning plus accurate vocabulary and structures). OnTask marks the three content points.',
+      keyPoints: [
+        { label: 'Los sábados (on Saturdays)', any: ['los sábados', 'los sabados', 'cada sábado', 'cada sabado'] },
+        { label: 'vemos películas (we watch films)', any: ['vemos películas', 'vemos peliculas', 'miramos películas', 'miramos peliculas', 'vemos una película', 'vemos una pelicula'] },
+        { label: 'en mi casa (at my house)', any: ['en mi casa', 'en casa'] }
+      ],
+      minPoints: 3,
+      model: 'Los sábados vemos películas en mi casa.',
+      why: 'The mark scheme awards 3 marks when the meaning is fully communicated and vocabulary and structures are accurate. Use “los sábados” for a regular routine and “vemos” for “we watch”.',
+      reteach: 'Say when first (“Los sábados”), then what you do (“vemos películas”), then where (“en mi casa”).',
+      topics: ['free time', 'hobbies', 'house', 'home', 'present tense', 'daily routine', 'routines', 'films'],
+      lessonIds: ['spanish-course-theme-hobbies-1', 'spanish-course-theme-hobbies-2', 'spanish-course-theme-house-home-1', 'spanish-course-theme-daily-routines-1', 'spanish-present-ar-ks3']
+    },
+    {
+      id: 'spa-1sp0-jun2022-q4e',
+      subject: 'spanish',
+      board: 'Edexcel',
+      code: '1SP0',
+      paperCode: '1SP0/4F',
+      session: 'Jun 2022',
+      year: 2022,
+      questionRef: 'Q4(e)',
+      paperTitle: 'Pearson Edexcel GCSE Spanish, Paper 4F: Writing in Spanish (Foundation) (1SP0/4F)',
+      url: 'https://qualifications.pearson.com/content/dam/pdf/GCSE/Spanish/2016/exam-materials/1sp0-4f-que-20220618.pdf',
+      markSchemeUrl: 'https://qualifications.pearson.com/content/dam/pdf/GCSE/Spanish/2016/exam-materials/1sp0-4f-rms-20220825.pdf',
+      prompt: 'Traduce las frases siguientes al español:\n(e) Last week we went to the cinema near the sports centre. (3 marks)',
+      marks: 3,
+      questionType: 'written',
+      marksNote: 'Official mark scheme uses a 3-mark translation grid (full meaning plus accurate vocabulary and structures). OnTask marks the three content points.',
+      keyPoints: [
+        { label: 'La semana pasada fuimos (last week we went)', any: ['la semana pasada fuimos', 'fuimos la semana pasada', 'la semana pasada hemos ido', 'la semana pasada viajamos'] },
+        { label: 'al cine (to the cinema)', any: ['al cine', 'cine'] },
+        { label: 'cerca del polideportivo (near the sports centre)', any: ['cerca del polideportivo', 'cerca del gimnasio', 'junto al polideportivo', 'al lado del polideportivo', 'próximo al polideportivo', 'proximo al polideportivo'] }
+      ],
+      minPoints: 3,
+      model: 'La semana pasada fuimos al cine cerca del polideportivo.',
+      why: 'The mark scheme awards 3 marks when the meaning is fully communicated and vocabulary and structures are accurate. Use the preterite “fuimos” for “we went” and “cerca de” for “near”.',
+      reteach: 'Use “La semana pasada fuimos al cine”, then add “cerca del polideportivo”.',
+      topics: ['preterite', 'past tense', 'free time', 'hobbies', 'town', 'time expressions', 'cinema'],
+      lessonIds: ['languages-spanish-preterite-gcse', 'spanish-course-theme-hobbies-1', 'spanish-course-theme-time-expressions-1', 'spanish-course-theme-travel-1', 'spanish-course-b05-article-last-christmas-preterite']
+    }
+  ]
+};

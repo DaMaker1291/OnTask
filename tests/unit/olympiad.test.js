@@ -1,3 +1,4 @@
+const PP = require('./past-paper-helpers');
 'use strict';
 /*
  * Round 7/8 olympiad tests: syllabus structure, all 126 olympiad lessons parse,
@@ -38,6 +39,7 @@ function playLesson(e, lesson, startAt) {
       const q = Lesson.currentQuestion(s, e.getLessonById(lesson.id));
       e.submitLessonAnswer(Lesson.displayAnswer(q), tick());
     } else if (s.stage === 'feedback' || s.stage === 'finalFeedback') e.advanceLesson(tick());
+    else if (s.stage === 'pastpaper') PP.playPastPaper(e, lesson.id, tick);
     else break;
   }
   return e.finishLesson(tick());

@@ -1,3 +1,4 @@
+const PP = require('./past-paper-helpers');
 'use strict';
 /*
  * Round 8: full AQA GCSE Geography (8035) January trial mastery course.
@@ -58,6 +59,7 @@ function play(e, lessonId, startAt, opts) {
       continue;
     }
     if (s.stage === 'feedback' || s.stage === 'finalFeedback') { e.advanceLesson(tick()); continue; }
+    if (s.stage === 'pastpaper') { PP.playPastPaper(e, l.id, tick); continue; }
     throw new Error('Unexpected lesson stage: ' + s.stage);
   }
   const s = e.state.activeSession ? e.state.activeSession.lesson : null;

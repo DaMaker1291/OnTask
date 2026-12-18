@@ -5,9 +5,9 @@
  * Works with the built-in bank and with custom teacher/parent lessons.
  */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('./lesson-bank'), require('./teaching'));
-  else root.OnTaskLesson = factory(root.OnTaskLessonBank, root.OnTaskTeaching);
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (bank, Teaching) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./lesson-bank'), require('./teaching'), require('./past-papers'));
+  else root.OnTaskLesson = factory(root.OnTaskLessonBank, root.OnTaskTeaching, root.OnTaskPastPapers);
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (bank, Teaching, PastPapers) {
   'use strict';
 
   const LEVELS = bank ? bank.LEVELS : ['KS3', 'GCSE', 'A'];
@@ -589,13 +589,47 @@
     return out;
   }
 
-  function totalSteps(lesson, session) {
+  function pastPaperCount(lesson, session) {
+    if (!PastPapers) return 0;
+    if (session && session.pastPaper && Number.isFinite(Number(session.pastPaper.total)) && Number(session.pastPaper.total) > 0) return Number(session.pastPaper.total);
+    try { return PastPapers.questionsForLesson(lesson).length; } catch (e) { return 0; }
+  }
+  function baseTotalSteps(lesson, session) {
     // Each mastery cycle adds two new questions plus a new final check.
     return ((lesson && lesson.steps ? lesson.steps.length : 0) + 1) + 3 * ((session && session.cycle) || 0);
   }
+  function totalSteps(lesson, session) {
+    // Lesson questions only. Past paper questions are additional steps shown in the
+    // progress path after these, but they do not change the mastery question total.
+    return baseTotalSteps(lesson, session);
+  }
+  function pathProgress(lesson, session) {
+    const base = baseTotalSteps(lesson, session);
+    const ppN = pastPaperCount(lesson, session);
+    const pathTotal = base + ppN;
+    let pathNumber;
+    if (session.stage === 'pastpaper') {
+      const idx = Math.max(0, Math.min(Math.max(0, ppN - 1), Math.round(Number(session.pastPaper && session.pastPaper.index) || 0)));
+      pathNumber = base + idx + 1;
+    } else if (session.stage === 'done') {
+      pathNumber = pathTotal;
+    } else {
+      pathNumber = Math.min(pathTotal, currentStepNumber(session, lesson));
+    }
+    return { pathNumber: Math.max(1, Math.min(pathTotal, pathNumber)), pathTotal: pathTotal, pathStart: base };
+  }
+  function ensurePastPaper(session, lesson) {
+    if (!session.pastPaper || typeof session.pastPaper !== 'object') session.pastPaper = { index: 0, results: [], attempts: 0, done: false, total: 0 };
+    const pp = session.pastPaper;
+    if (!Array.isArray(pp.results)) pp.results = [];
+    const questions = PastPapers ? PastPapers.questionsForLesson(lesson) : [];
+    pp.total = questions.length;
+    pp.index = Math.max(0, Math.min(Math.max(0, questions.length - 1), Math.round(Number(pp.index) || 0)));
+    return { state: pp, questions: questions, index: pp.index, question: questions[pp.index] || null };
+  }
   function currentStepNumber(session, lesson) {
     const total = totalSteps(lesson, session);
-    if (session.stage === 'final' || session.stage === 'finalFeedback' || session.stage === 'done' || session.stage === 'recap') return total;
+    if (session.stage === 'final' || session.stage === 'finalFeedback' || session.stage === 'done' || session.stage === 'recap' || session.stage === 'pastpaper') return total;
     const n = effectiveSteps(lesson, session).length;
     const number = (session.stepIndex || 0) + 1 + ((session.cycle) || 0);
     return Math.max(1, Math.min(total, Math.min(n + 1 + ((session.cycle) || 0), number)));
@@ -607,6 +641,11 @@
     if (session.stage === 'recap') return 'Recap';
     if (session.stage === 'final') return session.tries > 0 ? 'Final check: try again' : 'Final check';
     if (session.stage === 'finalFeedback') return 'Final check marked';
+    if (session.stage === 'pastpaper') {
+      const n = (session.pastPaper && session.pastPaper.total) || 0;
+      const i = (session.pastPaper && session.pastPaper.index) || 0;
+      return 'Past paper ' + (i + 1) + (n ? ' of ' + n : '');
+    }
     return 'Complete';
   }
   function currentQuestion(session, lesson) {
@@ -616,7 +655,7 @@
     return null;
   }
   function currentStep(session, lesson) {
-    if (session.stepIndex == null || session.stage === 'recap' || session.stage === 'final' || session.stage === 'finalFeedback' || session.stage === 'done') return null;
+    if (session.stepIndex == null || session.stage === 'recap' || session.stage === 'final' || session.stage === 'finalFeedback' || session.stage === 'pastpaper' || session.stage === 'done') return null;
     return effectiveSteps(lesson, session)[session.stepIndex] || null;
   }
   function questionHard(session, lesson) {
@@ -628,9 +667,11 @@
   function progressInfo(session, lesson) {
     const total = totalSteps(lesson, session);
     const number = currentStepNumber(session, lesson);
+    const pp = pathProgress(lesson, session);
     const mastery = masteryStatus(session, lesson);
     return {
       questionNumber: number, totalQuestions: total, stepNumber: number, totalSteps: total,
+      pathNumber: pp.pathNumber, pathTotal: pp.pathTotal, pathStart: pp.pathStart,
       hard: questionHard(session, lesson), expectedMin: lesson ? lesson.estimatedMin : 25,
       expectedLabel: '20–30 min expected', mastery: mastery
     };
@@ -657,7 +698,8 @@
       topicInput: str(o.topic, 200), retry: null, retryWrong: 0, diagnosisCount: 0, teachBack: null,
       reteachFirst: !!o.reteachFirst, reteachDone: false, skippedSteps: 0, goBackTeach: false,
       targetQuestions: target, expectedMin: lesson.estimatedMin || (target >= MIN_DRILL_QUESTIONS ? 30 : 20),
-      extraSteps: [], finalQuestion: null, questionLog: [], cycle: 0, mastery: null
+      extraSteps: [], finalQuestion: null, questionLog: [], cycle: 0, mastery: null,
+      pastPaper: null
     };
   }
 
@@ -892,7 +934,9 @@
           const status = masteryStatus(session, lesson);
           session.mastery = status;
           if (status.met) {
-            session.stage = 'done';
+            const ppQuestions = PastPapers ? PastPapers.questionsForLesson(lesson) : [];
+            session.pastPaper = { index: 0, results: [], attempts: 0, done: false, total: ppQuestions.length };
+            session.stage = 'pastpaper';
           } else {
             // Not at mastery yet: give new questions on the missed points and keep going.
             const ext = buildMasteryExtension(lesson, session);
@@ -919,9 +963,54 @@
       return { stage: session.stage };
     }
     if (stage === 'recap') { session.stage = 'final'; session.tries = 0; session.lastReminder = ''; session.lastFeedback = null; return { stage: session.stage }; }
+    if (stage === 'pastpaper') {
+      const ctx = ensurePastPaper(session, lesson);
+      const res = ctx.state.results[ctx.index];
+      if (!res) throw new Error('Answer the past paper question first.');
+      if (ctx.index + 1 < ctx.questions.length) {
+        ctx.state.index = ctx.index + 1;
+        ctx.state.done = false;
+        session.stage = 'pastpaper';
+      } else {
+        ctx.state.done = true;
+        session.stage = 'done';
+      }
+      return { stage: session.stage };
+    }
     return { stage: session.stage };
   }
 
+  function pastPaperSummary(session, lesson) {
+    if (!PastPapers) return { total: 0, attempted: 0, awarded: 0, maxMarks: 0, questions: [] };
+    const ctx = ensurePastPaper(session, lesson);
+    const results = ctx.state.results || [];
+    const questions = ctx.questions.map(function (q, i) {
+      const r = results[i];
+      return {
+        id: q.id, number: i + 1, real: !!q.real, sourceLabel: PastPapers.sourceLabel(q), prompt: str(q.prompt, 400),
+        marks: Number(q.marks) || 1, attempted: !!r, awarded: r ? Number(r.awarded) || 0 : 0, total: r ? Number(r.total) || 0 : 0,
+        correct: !!(r && r.correct), attempts: r ? Number(r.attempts) || 1 : 0
+      };
+    });
+    const attempted = questions.filter(function (x) { return x.attempted; }).length;
+    return {
+      total: questions.length, attempted: attempted, done: !!ctx.state.done,
+      awarded: questions.reduce(function (s, x) { return s + x.awarded; }, 0),
+      maxMarks: questions.reduce(function (s, x) { return s + x.total; }, 0),
+      questions: questions
+    };
+  }
+  function pastPaperView(lesson, session) {
+    if (!PastPapers) return null;
+    const ctx = ensurePastPaper(session, lesson);
+    const res = ctx.state.results[ctx.index] || null;
+    return {
+      total: ctx.questions.length, index: ctx.index, number: ctx.index + 1, done: !!ctx.state.done,
+      attempted: !!res, current: ctx.question ? PastPapers.viewQuestion(ctx.question) : null,
+      result: res ? clone(res) : null,
+      questions: pastPaperSummary(session, lesson).questions
+    };
+  }
   function summary(session, lesson, now, endReason) {
     const t = nowMs(now);
     const seconds = Math.max(0, Math.round((t - session.startedAt) / 1000));
@@ -941,8 +1030,9 @@
       firstTryCorrect: session.firstTryCorrect, reteachCount: session.reteachCount, diagnosisCount: session.diagnosisCount || 0,
       recoveredCount: (function () { const by = {}; let n = 0; (session.attempts || []).forEach(function (a) { const k = (a.stepIndex) + '|' + (a.final ? 'f' : 's'); if (!a.correct) by[k] = true; else if (by[k] && !a.retry) { n += 1; by[k] = false; } }); return n; })(),
       teachBack: session.teachBack || null,
-      learned: learnedTitles.concat(['Recap', 'Final check']).slice(0, 24),
+      learned: learnedTitles.concat(['Recap', 'Final check', 'Past paper questions']).slice(0, 24),
       recapPoints: (lesson.recap && lesson.recap.points) || [],
+      pastPaper: pastPaperSummary(session, lesson),
       attempts: session.attempts.slice(), results: session.results.slice()
     };
   }
@@ -988,7 +1078,25 @@
       recoveredCount: Math.max(0, Math.round(Number(s.recoveredCount) || 0)), diagnosisCount: Math.max(0, Math.round(Number(s.diagnosisCount) || 0)), teachBack: s.teachBack && typeof s.teachBack === 'object' ? { ok: !!s.teachBack.ok, summary: str(s.teachBack.summary, 400) } : null,
       learned: (Array.isArray(s.learned) ? s.learned : []).map(function (x) { return str(x, 160); }).filter(Boolean).slice(0, 12),
       recapPoints: (Array.isArray(s.recapPoints) ? s.recapPoints : []).map(function (x) { return str(x, 300); }).filter(Boolean).slice(0, 8),
+      pastPaper: cleanPastPaperRecord(s.pastPaper),
       attempts: (Array.isArray(s.attempts) ? s.attempts : []).slice(0, 100)
+    };
+  }
+  function cleanPastPaperRecord(p) {
+    if (!p || typeof p !== 'object') return { total: 0, attempted: 0, awarded: 0, maxMarks: 0, done: false, questions: [] };
+    const qs = (Array.isArray(p.questions) ? p.questions : []).slice(0, 8).map(function (x) {
+      const q = x || {};
+      return {
+        id: str(q.id, 100), number: Math.max(1, Math.round(Number(q.number) || 1)), real: !!q.real, sourceLabel: str(q.sourceLabel, 160),
+        prompt: str(q.prompt, 300), marks: Math.max(1, Math.round(Number(q.marks) || 1)), attempted: !!q.attempted,
+        awarded: Math.max(0, Math.round(Number(q.awarded) || 0)), total: Math.max(0, Math.round(Number(q.total) || 0)),
+        correct: !!q.correct, attempts: Math.max(0, Math.round(Number(q.attempts) || 0))
+      };
+    });
+    return {
+      total: Math.max(0, Math.round(Number(p.total) || qs.length)), attempted: Math.max(0, Math.round(Number(p.attempted) || 0)),
+      awarded: Math.max(0, Math.round(Number(p.awarded) || 0)), maxMarks: Math.max(0, Math.round(Number(p.maxMarks) || 0)),
+      done: !!p.done, questions: qs
     };
   }
 
@@ -1000,7 +1108,8 @@
     MIN_NORMAL_QUESTIONS: MIN_NORMAL_QUESTIONS, MIN_DRILL_QUESTIONS: MIN_DRILL_QUESTIONS, MASTERY_OVERALL: MASTERY_OVERALL, MASTERY_STREAK: MASTERY_STREAK,
     isDrillLesson: isDrillLesson, minQuestionsFor: minQuestionsFor, targetQuestionsFor: targetQuestionsFor, masteryStatus: masteryStatus,
     effectiveSteps: effectiveSteps, finalQuestionFor: finalQuestionFor, lessonForSession: lessonForSession, progressInfo: progressInfo, questionHard: questionHard,
-    totalSteps: totalSteps, currentStepNumber: currentStepNumber, stepLabelFor: stepLabelFor, currentQuestion: currentQuestion, currentStep: currentStep,
+    totalSteps: totalSteps, baseTotalSteps: baseTotalSteps, pastPaperCount: pastPaperCount, pathProgress: pathProgress, currentStepNumber: currentStepNumber, stepLabelFor: stepLabelFor, currentQuestion: currentQuestion, currentStep: currentStep,
+    ensurePastPaper: ensurePastPaper, pastPaperSummary: pastPaperSummary, pastPaperView: pastPaperView, cleanPastPaperRecord: cleanPastPaperRecord,
     createSession: createSession, markAnswer: markAnswer, submitAnswer: submitAnswer, advance: advance, summary: summary, cleanHistoryRecord: cleanHistoryRecord,
     displayAnswer: displayAnswer, diagnose: diagnose, teachBackCheck: teachBackCheck
   };

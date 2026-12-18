@@ -1,3 +1,4 @@
+const PP = require('./past-paper-helpers');
 'use strict';
 /*
  * Round 4 full-session lessons: minimum question counts, mixed types, harder
@@ -63,6 +64,7 @@ function play(e, startInput, startAt, opts) {
       continue;
     }
     if (s.stage === 'feedback' || s.stage === 'finalFeedback') { e.advanceLesson(tick()); continue; }
+    if (s.stage === 'pastpaper') { PP.playPastPaper(e, l.id, tick); continue; }
     throw new Error('Unexpected lesson stage: ' + s.stage);
   }
   const s = e.state.activeSession ? e.state.activeSession.lesson : null;

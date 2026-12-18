@@ -1,3 +1,4 @@
+const PP = require('./past-paper-helpers');
 'use strict';
 /*
  * Round 8 BIO generator tests: all six procedural families (number bases,
@@ -105,6 +106,7 @@ test('BIO generated lessons run end to end in the engine for every family', () =
         const q = Lesson.currentQuestion(s, l);
         e.submitLessonAnswer(Lesson.displayAnswer(q), t += 1000);
       } else if (s.stage === 'feedback' || s.stage === 'finalFeedback') e.advanceLesson(t += 1000);
+      else if (s.stage === 'pastpaper') PP.playPastPaper(e, l.id, () => (t += 1000));
       else break;
     }
     if (e.state.activeSession) {

@@ -46,7 +46,7 @@
       ink: ink ? { image: clean(ink.image, 1600000), strokes: Math.max(0, Math.round(Number(ink.strokes) || 0)), width: Math.max(0, Math.round(Number(ink.width) || 0)), height: Math.max(0, Math.round(Number(ink.height) || 0)), provided: true } : null,
       recognition: recognition,
       prompt: clean(o.prompt, 2000), title: clean(o.title, 160) || 'Whiteboard answer', subject: clean(o.subject, 60), track: clean(o.track, 10),
-      questionRef: clean(o.questionRef, 120), paperId: clean(o.paperId, 80), lessonId: clean(o.lessonId, 80), kind: o.kind === 'mock' ? 'mock' : 'lesson'
+      questionRef: clean(o.questionRef, 120), paperId: clean(o.paperId, 80), lessonId: clean(o.lessonId, 80), kind: o.kind === 'mock' ? 'mock' : (o.kind === 'pastpaper' ? 'pastpaper' : 'lesson')
     };
     if (!text) {
       return { ok: false, marked: false, needsTyped: true, needsText: true, gap: rc ? GAP : GAP, record: null, fallbacks: recognitionInfo().fallbacks, draft: base };
@@ -66,6 +66,57 @@
           model: marked.expected || '', retry: true
         })
       };
+    }
+    if (o.kind === 'pastpaper') {
+      const pq = o.pastPaperQuestion;
+      if (!pq) return { ok: false, marked: false, error: 'The past paper question was not found.' };
+      const sourceLabel = clean(pq.sourceLabel || pq.fullSourceLabel || (pq.real ? ([pq.board, pq.code, pq.session, pq.questionRef].filter(Boolean).join(', ')) : 'Original exam-style'), 240);
+      const pqBase = Object.assign({}, base, {
+        kind: 'pastpaper', pastPaperId: clean(pq.id, 100), real: !!pq.real, sourceLabel: sourceLabel,
+        board: clean(pq.board, 30), code: clean(pq.code, 30), paperCode: clean(pq.paperCode, 40), session: clean(pq.session, 40),
+        year: Math.max(0, Math.round(Number(pq.year) || 0)), questionRef: clean(pq.questionRef, 40), paperTitle: clean(pq.paperTitle, 240),
+        marksNote: clean(pq.marksNote, 500), examMarks: Math.max(0, Math.round(Number(pq.examMarks) || 0))
+      });
+      if (pq.questionType === 'numeric' || pq.type === 'numeric') {
+        const nq = Lesson.normalizeQuestion({ type: 'numeric', prompt: pq.prompt, answer: pq.answer, tolerance: pq.tolerance, unit: pq.unit, why: pq.why, reteach: pq.reteach }, o.title);
+        const normUnit = function (u) { return String(u == null ? '' : u).toLowerCase().replace(/²/g, '^2').replace(/³/g, '^3').replace(/·/g, '.').replace(/\s+/g, '').replace(/[.,;]+$/g, ''); };
+        const scanText = text.replace(/²/g, '^2').replace(/³/g, '^3').replace(/\^\s*-?\d+/g, '^');
+        const nums = scanText.match(/-?\d+(?:\.\d+)?/g) || [];
+        const given = nums.length ? Number(nums[nums.length - 1]) : NaN;
+        const last = nums.length ? text.lastIndexOf(nums[nums.length - 1]) + nums[nums.length - 1].length : text.length;
+        const tail = text.slice(last).trim();
+        const tol = Math.abs(Number(nq.tolerance) || 0);
+        const valueOk = Number.isFinite(given) && Math.abs(given - Number(nq.answer)) <= tol + 1e-12;
+        const needUnit = nq.unit ? String(nq.unit) : '';
+        const unitOk = needUnit ? (normUnit(tail).indexOf(normUnit(needUnit)) >= 0 || normUnit(tail) === normUnit(needUnit)) : true;
+        const points = [{ label: 'Correct value' + (Number.isFinite(given) ? ' (got ' + given + ')' : ''), earned: valueOk, marks: 1 }];
+        if (needUnit) points.push({ label: 'Correct unit (' + needUnit + ')', earned: unitOk, marks: 1 });
+        const total = points.length;
+        const awarded = points.filter(function (p) { return p.earned; }).length;
+        const missing = points.filter(function (p) { return !p.earned; }).map(function (p) { return p.label; });
+        const correct = awarded === total;
+        return { ok: true, marked: true, needsTyped: false, record: Object.assign(pqBase, {
+          marked: true, correct: correct, awarded: awarded, total: total, maxMarks: total,
+          summary: awarded + ' of ' + total + ' mark' + (total === 1 ? '' : 's') + '. ' + (correct ? 'Correct value' + (needUnit ? ' and unit.' : '.') : 'Missing: ' + missing.join('; ') + '.'),
+          why: nq.why || '', reteach: nq.reteach || '', expected: String(nq.display || nq.answer) + (needUnit ? ' ' + needUnit : ''),
+          points: points, missingPoints: missing, teachMissing: missing.join('; '),
+          model: String(nq.display || nq.answer) + (needUnit ? ' ' + needUnit : ''), retry: true
+        }) };
+      }
+      const q = Lesson.normalizeQuestion({ type: 'written', prompt: pq.prompt, keyPoints: pq.keyPoints || [], minPoints: pq.minPoints || 1, model: pq.model || '', why: pq.why || '', reteach: pq.reteach || '' }, o.title);
+      if (!q.keyPoints.length) return { ok: false, marked: false, error: 'This past paper question has no mark-scheme points.' };
+      const marked = Lesson.markAnswer(q, text);
+      const pts = pointsFromLesson(q, marked.result);
+      const total = q.keyPoints.length;
+      const awarded = pts.hit.length;
+      const missing = pts.points.filter(function (p) { return !p.earned; }).map(function (p) { return p.label; });
+      const correct = awarded === total;
+      return { ok: true, marked: true, needsTyped: false, record: Object.assign(pqBase, {
+        marked: true, correct: correct, awarded: awarded, total: total, maxMarks: total,
+        summary: awarded + ' of ' + total + ' mark' + (total === 1 ? '' : 's') + '. ' + (correct ? 'Full marks.' : 'Missing: ' + missing.join('; ') + '.'),
+        why: pq.why || '', reteach: pq.reteach || '', expected: pq.model || '', points: pts.points, missingPoints: missing,
+        teachMissing: missing.join('; '), model: pq.model || '', retry: true
+      }) };
     }
     if (!o.question) return { ok: false, marked: false, error: 'The question was not found.' };
     const q = Lesson.normalizeQuestion(o.question, o.title);

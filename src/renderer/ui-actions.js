@@ -589,6 +589,10 @@ function lessonAskQuestion(payload) {
   }
   const lesson = payload.lesson || {}, session = payload.session || {};
   const stage = v.stage || '';
+  if (stage === 'pastpaper') {
+    const pp = v.pastPaper || {}, pq = pp.current || {};
+    return { title: lesson.title || '', stepLabel: 'Past paper ' + (pp.number || 1) + ' of ' + (pp.total || 1) + ' · ' + (pq.sourceLabel || ''), prompt: pq.prompt || '', stepIndex: session.stepIndex || 0, questionNumber: pp.number || 1, sourceLabel: pq.sourceLabel || '', real: !!pq.real };
+  }
   const isFinal = stage === 'final' || stage === 'finalFeedback';
   const step = (lesson.steps || [])[session.stepIndex] || {};
   const q = isFinal ? (lesson.finalCheck || {}) : (step.question || {});
@@ -645,7 +649,10 @@ function whiteboardDynamicHtml() {
   if (wb.ink && wb.ink.image) {
     status = '<div class="wb-ink-saved"><p class="eyebrow">' + icon('check', 14) + ' Ink saved from the whiteboard</p><img class="wb-ink-img" alt="Your handwritten whiteboard answer" src="' + attr(wb.ink.image) + '"><p class="form-hint">' + (wb.ink.strokes || 0) + ' ink stroke' + ((wb.ink.strokes || 0) === 1 ? '' : 's') + ' captured. This image is kept with your marked answer.</p></div>';
   } else {
-    status = '<p class="wb-wait">' + icon('book', 14) + ' Write with a pen, mouse or trackpad on the whiteboard, then press <strong>Done</strong>. OnTask will read your handwriting on this Mac, and you can check or fix the text before marking.</p>';
+    status = wb.typeInstead
+      ? '<p class="wb-wait">' + icon('edit', 14) + ' Typing instead of using the pen. Write your answer in the box below and mark it. You can still write on the whiteboard if you want.</p>'
+      : '<p class="wb-wait">' + icon('book', 14) + ' Write with a pen, mouse or trackpad on the whiteboard, then press <strong>Done</strong>. OnTask will read your handwriting on this Mac, and you can check or fix the text before marking.</p>' +
+        '<div class="wb-type-row"><button type="button" class="btn btn-secondary btn-sm" data-action="whiteboardTypeInstead">' + icon('edit', 15) + ' Type instead (no pen)</button><span class="form-hint">No pen? Type your answer instead. OnTask still marks it point by point.</span></div>';
   }
   const ocrBlock = whiteboardOcrBlockHtml(wb);
   let result = '';
@@ -653,16 +660,20 @@ function whiteboardDynamicHtml() {
     const pts = (rec.points || []).map(p => '<li class="' + (p.earned ? 'is-earned' : 'is-missed') + '">' + (p.earned ? icon('check', 14) : icon('x', 14)) + '<span>' + esc(p.label) + '</span><span class="wb-point-mark">' + (p.earned ? 'earned' : 'missing') + (p.marks ? ' · ' + p.marks : '') + '</span></li>').join('');
     const missing = (rec.missingPoints && rec.missingPoints.length) ? '<div class="wb-missing"><h4>Missing mark-scheme points</h4><ul>' + rec.missingPoints.map(m => '<li>' + esc(m) + '</li>').join('') + '</ul></div>' : '';
     const teach = (rec.missingPoints && rec.missingPoints.length) ? '<div class="wb-teach"><p class="eyebrow">' + icon('book', 14) + ' Teach the missing points</p><ul>' + rec.missingPoints.map(m => '<li><strong>' + esc(m) + '</strong><span>Include this point clearly in a full-mark answer.</span></li>').join('') + '</ul>' + (rec.model ? '<p class="wb-model"><strong>Model answer:</strong> ' + nl2br(rec.model) + '</p>' : '') + (rec.reteach ? '<p class="wb-reteach">' + nl2br(rec.reteach) + '</p>' : '') + '<button type="button" class="btn btn-primary btn-lg" data-action="whiteboardRetry">' + icon('rotate', 17) + ' Try this question again</button></div>' : '<p class="wb-full-marks">' + icon('spark', 15) + ' Every mark-scheme point earned.</p>';
-    result = '<div class="wb-result" data-wb-result><div class="wb-result-head"><p class="eyebrow">' + icon('check', 15) + ' Marked against the mark scheme</p><h3 class="wb-result-score">' + (rec.awarded || 0) + ' / ' + (rec.total || 0) + ' marks</h3><p class="wb-result-sum">' + esc(rec.summary || '') + '</p></div>' + (pts ? '<ul class="wb-points">' + pts + '</ul>' : '') + missing + (rec.why ? '<p class="wb-feedback">' + nl2br(rec.why) + '</p>' : '') + teach + '<div class="wb-result-actions"><button type="button" class="btn btn-secondary" data-action="whiteboardClose">Close whiteboard</button></div><p class="wb-result-method">' + esc(whiteboardMethodLine(rec)) + '</p></div>';
+    result = '<div class="wb-result" data-wb-result><div class="wb-result-head"><p class="eyebrow">' + icon('check', 15) + ' Marked against the mark scheme</p><h3 class="wb-result-score">' + (rec.awarded || 0) + ' / ' + (rec.total || 0) + ' marks</h3>' + (rec.sourceLabel ? '<p class="wb-result-source">' + esc(rec.sourceLabel) + (rec.real ? ' · Real past paper' : ' · Original exam-style') + '</p>' : '') + '<p class="wb-result-sum">' + esc(rec.summary || '') + '</p></div>' + (pts ? '<ul class="wb-points">' + pts + '</ul>' : '') + missing + (rec.why ? '<p class="wb-feedback">' + nl2br(rec.why) + '</p>' : '') + teach + '<div class="wb-result-actions"><button type="button" class="btn btn-secondary" data-action="whiteboardClose">Close whiteboard</button></div><p class="wb-result-method">' + esc(whiteboardMethodLine(rec)) + '</p></div>';
   }
   let form = '';
-  if (wb.ink && wb.ink.image && o && (o.status === 'done' || o.status === 'error') && !rec) {
-    const raw = o.status === 'done' ? String(o.text || '') : '';
-    const label = o.status === 'done' && raw.trim() ? 'Recognised text — fix any misread words' : 'Type the answer you wrote';
-    const hint = o.status === 'done' && raw.trim()
-      ? 'Check this against your handwriting. Edit anything the reader misread, then mark. OnTask marks the text in this box, point by point.'
-      : 'OnTask did not get reliable text from the ink. Type what you wrote so OnTask can mark it, or send the ink to Freebuff.';
-    form = '<form class="wb-fallback" data-form="whiteboardMark" novalidate><div class="field"><label for="wb-typed">' + label + '</label><textarea class="textarea" id="wb-typed" name="answer" rows="5" maxlength="6000" placeholder="Check the recognised words or type what you wrote on the whiteboard." data-input="whiteboardTyped">' + esc(wb.typed || '') + '</textarea><p class="form-hint">' + hint + '</p></div><p class="form-error" role="alert" hidden></p><div class="wb-fallback-actions"><button type="submit" class="btn btn-primary btn-lg">' + icon('check', 18) + ' Mark this answer</button><button type="button" class="btn btn-secondary btn-lg wb-freebuff-btn" data-action="whiteboardFreebuff">' + icon('spark', 16) + ' Send ink image to Freebuff</button></div>' + (wb.freebuff ? '<p class="wb-freebuff-status" role="status">' + esc(wb.freebuff) + '</p>' : '') + '</form>';
+  if (((wb.ink && wb.ink.image && o && (o.status === 'done' || o.status === 'error')) || wb.typeInstead) && !rec) {
+    const hasInk = !!(wb.ink && wb.ink.image && o && (o.status === 'done' || o.status === 'error'));
+    const raw = hasInk && o.status === 'done' ? String(o.text || '') : '';
+    const label = hasInk ? (raw.trim() ? 'Recognised text — fix any misread words' : 'Type the answer you wrote') : 'Type your answer';
+    const hint = hasInk
+      ? (raw.trim()
+        ? 'Check this against your handwriting. Edit anything the reader misread, then mark. OnTask marks the text in this box, point by point.'
+        : 'OnTask did not get reliable text from the ink. Type what you wrote so OnTask can mark it, or send the ink to Freebuff.')
+      : 'Type your answer instead of using the pen. OnTask marks your text point by point against the mark scheme and shows what is missing.';
+    const freebuffBtn = hasInk ? '<button type="button" class="btn btn-secondary btn-lg wb-freebuff-btn" data-action="whiteboardFreebuff">' + icon('spark', 16) + ' Send ink image to Freebuff</button>' : '';
+    form = '<form class="wb-fallback" data-form="whiteboardMark" novalidate><div class="field"><label for="wb-typed">' + label + '</label><textarea class="textarea" id="wb-typed" name="answer" rows="5" maxlength="6000" placeholder="' + (hasInk ? 'Check the recognised words or type what you wrote on the whiteboard.' : 'Type your answer here.') + '" data-input="whiteboardTyped">' + esc(hasInk ? (wb.typed || '') : '') + '</textarea><p class="form-hint">' + hint + '</p></div><p class="form-error" role="alert" hidden></p><div class="wb-fallback-actions"><button type="submit" class="btn btn-primary btn-lg">' + icon('check', 18) + ' Mark this answer</button>' + freebuffBtn + '</div>' + (wb.freebuff ? '<p class="wb-freebuff-status" role="status">' + esc(wb.freebuff) + '</p>' : '') + '</form>';
   } else if (wb.ink && wb.ink.image && (!o || o.status === 'reading')) {
     form = '<div class="wb-fallback wb-form-wait"><p class="form-hint">The edit box will appear here after the reader finishes. You can still send the ink to Freebuff once the ink is saved.</p></div>';
   } else if (rec) {
@@ -719,7 +730,7 @@ function whiteboardPanelHtml() {
   const wb = UI.whiteboard; if (!wb || !wb.open) return '';
   const lan = (wb.lanUrls || []).join('  ·  ');
   return '<div class="wb-overlay" data-wb-overlay><div class="wb-panel" role="dialog" aria-modal="true" aria-label="Write your answer on the whiteboard">' +
-    '<header class="wb-head"><div><p class="eyebrow">' + icon('spark', 14) + ' Whiteboard answer</p><h2 class="wb-title">Write your answer</h2><p class="wb-prompt">' + esc((wb.title ? wb.title + ' · ' : '') + (wb.prompt || '')) + '</p></div><button type="button" class="btn btn-secondary wb-close-btn" data-action="whiteboardClose" aria-label="Close whiteboard">' + icon('x', 16) + ' Close</button></header>' +
+    '<header class="wb-head"><div><p class="eyebrow">' + icon('spark', 14) + ' Whiteboard answer' + (wb.pastPaper ? ' · ' + (wb.pastPaper.real ? 'Real past paper' : 'Original exam-style') : '') + '</p><h2 class="wb-title">Write your answer</h2>' + (wb.pastPaper && wb.pastPaper.sourceLabel ? '<p class="wb-source">' + esc(wb.pastPaper.sourceLabel) + '</p>' : '') + '<p class="wb-prompt">' + esc((wb.title ? wb.title + ' · ' : '') + (wb.prompt || '')) + '</p></div><button type="button" class="btn btn-secondary wb-close-btn" data-action="whiteboardClose" aria-label="Close whiteboard">' + icon('x', 16) + ' Close</button></header>' +
     '<div class="wb-body"><div class="wb-board-col"><div class="wb-wifi" role="note">' + icon('week', 14) + '<div><strong>Use a pen on the Surface over Wi-Fi.</strong><span>On the Mac this page is also shown below. On the Surface open: </span><code class="wb-url">' + esc(lan || 'same Wi-Fi address is not available; use the whiteboard below') + '</code><span>Serve locally from this Mac. No Vercel or internet needed.</span></div></div>' +
     '<iframe id="whiteboard-frame" class="wb-frame" src="' + attr(wb.frameUrl) + '" title="OnTask local whiteboard — pen, eraser, undo, clear, done"></iframe></div>' +
     '<div class="wb-side"><div id="whiteboard-dynamic">' + whiteboardDynamicHtml() + '</div><div id="whiteboard-freebuff">' + whiteboardFreebuffHtml() + '</div></div></div></div>';
@@ -790,17 +801,52 @@ function mockLockHtml() {
     '<div id="whiteboard-root">' + whiteboardPanelHtml() + '</div>' +
     '</div></div>';
 }
+function pastPaperPanelHtml(lesson, view, payload) {
+  const pp = view.pastPaper || {}, q = pp.current || {}, res = pp.result || null;
+  const total = pp.total || 0, number = pp.number || 1, real = !!q.real;
+  const badge = '<span class="pp-badge ' + (real ? 'is-real' : 'is-original') + '">' + (real ? 'Real past paper' : 'Original exam-style') + '</span>';
+  const srcLine = real ? (q.sourceLabel || 'Real past paper') : 'Original exam-style question written for OnTask (not a published past paper)';
+  let body = '';
+  if (!res) {
+    body = '<p class="ll-teach-text">Answer this exam question on your whiteboard. OnTask reads your handwriting offline, marks it point by point against the mark scheme, shows the marks and what is missing, and lets you retry.</p>' +
+      (q.context ? '<div class="ll-example pp-context"><p class="eyebrow">' + icon('book', 15) + ' Context from the paper</p><p>' + nl2br(q.context) + '</p></div>' : '') +
+      '<div class="ll-question-prompt pp-prompt">' + nl2br(q.prompt || '') + '</div>' +
+      '<p class="form-hint">Worked answers and mark points stay hidden until you try. You can retry on the whiteboard, or type instead if you have no pen.</p>' +
+      '<div class="ll-actions"><button type="button" class="btn btn-primary btn-lg" data-action="whiteboardOpen" data-autofocus>' + icon('book', 18) + ' Answer on whiteboard</button><button type="button" class="btn btn-secondary btn-lg" data-action="whiteboardOpen" data-mode="type">' + icon('edit', 17) + ' Type instead</button></div>';
+  } else {
+    const pts = (res.points || []).map(p => '<li class="' + (p.earned ? 'is-earned' : 'is-missed') + '">' + (p.earned ? icon('check', 14) : icon('x', 14)) + '<span>' + esc(p.label) + '</span><span class="wb-point-mark">' + (p.earned ? 'earned' : 'missing') + (p.marks ? ' · ' + p.marks : '') + '</span></li>').join('');
+    const missing = (res.missingPoints && res.missingPoints.length) ? '<div class="wb-missing"><h4>Missing mark-scheme points</h4><ul>' + res.missingPoints.map(m => '<li>' + esc(m) + '</li>').join('') + '</ul></div>' : '';
+    body = '<div class="pp-result" data-pp-result><p class="eyebrow">' + icon('check', 15) + ' Marked point by point against the mark scheme</p><h3 class="pp-score">' + (res.awarded || 0) + ' / ' + (res.total || 0) + ' marks</h3><p class="pp-sum">' + esc(res.summary || '') + '</p>' +
+      (pts ? '<ul class="wb-points pp-points">' + pts + '</ul>' : '') + missing +
+      (res.model ? '<div class="pp-model"><p class="eyebrow">Worked answer</p><p>' + nl2br(res.model) + '</p></div>' : '') +
+      (res.why ? '<p class="wb-feedback">' + nl2br(res.why) + '</p>' : '') +
+      (res.reteach ? '<div class="ll-reteach"><p class="eyebrow">Remember this</p><p>' + nl2br(res.reteach) + '</p></div>' : '') +
+      (q.marksNote ? '<p class="form-hint">' + esc(q.marksNote) + '</p>' : '') + '</div>' +
+      '<div class="ll-actions"><button type="button" class="btn btn-primary btn-lg" data-action="lessonAdvance" data-autofocus>' + (number < total ? 'Next past paper question' : 'Finish past-paper questions') + ' ' + icon('arrowRight', 18) + '</button><button type="button" class="btn btn-secondary btn-lg" data-action="whiteboardOpen">' + icon('rotate', 17) + ' Try again on the whiteboard</button><button type="button" class="btn btn-quiet btn-lg" data-action="whiteboardOpen" data-mode="type">' + icon('edit', 17) + ' Type instead</button></div>' +
+      '<p class="form-hint">Attempt ' + (res.attempts || 1) + '. Retry on the whiteboard as many times as you like before moving on. You can only move on after a real attempt.</p>';
+  }
+  return '<section class="ll-card pp-card" data-past-paper="' + (real ? 'real' : 'original') + '" aria-labelledby="ll-heading">' +
+    '<p class="eyebrow">' + icon('target', 15) + ' Past paper question ' + number + ' of ' + total + ' · ' + (real ? 'Real past paper' : 'Original exam-style') + '</p>' +
+    '<h1 class="ll-heading" id="ll-heading">' + (real ? 'Past paper question' : 'Original exam-style question') + '</h1>' +
+    '<div class="pp-source-line">' + badge + '<strong class="pp-source">' + esc(srcLine) + '</strong></div>' +
+    (real && q.paperTitle ? '<p class="pp-paper-title">' + esc(q.paperTitle) + '</p>' : '') +
+    (q.examMarks && q.examMarks !== q.marks ? '<p class="form-hint">Full exam allocation: ' + q.examMarks + ' marks. OnTask marks this on ' + q.marks + ' key points from the published mark scheme.</p>' : '') +
+    (q.marksNote && !res ? '<p class="form-hint">' + esc(q.marksNote) + '</p>' : '') + body + '</section>';
+}
 function lessonLockHtml() {
   const f = S.snap.flags, payload = S.snap.activeLesson;
   if (payload && (payload.mock || (payload.view && payload.view.kind === 'mock'))) return mockLockHtml();
   if (!payload || !payload.lesson || !payload.view) return '<div class="lesson-lock"><div class="ll-wrap"><p class="ll-loading">Opening your lesson…</p></div></div>';
   const lesson = payload.lesson, view = payload.view, session = payload.session || {};
-  const stage = view.stage, total = view.totalSteps || 1, num = view.stepNumber || 1;
+  const stage = view.stage, total = view.pathTotal || view.totalSteps || 1, num = view.pathNumber || view.stepNumber || 1;
   const steps = lesson.steps || [];
   const step = steps[session.stepIndex] || null;
   const isFinal = stage === 'final' || stage === 'finalFeedback';
+  const ppView = view.pastPaper || null;
+  const ppTotalN = ppView && ppView.total ? ppView.total : 0;
+  const ppStart = Number(view.pastPaperStart) || 0;
   const pct = stage === 'done' ? 100 : Math.round(Math.max(0, Math.min(1, (num - 1) / Math.max(1, total))) * 100);
-  const path = Array.from({ length: total }, (_, i) => { const n = i + 1; const done = n < num || stage === 'done'; const current = n === num && stage !== 'done'; return '<span class="ll-step' + (done ? ' is-done' : '') + (current ? ' is-current' : '') + (stage === 'done' ? ' is-done' : '') + '" aria-hidden="true">' + (done ? icon('check', 14) : n) + '</span>'; }).join('');
+  const path = Array.from({ length: total }, (_, i) => { const n = i + 1; const done = n < num || stage === 'done'; const current = n === num && stage !== 'done'; const isPP = ppStart > 0 && n > ppStart; return '<span class="ll-step' + (isPP ? ' is-pastpaper' : '') + (done ? ' is-done' : '') + (current ? ' is-current' : '') + (stage === 'done' ? ' is-done' : '') + '" aria-hidden="true" title="' + (isPP ? 'Past paper question' : 'Lesson question') + '">' + (done ? icon('check', 14) : (isPP ? icon('target', 11) : n)) + '</span>'; }).join('');
   let section = '';
   if (stage === 'teach' && step) {
     section = '<section class="ll-card ll-teach" aria-labelledby="ll-heading">' +
@@ -827,12 +873,17 @@ function lessonLockHtml() {
     section = '<section class="ll-card ll-recap" aria-labelledby="ll-heading"><p class="eyebrow">' + icon('spark', 15) + ' Question ' + num + ' of ' + total + ' · Recap</p><h1 class="ll-heading" id="ll-heading">Let us bring it together.</h1><p class="ll-teach-text">Read each point once more before the final check. This is where it clicks.</p>' +
       '<ul class="ll-recap-list">' + ((lesson.recap && lesson.recap.points) || []).map(p => '<li>' + icon('check', 16) + '<span>' + esc(p) + '</span></li>').join('') + '</ul>' +
       '<div class="ll-actions"><button type="button" class="btn btn-primary btn-lg" data-action="lessonAdvance" data-autofocus>Start final check ' + icon('arrowRight', 18) + '</button></div></section>';
+  } else if (stage === 'pastpaper' && ppView && ppView.current) {
+    section = pastPaperPanelHtml(lesson, view, payload);
   } else if (stage === 'done') {
     const totalQ = view.questionTotal || lesson.totalQuestions || (steps.length + 1);
-    const learned = steps.filter(s => !s.practice).map(s => s.title).slice(0, 24).concat(['Recap', 'Final check']);
+    const learned = steps.filter(s => !s.practice).map(s => s.title).slice(0, 24).concat(['Recap', 'Final check', 'Past paper questions']);
+    const ppDone = ppView && ppView.total ? ppView : null;
+    const ppDoneHtml = ppDone ? '<div class="ll-done-pp" data-done-past-paper><p class="eyebrow">' + icon('target', 15) + ' Past paper questions · ' + (ppDone.attempted || 0) + ' of ' + ppDone.total + ' attempted</p><p class="ll-done-pp-score"><strong>' + (ppDone.awarded || 0) + ' / ' + (ppDone.maxMarks || 0) + ' marks</strong> from the mark schemes</p><ul class="ll-done-pp-list">' + (ppDone.questions || []).map(q => '<li><span class="pp-mini-badge ' + (q.real ? 'is-real' : 'is-original') + '">' + (q.real ? 'Real past paper' : 'Original exam-style') + '</span><span class="ll-done-pp-src">' + esc(q.sourceLabel || '') + '</span><strong>' + (q.awarded || 0) + ' / ' + (q.total || 0) + '</strong></li>').join('') + '</ul></div>' : '';
     const confetti = Array.from({ length: 14 }, (_, i) => '<span class="ll-confetti" style="--i:' + i + '" aria-hidden="true"></span>').join('');
     section = '<section class="ll-card ll-done" aria-labelledby="ll-heading"><div class="ll-confetti-wrap" aria-hidden="true">' + confetti + '</div><div class="ll-done-mark">' + icon('spark', 34) + '</div><p class="eyebrow">Question ' + total + ' of ' + total + ' · Lesson complete</p><h1 class="ll-heading" id="ll-heading">You did it. Lesson complete.</h1><p class="ll-teach-text">You learned ' + esc(lesson.title) + ' at ' + esc(view.levelLabel || lessonLevelLabel(lesson.level)) + '. You reached mastery: ' + (session.mastery ? esc(String(session.mastery.percent || 0) + '% overall, last 3 correct') : '80% overall and the last 3 right') + '.</p>' +
       '<div class="ll-done-stats"><div><strong>' + (session.firstTryCorrect || 0) + ' / ' + totalQ + '</strong><span>right first try</span></div><div><strong>' + (session.questionsCompleted || 0) + ' / ' + totalQ + '</strong><span>questions completed</span></div><div><strong>' + (session.reteachCount || 0) + '</strong><span>' + ((session.reteachCount || 0) === 1 ? 're-teach' : 're-teaches') + '</span></div><div><strong>' + esc(fmtLessonTime((f.serverNow - (payload.startedAt || f.serverNow)) / 1000)) + '</strong><span>time learning</span></div></div>' +
+      ppDoneHtml +
       '<div class="ll-done-learned"><p class="eyebrow">What you learned</p><ul>' + learned.map(x => '<li>' + icon('check', 15) + '<span>' + esc(x) + '</span></li>').join('') + '</ul></div>' +
       '<div class="ll-actions"><button type="button" class="btn btn-primary btn-lg" data-action="lessonFinish" data-autofocus>Finish and unlock ' + icon('arrowRight', 18) + '</button><span class="form-hint">This releases the lesson lock and saves your summary in Lessons.</span></div></section>';
   } else {
@@ -845,7 +896,8 @@ function lessonLockHtml() {
     '<header class="ll-top"><div class="ll-brand">' + logoMark(30) + '<span class="ll-brand-name">OnTask</span><span class="ll-tag">Lesson Lock</span></div><div class="ll-top-meta"><span class="ll-only">' + icon('lock', 14) + 'OnTask + Freebuff only</span><button type="button" class="ll-freebuff" data-action="openAllowedApp" data-bundle-id="com.freebuff.app">' + icon('spark', 14) + 'Open Freebuff</button></div></header>' +
     '<div class="ll-head"><div class="ll-head-copy"><p class="ll-subject">' + subjectLine + '</p><h2 class="ll-title">' + esc(lesson.title) + '</h2>' + metaLine + '</div><div class="ll-step-count" aria-live="polite"><strong>Question ' + num + ' of ' + total + '</strong><span>' + esc(view.expectedLabel || '20–30 min expected') + ' · ' + esc(view.stageLabel || '') + '</span></div></div>' +
     lockPlannerStripHtml() +
-    '<div class="ll-path-wrap"><div class="ll-path" role="img" aria-label="Lesson progress: question ' + num + ' of ' + total + '">' + path + '</div><div class="ll-progress" aria-hidden="true"><span style="width:' + pct + '%"></span></div></div>' +
+    '<div class="ll-path-wrap"><div class="ll-path" role="img" aria-label="Lesson progress: question ' + num + ' of ' + total + '">' + path + '</div><div class="ll-progress" aria-hidden="true"><span style="width:' + pct + '%"></span></div>' +
+    (ppTotalN ? '<p class="ll-pp-note">' + icon('target', 12) + ' <span>' + (stage === 'pastpaper' || stage === 'done' ? 'Past paper questions: ' + (ppView.attempted || 0) + ' of ' + ppTotalN + ' done' : ppTotalN + ' past paper question' + (ppTotalN === 1 ? '' : 's') + ' at the end count toward finishing') + '</span></p>' : '') + '</div>' +
     lessonAskHtml(payload) +
     lockSlotHtml() +
     (lesson.source === 'generated' && lesson.accuracyNote ? '<p class="ll-gen-note" role="note">' + icon('spark', 13) + '<span>' + esc(lesson.accuracyNote) + '</span></p>' : '') +
@@ -1083,14 +1135,24 @@ const actions = {
       const session = 's' + Date.now() + Math.floor(Math.random() * 1e6);
       const prompt = ((q.title || 'Question') + ': ' + (q.prompt || '')).slice(0, 160);
       const frameUrl = info.url + '&session=' + encodeURIComponent(session) + '&prompt=' + encodeURIComponent(prompt);
-      UI.whiteboard = { open: true, frameUrl: frameUrl, lanUrls: info.lanUrls || [], session: session, prompt: q.prompt || '', title: q.title || '', ink: null, ocr: null, result: null, typed: '', ocrEdited: false, freebuff: '', freebuffInfo: null };
+      const typeInstead = !!(btn && btn.dataset && btn.dataset.mode === 'type');
+      const isPast = !!(payload && payload.view && payload.view.stage === 'pastpaper');
+      const pp = isPast ? ((payload.view.pastPaper && payload.view.pastPaper.current) || null) : null;
+      UI.whiteboard = { open: true, frameUrl: frameUrl, lanUrls: info.lanUrls || [], session: session, prompt: q.prompt || '', title: q.title || '', ink: null, ocr: null, result: null, typed: '', ocrEdited: false, freebuff: '', freebuffInfo: null, typeInstead: typeInstead, pastPaper: pp };
       refreshWhiteboard();
+      if (typeInstead) setTimeout(() => { const ta = document.getElementById('wb-typed'); if (ta) { try { ta.focus(); } catch (e) {} } }, 80);
     } catch (e) { if (btn) busyButton(btn, false); toast(errText(e), 'error'); }
   },
   whiteboardClose() { whiteboardOcrSeq++; UI.whiteboard = null; refreshWhiteboard(); },
   whiteboardRetry() {
     whiteboardOcrSeq++; UI.whiteboard = null; refreshWhiteboard();
-    setTimeout(() => { const el = document.getElementById('lesson-answer') || document.getElementById('mock-answer'); if (el) { try { el.focus(); } catch (e) {} } }, 80);
+    setTimeout(() => { const el = document.getElementById('lesson-answer') || document.getElementById('mock-answer') || document.querySelector('[data-action="whiteboardOpen"]'); if (el) { try { el.focus(); } catch (e) {} } }, 80);
+  },
+  whiteboardTypeInstead() {
+    const wb = UI.whiteboard; if (!wb || !wb.open) return;
+    wb.typeInstead = true;
+    renderWhiteboardDynamic();
+    setTimeout(() => { const ta = document.getElementById('wb-typed'); if (ta) { try { ta.focus(); } catch (e) {} } }, 40);
   },
   async whiteboardFreebuff(btn) {
     const wb = UI.whiteboard; if (!wb || !wb.ink || !wb.ink.image) { toast('Press Done on the whiteboard first.', 'error'); return; }

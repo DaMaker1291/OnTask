@@ -1,3 +1,4 @@
+const PP = require('./past-paper-helpers');
 'use strict';
 /*
  * Lesson engine and built-in bank tests. Covers bank integrity across subjects,
@@ -39,6 +40,7 @@ function playLesson(e, lesson, startAt) {
       const q = Lesson.currentQuestion(s, e.getLessonById(lesson.id));
       e.submitLessonAnswer(Lesson.displayAnswer(q), tick());
     } else if (s.stage === 'feedback' || s.stage === 'finalFeedback') e.advanceLesson(tick());
+    else if (s.stage === 'pastpaper') PP.playPastPaper(e, lesson.id, tick);
     else break;
   }
   return e.finishLesson(tick());
@@ -212,7 +214,8 @@ test('wrong answer re-teaches another way, hides the answer, retries, then revea
     else if (s().stage === 'question' || s().stage === 'final') {
       const qq = s().stage === 'final' ? lesson.finalCheck : lesson.steps[s().stepIndex].question;
       e.submitLessonAnswer(Lesson.displayAnswer(qq), t += 1000);
-    } else e.advanceLesson(t += 1000);
+    } else if (s().stage === 'pastpaper') PP.playPastPaper(e, lesson.id, () => (t += 1000));
+    else e.advanceLesson(t += 1000);
   }
   assert.equal(s().stage, 'done');
   const rec = e.finishLesson(t + 1000);

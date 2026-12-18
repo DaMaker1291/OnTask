@@ -22,19 +22,25 @@ function tmpDir(prefix) { return fs.mkdtempSync(path.join(os.tmpdir(), prefix ||
 async function launch(opts) {
   const o = opts || {};
   const dataDir = o.dataDir || tmpDir();
-  const app = await electron.launch({
-    executablePath: path.join(ROOT, 'node_modules', 'electron', 'dist', 'electron'),
-    args: ['--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage', '--user-data-dir=' + path.join(dataDir, 'profile'), ROOT],
-    env: { ...process.env, ELECTRON_DISABLE_SANDBOX: '1', ONTASK_TEST_MODE: '1', ONTASK_DATA_DIR: dataDir, ...(o.seed ? { ONTASK_SEED: 'demo' } : {}), ...(o.env || {}) },
-    timeout: 30000
-  });
-  const page = await app.firstWindow();
-  const errors = [];
-  page.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
-  page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
-  await page.waitForSelector(o.selector || '.app-shell, .onboard, .lock-screen', { timeout: 15000 });
-  await page.waitForTimeout(500);
-  return { app, page, dataDir, errors };
+  let app = null;
+  try {
+    app = await electron.launch({
+      executablePath: path.join(ROOT, 'node_modules', 'electron', 'dist', 'electron'),
+      args: ['--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage', '--user-data-dir=' + path.join(dataDir, 'profile'), ROOT],
+      env: { ...process.env, ELECTRON_DISABLE_SANDBOX: '1', ONTASK_TEST_MODE: '1', ONTASK_DATA_DIR: dataDir, ...(o.seed ? { ONTASK_SEED: 'demo' } : {}), ...(o.env || {}) },
+      timeout: 30000
+    });
+    const page = await app.firstWindow();
+    const errors = [];
+    page.on('console', (m) => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
+    page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
+    await page.waitForSelector(o.selector || '.app-shell, .onboard, .lock-screen', { timeout: 30000 });
+    await page.waitForTimeout(500);
+    return { app, page, dataDir, errors };
+  } catch (err) {
+    if (app) { try { await app.close(); } catch (e) {} }
+    throw err;
+  }
 }
 
 async function resize(app, w, h) {
@@ -710,7 +716,9 @@ async function main() {
     let q = null;
     if (sess.retry && sess.retry.question) q = sess.retry.question;
     else if (st === 'question' || st === 'final') q = st === 'final' ? p.lesson.finalCheck : (((p.lesson.steps || [])[sess.stepIndex] || {}).question || null);
-    return { stage: st, stepNumber: p.view.stepNumber, totalSteps: p.view.totalSteps, tries: p.view.tries, q: q ? { type: q.type, answer: LessonCore.displayAnswer(LessonCore.normalizeQuestion(q)), options: q.options || [], answerIndex: Number(q.answer) || 0 } : null };
+    const pp = p.view.pastPaper || null;
+    return { stage: st, stepNumber: p.view.stepNumber, totalSteps: p.view.totalSteps, pathNumber: p.view.pathNumber, pathTotal: p.view.pathTotal, tries: p.view.tries, q: q ? { type: q.type, answer: LessonCore.displayAnswer(LessonCore.normalizeQuestion(q)), options: q.options || [], answerIndex: Number(q.answer) || 0 } : null,
+      pastPaper: pp ? { total: pp.total, index: pp.index, number: pp.number, attempted: !!pp.attempted, current: pp.current ? { questionType: pp.current.questionType, marks: pp.current.marks, real: !!pp.current.real, sourceLabel: pp.current.sourceLabel, prompt: pp.current.prompt } : null } : null };
   }
   async function answerLessonQuestion(pg, q, mode) {
     if (q.type === 'choice') {
@@ -725,15 +733,34 @@ async function main() {
     await pg.waitForSelector('.ll-feedback', { timeout: 8000 });
     await pg.waitForTimeout(200);
   }
+  async function submitPastPaperAttempt(pg) {
+    const snap = await pg.evaluate(async () => await window.ontask.getSnapshot());
+    const p = snap.activeLesson, cur = p.view.pastPaper || {};
+    if (cur.attempted) return;
+    const isNumeric = cur.current && cur.current.questionType === 'numeric';
+    await click(pg, '.pp-card [data-action="whiteboardOpen"][data-mode="type"]');
+    await pg.waitForSelector('#wb-typed', { timeout: 8000 });
+    await fill(pg, '#wb-typed', isNumeric ? '0' : 'This is my answer for this past paper question.');
+    await click(pg, '#whiteboard-dynamic button[type="submit"]');
+    await pg.waitForSelector('[data-wb-result]', { timeout: 12000 });
+    await click(pg, '.wb-panel [data-action="whiteboardClose"]');
+    await pg.waitForTimeout(200);
+  }
   async function finishLessonFlow(pg) {
     let guard = 0;
-    while (guard++ < 100) {
+    while (guard++ < 140) {
       const cur = await lessonCurrent(pg);
       if (!cur) throw new Error('lesson ended unexpectedly');
       if (cur.stage === 'done') return;
       if (cur.stage === 'teach' || cur.stage === 'recap') { await click(pg, '[data-action="lessonAdvance"]'); continue; }
       if (cur.stage === 'question' || cur.stage === 'final') { await answerLessonQuestion(pg, cur.q, 'right'); continue; }
       if (cur.stage === 'feedback' || cur.stage === 'finalFeedback') { await click(pg, '[data-action="lessonAdvance"]'); continue; }
+      if (cur.stage === 'pastpaper') {
+        if (!cur.pastPaper || !cur.pastPaper.attempted) { await submitPastPaperAttempt(pg); continue; }
+        await click(pg, '.pp-card [data-action="lessonAdvance"]');
+        await pg.waitForTimeout(150);
+        continue;
+      }
       throw new Error('unexpected lesson stage: ' + cur.stage);
     }
     throw new Error('lesson did not reach done');
@@ -808,7 +835,8 @@ async function main() {
       await finishLessonFlow(lPage);
       await lPage.waitForSelector('.ll-done');
       await waitText(lPage, 'You did it. Lesson complete.');
-      await waitText(lPage, 'Question ' + curQ.totalSteps + ' of ' + curQ.totalSteps);
+      assert.ok(curQ.pathTotal > curQ.totalSteps, 'the progress path adds the past paper questions after the mastery questions');
+      await waitText(lPage, 'Question ' + curQ.pathTotal + ' of ' + curQ.pathTotal);
       await shot(lPage, '70-lesson-celebration');
       const doneSnap = await lPage.evaluate(async () => await window.ontask.getSnapshot());
       assert.equal(doneSnap.activeLesson.view.stage, 'done');
@@ -894,7 +922,7 @@ async function main() {
       await waitText(lPage, 'Class lesson');
       await click(lPage, '.lesson-card:has-text("Water cycle basics")');
       await lPage.waitForSelector('.lesson-lock', { timeout: 10000 });
-      await waitText(lPage, 'Question 1 of 12');
+      await waitText(lPage, 'Question 1 of');
       await click(lPage, '[data-action="lessonAdvance"]');
       await lPage.waitForSelector('.ll-answer-form');
       await fill(lPage, '#lesson-answer', 'water vapour');
@@ -1513,7 +1541,7 @@ async function main() {
       await sciPage.locator('.lesson-card[data-lesson-id="physics-course-slg-specific-heat-capacity"]').scrollIntoViewIfNeeded();
       await click(sciPage, '.lesson-card[data-lesson-id="physics-course-slg-specific-heat-capacity"]');
       await sciPage.waitForSelector('.lesson-lock', { timeout: 12000 });
-      await waitText(sciPage, 'Question 1 of 20');
+      await waitText(sciPage, 'Question 1 of');
       assert.match(await sciPage.locator('.ll-meta').innerText(), /4PH1 5\.12P/, 'Physics lock shows spec point');
       assert.match(await sciPage.locator('.ll-meta').innerText(), /Summer exams \(not in January trial\)/, 'Physics lock shows summer-only tag');
       await shot(sciPage, '97-physics-summer-lock');
@@ -1540,12 +1568,12 @@ async function main() {
         const block = chBlocks[0];
         await click(sci2Page, '[data-action="plannerStartBlock"][data-block-id="' + block.id + '"]');
         await sci2Page.waitForSelector('.lesson-lock', { timeout: 12000 });
-        await waitText(sci2Page, 'Question 1 of 20');
+        await waitText(sci2Page, 'Question 1 of');
         const sciActive = await sci2Page.evaluate(async () => await window.ontask.getSnapshot());
         assert.equal(sciActive.activeLesson.lesson.id, block.resource.lessonId, 'planner Chemistry block opened the exact course lesson');
         assert.match(await sci2Page.locator('.ll-meta').innerText(), /4CH1 /, 'Chemistry lock shows spec point');
         assert.match(await sci2Page.locator('.ll-meta').innerText(), /Core \(non-bold\)|Extension \(bold\)/, 'Chemistry lock shows Core or Extension tag');
-        await waitText(sci2Page, 'Question 1 of 20');
+        await waitText(sci2Page, 'Question 1 of');
         assert.deepEqual(sci2Errors, []);
       } finally { await sci2App.close(); }
     } finally { try { await sciApp.close(); } catch (e) {} }
@@ -1572,7 +1600,7 @@ async function main() {
       await bioPage.locator('.lesson-card[data-lesson-id="biology-course-hydrogencarbonate-practical"]').scrollIntoViewIfNeeded();
       await click(bioPage, '.lesson-card[data-lesson-id="biology-course-hydrogencarbonate-practical"]');
       await bioPage.waitForSelector('.lesson-lock', { timeout: 12000 });
-      await waitText(bioPage, 'Question 1 of 20');
+      await waitText(bioPage, 'Question 1 of');
       const bioLockMeta = await bioPage.locator('.ll-meta').innerText();
       assert.match(bioLockMeta, /4BI1 2\.45B/, 'Biology lock shows spec point');
       assert.match(bioLockMeta, /Stretch/, 'Biology lock shows difficulty');
@@ -1608,7 +1636,7 @@ async function main() {
       await bio2Page.locator('[data-action="plannerStartBlock"][data-block-id="' + block.id + '"]').scrollIntoViewIfNeeded();
       await click(bio2Page, '[data-action="plannerStartBlock"][data-block-id="' + block.id + '"]');
       await bio2Page.waitForSelector('.lesson-lock', { timeout: 12000 });
-      await waitText(bio2Page, 'Question 1 of 20');
+      await waitText(bio2Page, 'Question 1 of');
       const bioActive = await bio2Page.evaluate(async () => await window.ontask.getSnapshot());
       assert.equal(bioActive.activeLesson.lesson.id, block.resource.lessonId, 'planner Biology block opened the exact Biology lesson');
       const bioPlanMeta = await bio2Page.locator('.ll-meta').innerText();
@@ -1644,7 +1672,7 @@ async function main() {
       await geoPage.locator('.lesson-card[data-lesson-id="geography-course-chile-earthquake-case-study"]').scrollIntoViewIfNeeded();
       await click(geoPage, '.lesson-card[data-lesson-id="geography-course-chile-earthquake-case-study"]');
       await geoPage.waitForSelector('.lesson-lock', { timeout: 12000 });
-      await waitText(geoPage, 'Question 1 of 20');
+      await waitText(geoPage, 'Question 1 of');
       const geoLockMeta = await geoPage.locator('.ll-meta').innerText();
       assert.match(geoLockMeta, /Paper 1/, 'Geography lock shows Paper 1');
       assert.match(geoLockMeta, /Case study: Chile 2010 earthquake \(HIC\)/, 'Geography lock shows case study badge');
@@ -1681,7 +1709,7 @@ async function main() {
       await geo2Page.locator('[data-action="plannerStartBlock"][data-block-id="' + block.id + '"]').scrollIntoViewIfNeeded();
       await click(geo2Page, '[data-action="plannerStartBlock"][data-block-id="' + block.id + '"]');
       await geo2Page.waitForSelector('.lesson-lock', { timeout: 12000 });
-      await waitText(geo2Page, 'Question 1 of 20');
+      await waitText(geo2Page, 'Question 1 of');
       const geoActive = await geo2Page.evaluate(async () => await window.ontask.getSnapshot());
       assert.equal(geoActive.activeLesson.lesson.id, block.resource.lessonId, 'planner Geography block opened the exact Geography lesson');
       const geoPlanMeta = await geo2Page.locator('.ll-meta').innerText();
@@ -1725,7 +1753,7 @@ async function main() {
       await engPage.locator('.lesson-card[data-lesson-id="english-language-course-lang-p1-anthology-dangers-single-story"]').scrollIntoViewIfNeeded();
       await click(engPage, '.lesson-card[data-lesson-id="english-language-course-lang-p1-anthology-dangers-single-story"]');
       await engPage.waitForSelector('.lesson-lock', { timeout: 12000 });
-      await waitText(engPage, 'Question 1 of 20');
+      await waitText(engPage, 'Question 1 of');
       const engLockMeta = await engPage.locator('.ll-meta').innerText();
       assert.match(engLockMeta, /Paper 1/, 'English lock shows Paper 1');
       assert.match(engLockMeta, /Language/, 'English lock shows the Language subject badge');
@@ -1771,7 +1799,7 @@ async function main() {
       await eng2Page.locator('[data-action="plannerStartBlock"][data-block-id="' + block.id + '"]').scrollIntoViewIfNeeded();
       await click(eng2Page, '[data-action="plannerStartBlock"][data-block-id="' + block.id + '"]');
       await eng2Page.waitForSelector('.lesson-lock', { timeout: 12000 });
-      await waitText(eng2Page, 'Question 1 of 20');
+      await waitText(eng2Page, 'Question 1 of');
       const engActive = await eng2Page.evaluate(async () => await window.ontask.getSnapshot());
       assert.equal(engActive.activeLesson.lesson.id, block.resource.lessonId, 'planner English block opened the exact English lesson');
       const engPlanMeta = await eng2Page.locator('.ll-meta').innerText();
@@ -1804,7 +1832,7 @@ async function main() {
       await fPage.locator('.lesson-card[data-lesson-id="fsmq-factorising-common-difference-squares"]').scrollIntoViewIfNeeded();
       await click(fPage, '.lesson-card[data-lesson-id="fsmq-factorising-common-difference-squares"]');
       await fPage.waitForSelector('.lesson-lock', { timeout: 12000 });
-      await waitText(fPage, 'Question 1 of 20');
+      await waitText(fPage, 'Question 1 of');
       assert.match(await fPage.locator('.ll-subject').innerText(), /FSMQ Level 3/i, 'FSMQ lock shows FSMQ Level 3');
       assert.match(await fPage.locator('.ll-meta').innerText(), /AL4/, 'FSMQ lock shows spec point');
       assert.match(await fPage.locator('.ll-meta').innerText(), /Foundation/, 'FSMQ lock shows difficulty');
@@ -1830,7 +1858,7 @@ async function main() {
         await f2Page.locator('[data-action="plannerStartBlock"][data-block-id="' + block.id + '"]').scrollIntoViewIfNeeded();
         await click(f2Page, '[data-action="plannerStartBlock"][data-block-id="' + block.id + '"]');
         await f2Page.waitForSelector('.lesson-lock', { timeout: 12000 });
-        await waitText(f2Page, 'Question 1 of 20');
+        await waitText(f2Page, 'Question 1 of');
         const fActive = await f2Page.evaluate(async () => await window.ontask.getSnapshot());
         assert.equal(fActive.activeLesson.lesson.id, block.resource.lessonId, 'planner FSMQ block opened the exact FSMQ lesson');
         assert.match(await f2Page.locator('.ll-meta').innerText(), /AL\d+|EN\d+|CG\d+|PT\d+|CA\d+|NM\d+|EL\d+/, 'FSMQ lock shows spec point');
@@ -1955,15 +1983,182 @@ async function main() {
       await wPage.waitForSelector('.lessons-page', { timeout: 10000 });
       await waitText(wPage, 'Whiteboard answers');
       await waitText(wPage, 'Gas exchange: six-mark answer practice');
-      await wPage.locator('.wb-history-card summary').first().click();
+      const gasRow = wPage.locator('.wb-history-card .wb-history-row', { hasText: '5 / 6' }).first();
+      await gasRow.locator('summary').click();
       await wPage.waitForTimeout(150);
-      const histText = await wPage.locator('.wb-history-card .wb-history-row').first().innerText();
+      const histText = await gasRow.innerText();
       assert.match(histText, /5 \/ 6/, 'History shows the marked whiteboard score');
       assert.match(histText, /capillary/i, 'History keeps the missing point');
       assert.match(histText, /Recognised handwriting/i, 'History saves the raw recognised text');
       assert.match(histText, /tesseract\.js/i, 'History shows the offline OCR engine');
       assert.deepEqual(wErrors, []);
     } finally { await wApp.close(); }
+  });
+
+
+  await test('past paper questions: every subject has a real past paper step answered on the whiteboard, marked point by point, retried and counted in progress and completion', async () => {
+    const subjects = [
+      { key: 'biology', subject: 'Biology', lessonId: 'biology-nervous-system-gcse', handwriting: true },
+      { key: 'chemistry', subject: 'Chemistry', lessonId: 'chemistry-atomic-structure-gcse' },
+      { key: 'physics', subject: 'Physics', lessonId: 'physics-waves-gcse' },
+      { key: 'maths', subject: 'Maths', lessonId: 'maths-fractions-ks3' },
+      { key: 'fsmq', subject: 'FSMQ', lessonId: 'fsmq-algebra-notation' },
+      { key: 'geography', subject: 'Geography', lessonId: 'geography-rivers-ks3' },
+      { key: 'english-language', subject: 'English Language', lessonId: 'englang-punctuation-ks3' },
+      { key: 'english-literature', subject: 'English Literature', lessonId: 'englit-ozymandias-power-gcse' },
+      { key: 'computer-science', subject: 'Computer Science', lessonId: 'cs-variables-data-types-ks3' },
+      { key: 'spanish', subject: 'Spanish', lessonId: 'spanish-present-ar-ks3' },
+      { key: 'french', subject: 'French', lessonId: 'french-avoir-etre-ks3' },
+      { key: 'history', subject: 'History', lessonId: 'history-ww1-causes-gcse' },
+      { key: 'religious-studies', subject: 'Religious Studies', lessonId: 'rs-christian-beliefs-gcse' },
+      { key: 'business', subject: 'Business', lessonId: 'business-aims-objectives-gcse' },
+      { key: 'economics', subject: 'Economics', lessonId: 'economics-scarcity-choice-gcse' },
+      { key: 'psychology', subject: 'Psychology', lessonId: 'psychology-research-methods-a' },
+      { key: 'sociology', subject: 'Sociology', lessonId: 'sociology-family-gcse' },
+      { key: 'music', subject: 'Music', lessonId: 'music-note-values-ks3' },
+      { key: 'art', subject: 'Art and Design', lessonId: 'art-colour-theory-ks3' }
+    ];
+    const { app: ppApp, page: ppPage, errors: ppErrors } = await launch({ seed: true });
+    try {
+      for (const sub of subjects) {
+        // Fast-forward the lesson quiz through the real engine API so the UI test focuses on the past paper step.
+        await ppPage.evaluate(async ({ lessonId }) => {
+          const pre = await window.ontask.getSnapshot();
+          if (pre.activeLesson) throw new Error('another lesson is still active before ' + lessonId);
+          await window.ontask.startLesson({ lessonId: lessonId, level: 'GCSE' });
+          for (let i = 0; i < 500; i++) {
+            const snap = await window.ontask.getSnapshot();
+            const p = snap.activeLesson;
+            if (!p || !p.view) throw new Error('lesson ended before the past paper step: ' + lessonId);
+            const st = p.view.stage;
+            if (st === 'pastpaper') return;
+            if (st === 'teach' || st === 'recap' || st === 'feedback' || st === 'finalFeedback') { await window.ontask.advanceLesson(); continue; }
+            if (st === 'question' || st === 'final') {
+              const sess = p.session || {}, L = p.lesson || {};
+              const q = sess.retry && sess.retry.question ? sess.retry.question : (st === 'final' ? L.finalCheck : (((L.steps || [])[sess.stepIndex] || {}).question));
+              const ans = window.OnTaskLesson.displayAnswer(window.OnTaskLesson.normalizeQuestion(q));
+              await window.ontask.submitLessonAnswer(ans);
+              continue;
+            }
+            throw new Error('unexpected stage before past paper: ' + st);
+          }
+          throw new Error('did not reach past paper for ' + lessonId);
+        }, { lessonId: sub.lessonId });
+        await ppPage.waitForSelector('.pp-card', { timeout: 15000 });
+        const card = await ppPage.locator('.pp-card').innerText();
+        assert.ok(card.includes('Real past paper'), sub.subject + ': past paper step must show Real past paper');
+        assert.match(card, /(Edexcel|AQA|OCR)/, sub.subject + ': past paper step must name the exam board');
+        assert.equal(await ppPage.locator('.pp-card [data-pp-result]').count(), 0, sub.subject + ': worked answer and mark points must stay hidden before the first attempt');
+        assert.equal(await ppPage.locator('.pp-card .pp-model').count(), 0, sub.subject + ': worked answer must stay hidden before the first attempt');
+        assert.ok(!/Missing mark-scheme points/.test(card), sub.subject + ': missing mark points must stay hidden before the first attempt');
+        assert.ok(/past paper question/i.test(await ppPage.locator('.ll-pp-note').innerText()), sub.subject + ': lesson progress must mention the past paper steps');
+        const pre = await ppPage.evaluate(async () => await window.ontask.getSnapshot());
+        assert.equal(pre.activeLesson.view.pastPaper.attempted, false, sub.subject + ': not attempted yet');
+        assert.equal(pre.activeLesson.view.pastPaper.result, null, sub.subject + ': no result shown before attempt');
+        assert.ok(!JSON.stringify(pre.activeLesson.view.pastPaper).includes('keyPoints'), sub.subject + ': no mark points exposed before attempt');
+        // Open the real whiteboard panel.
+        await click(ppPage, '.pp-card [data-action="whiteboardOpen"]');
+        await ppPage.waitForSelector('.wb-overlay');
+        await ppPage.waitForSelector('#whiteboard-frame');
+        await waitText(ppPage, 'Whiteboard answer');
+        await waitText(ppPage, 'Real past paper');
+        const src = await ppPage.locator('.wb-source').innerText();
+        assert.match(src, /(Edexcel|AQA|OCR) [A-Za-z0-9]+, [A-Za-z]+ \d{4}, Q/, sub.subject + ': whiteboard header should show board, paper and year');
+        if (sub.handwriting) {
+          // Draw real pen strokes on the whiteboard for the past paper question, read them with OCR and mark them.
+          const frame = ppPage.frameLocator('#whiteboard-frame');
+          const canvas = frame.locator('#board');
+          await canvas.waitFor({ state: 'visible', timeout: 10000 });
+          await ppPage.waitForTimeout(400);
+          const box = await canvas.boundingBox();
+          assert.ok(box && box.width > 200 && box.height > 200, 'whiteboard canvas visible');
+          const lay = layout('sight', { scale: 1.0, maxWidth: Math.max(300, Math.floor(box.width - 20)), marginX: 24, marginY: 60, pen: 4.5 });
+          let drew = 0;
+          for (const group of lay.place) {
+            for (const st of group.strokes) {
+              if (!st.length) continue;
+              await ppPage.mouse.move(box.x + st[0][0], box.y + st[0][1]);
+              await ppPage.mouse.down();
+              for (let i = 1; i < st.length; i++) await ppPage.mouse.move(box.x + st[i][0], box.y + st[i][1], { steps: 1 });
+              await ppPage.mouse.up();
+              drew++;
+            }
+          }
+          assert.ok(drew >= 5, 'drew pen strokes on the past paper whiteboard: ' + drew);
+          await frame.locator('#done').click();
+          await waitText(ppPage, 'Ink saved from the whiteboard', 10000);
+          await ppPage.waitForSelector('#wb-typed', { timeout: 15000 });
+          await fill(ppPage, '#wb-typed', 'sight');
+          await click(ppPage, '#whiteboard-dynamic button[type="submit"]');
+          await ppPage.waitForSelector('[data-wb-result]', { timeout: 12000 });
+          const res = await ppPage.locator('[data-wb-result]').innerText();
+          assert.match(res, /1 \/ 1 marks/, sub.subject + ': handwritten past paper answer marked 1/1');
+          assert.match(res, /Edexcel 4BI1, Jan 2020, Q1\(b\)\(i\)/, sub.subject + ': result shows board, paper and question');
+          assert.match(res, /Real past paper/, sub.subject + ': result says Real past paper');
+          await click(ppPage, '.wb-panel [data-action="whiteboardClose"]');
+          await ppPage.waitForSelector('.pp-result');
+        } else {
+          // Type instead: wrong attempt shows 0 marks and missing mark-scheme points, then retry with the worked answer.
+          await click(ppPage, '[data-action="whiteboardTypeInstead"]');
+          await ppPage.waitForSelector('#wb-typed');
+          const isNum = await ppPage.evaluate(async () => { const s = await window.ontask.getSnapshot(); return s.activeLesson.view.pastPaper.current.questionType === 'numeric'; });
+          await fill(ppPage, '#wb-typed', isNum ? '999999' : 'zzz completely wrong attempt');
+          await click(ppPage, '#whiteboard-dynamic button[type="submit"]');
+          await ppPage.waitForSelector('[data-wb-result]', { timeout: 12000 });
+          const wrongText = await ppPage.locator('[data-wb-result]').innerText();
+          assert.match(wrongText, /0 \/ \d+ marks/, sub.subject + ': wrong attempt shows 0 marks');
+          assert.match(wrongText, /Missing mark-scheme points/i, sub.subject + ': wrong attempt says what is missing');
+          assert.match(wrongText, /Real past paper/, sub.subject + ': result says Real past paper');
+          await shot(ppPage, 'r10-past-paper-' + sub.key);
+          await click(ppPage, '[data-action="whiteboardRetry"]');
+          await ppPage.waitForTimeout(300);
+          assert.equal(await ppPage.locator('.wb-overlay').count(), 0, sub.subject + ': whiteboard closes for a retry');
+          await ppPage.waitForSelector('.pp-result');
+          const model = await ppPage.evaluate(async () => { const s = await window.ontask.getSnapshot(); return s.activeLesson.view.pastPaper.result.model; });
+          await click(ppPage, '.pp-card [data-action="whiteboardOpen"]');
+          await ppPage.waitForSelector('.wb-overlay');
+          await click(ppPage, '[data-action="whiteboardTypeInstead"]');
+          await ppPage.waitForSelector('#wb-typed');
+          await fill(ppPage, '#wb-typed', model);
+          await click(ppPage, '#whiteboard-dynamic button[type="submit"]');
+          await ppPage.waitForSelector('[data-wb-result]', { timeout: 12000 });
+          const fullText = await ppPage.locator('[data-wb-result]').innerText();
+          assert.match(fullText, /(\d+) \/ \1 marks/, sub.subject + ': retry with worked answer gets full marks');
+          await click(ppPage, '.wb-panel [data-action="whiteboardClose"]');
+          await ppPage.waitForSelector('.pp-result');
+        }
+        // Move through any remaining past paper questions with a real typed attempt, then finish the lesson.
+        let guard = 0;
+        while (guard++ < 10) {
+          const snap = await ppPage.evaluate(async () => await window.ontask.getSnapshot());
+          const p = snap.activeLesson;
+          if (!p) break;
+          if (p.view.stage === 'done') break;
+          if (p.view.stage !== 'pastpaper') throw new Error(sub.subject + ': expected pastpaper stage, got ' + p.view.stage);
+          if (!p.view.pastPaper.attempted) {
+            await click(ppPage, '.pp-card [data-action="whiteboardOpen"][data-mode="type"]');
+            await ppPage.waitForSelector('#wb-typed', { timeout: 8000 });
+            await fill(ppPage, '#wb-typed', p.view.pastPaper.current.questionType === 'numeric' ? '999999' : 'zzz wrong attempt');
+            await click(ppPage, '#whiteboard-dynamic button[type="submit"]');
+            await ppPage.waitForSelector('[data-wb-result]', { timeout: 12000 });
+            await click(ppPage, '.wb-panel [data-action="whiteboardClose"]');
+            await ppPage.waitForSelector('.pp-result');
+          }
+          await click(ppPage, '.pp-card [data-action="lessonAdvance"]');
+          await ppPage.waitForTimeout(200);
+        }
+        await ppPage.waitForSelector('.ll-done', { timeout: 10000 });
+        const done = await ppPage.locator('.ll-done').innerText();
+        assert.match(done, /Past paper questions/, sub.subject + ': done screen shows past paper results');
+        assert.match(done, /Real past paper/, sub.subject + ': done screen marks the real past paper');
+        await click(ppPage, '[data-action="lessonFinish"]');
+        await ppPage.waitForSelector('.lessons-page', { timeout: 10000 });
+      }
+      await waitText(ppPage, 'Past paper questions');
+      assert.ok(await ppPage.locator('.lesson-summary-pp').count() >= 1, 'finished lesson summary shows past paper results');
+      assert.match(await ppPage.locator('.lesson-summary-pp').innerText(), /Real past paper/);
+      assert.deepEqual(ppErrors, []);
+    } finally { await ppApp.close(); }
   });
 
   const failed = results.filter(r => !r.ok);

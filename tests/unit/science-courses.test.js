@@ -1,3 +1,4 @@
+const PP = require('./past-paper-helpers');
 'use strict';
 /*
  * Round 5: full GCSE Physics (Edexcel iGCSE 4PH1, 107 lessons) and
@@ -61,6 +62,7 @@ function play(e, lessonId, startAt, opts) {
       continue;
     }
     if (s.stage === 'feedback' || s.stage === 'finalFeedback') { e.advanceLesson(tick()); continue; }
+    if (s.stage === 'pastpaper') { PP.playPastPaper(e, l.id, tick); continue; }
     throw new Error('Unexpected lesson stage: ' + s.stage);
   }
   const s = e.state.activeSession ? e.state.activeSession.lesson : null;
