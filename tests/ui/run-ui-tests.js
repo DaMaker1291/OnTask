@@ -1082,7 +1082,7 @@ async function main() {
       await waitText(page, 'Lesson library');
       await waitText(page, '126 olympiad lessons');
       const libCards = await page.locator('.lesson-card').count();
-      assert.equal(libCards, 583, 'general library should exclude the 126 olympiad lessons and include the Spanish (60), Physics (107), Chemistry (114) and FSMQ (128) courses (174 + 60 + 107 + 114 + 128 = 583), got ' + libCards);
+      assert.equal(libCards, 709, 'general library should exclude the 126 olympiad lessons and include the Spanish (60), Physics (107), Chemistry (114), Biology (126) and FSMQ (128) courses (174 + 60 + 107 + 114 + 126 + 128 = 709), got ' + libCards);
       await fill(page, '#lesson-topic', 'IMO modular arithmetic');
       await page.waitForSelector('.lesson-results .lesson-card', { timeout: 8000 });
       const resultBadges = await page.locator('.lesson-results .lesson-card-source.is-olympiad').allInnerTexts();
@@ -1495,7 +1495,7 @@ async function main() {
       await waitText(sciPage, 'An Inspector Calls');
       await click(sciPage, '[data-action="go"][data-view="lessons"]');
       await waitText(sciPage, 'Lesson library');
-      await waitText(sciPage, '583 built-in lessons work offline');
+      await waitText(sciPage, '709 built-in lessons work offline');
       await sciPage.selectOption('.lesson-subject-select', 'physics');
       await sciPage.waitForSelector('.lesson-card[data-lesson-id="physics-course-slg-specific-heat-capacity"]', { timeout: 10000 });
       assert.equal(await sciPage.locator('.lesson-card[data-lesson-id^="physics-course-"]').count(), 107, 'Physics filter shows all 107 course lessons');
@@ -1551,13 +1551,83 @@ async function main() {
     } finally { try { await sciApp.close(); } catch (e) {} }
   });
 
+  await test('Biology course: library filter and badges, 320 px lock layout, planner checklist and blocks open January trial mastery lessons', async () => {
+    const { app: bioApp, page: bioPage, errors: bioErrors } = await launch({ seed: true });
+    try {
+      await waitText(bioPage, 'An Inspector Calls');
+      await click(bioPage, '[data-action="go"][data-view="lessons"]');
+      await waitText(bioPage, 'Lesson library');
+      await waitText(bioPage, '709 built-in lessons work offline');
+      await bioPage.selectOption('.lesson-subject-select', 'biology');
+      await bioPage.waitForSelector('.lesson-card[data-lesson-id="biology-course-hydrogencarbonate-practical"]', { timeout: 10000 });
+      assert.equal(await bioPage.locator('.lesson-card[data-lesson-id^="biology-course-"]').count(), 126, 'Biology filter shows all 126 course lessons');
+      const hydCard = await bioPage.locator('.lesson-card[data-lesson-id="biology-course-hydrogencarbonate-practical"]').innerText();
+      assert.match(hydCard, /4BI1 2\.45B/, 'spec point on Biology card');
+      assert.match(hydCard, /Stretch/, 'difficulty badge on Biology card');
+      assert.match(hydCard, /Triple Award only \(B\)/, 'Triple Award only badge on Biology card');
+      assert.match(hydCard, /Core practical/, 'Core practical badge on Biology card');
+      assert.match(hydCard, /January trial list/, 'January trial badge on Biology card');
+      assert.match(await bioPage.locator('.lesson-card[data-lesson-id="biology-course-bile-liver-gallbladder"]').innerText(), /Bile/, 'bile lesson in Biology filter');
+      await shot(bioPage, '104-biology-course-library');
+      await bioPage.locator('.lesson-card[data-lesson-id="biology-course-hydrogencarbonate-practical"]').scrollIntoViewIfNeeded();
+      await click(bioPage, '.lesson-card[data-lesson-id="biology-course-hydrogencarbonate-practical"]');
+      await bioPage.waitForSelector('.lesson-lock', { timeout: 12000 });
+      await waitText(bioPage, 'Question 1 of 20');
+      const bioLockMeta = await bioPage.locator('.ll-meta').innerText();
+      assert.match(bioLockMeta, /4BI1 2\.45B/, 'Biology lock shows spec point');
+      assert.match(bioLockMeta, /Stretch/, 'Biology lock shows difficulty');
+      assert.match(bioLockMeta, /Triple Award only \(B\)/, 'Biology lock shows Triple Award only tag');
+      assert.match(bioLockMeta, /Core practical/, 'Biology lock shows Core practical tag');
+      assert.match(bioLockMeta, /January trial list/, 'Biology lock shows January trial tag');
+      await shot(bioPage, '105-biology-course-lock');
+      await resize(bioApp, 320, 700);
+      await bioPage.waitForTimeout(350);
+      await noHorizontalOverflow(bioPage, '320/biology-course-lock');
+      assert.deepEqual(bioErrors, []);
+    } finally { await bioApp.close(); }
+    const { app: bio2App, page: bio2Page, errors: bio2Errors } = await launch({ seed: true });
+    try {
+      await waitText(bio2Page, 'An Inspector Calls');
+      await click(bio2Page, '[data-action="go"][data-view="planner"]');
+      await waitText(bio2Page, 'Topic checklists');
+      await waitText(bio2Page, 'January trial list');
+      await waitText(bio2Page, 'Triple Award only (B)');
+      await waitText(bio2Page, 'Core practical');
+      const bioTopics = await bio2Page.evaluate(() => (window.OnTaskPlanner.CHECKLISTS.biology || []).map(t => ({ id: t.id, lessonId: t.resource && t.resource.lessonId, triple: !!t.triple, practical: !!t.practical })));
+      assert.equal(bioTopics.length, 21, 'Biology checklist shows 21 January trial topics');
+      assert.ok(bioTopics.every(t => /^biology-course-/.test(t.lessonId || '')), 'every Biology checklist topic opens a new Biology course lesson');
+      assert.ok(bioTopics.some(t => t.triple), 'Biology checklist marks Triple Award only (B) topics');
+      assert.ok(bioTopics.some(t => t.practical), 'Biology checklist marks core practical topics');
+      const bioSnap = await bio2Page.evaluate(async () => await window.ontask.getSnapshot());
+      const bioBlocks = bioSnap.derived.planner.blocks.filter(b => b.kind === 'exam' && b.subject === 'biology');
+      assert.ok(bioBlocks.length >= 21, 'Biology blocks scheduled, got ' + bioBlocks.length);
+      assert.ok(bioBlocks.every(b => /^biology-course-/.test(b.resource.lessonId || '')), 'every planned Biology block opens a Biology course lesson');
+      assert.ok(bioBlocks.every(b => /Edexcel IGCSE Biology 4BI1/.test(b.checklistNote || '') && /January trial list/.test(b.checklistNote || '')), 'every Biology block shows its exam board and January trial note');
+      assert.ok(bioTopics.every(t => bioBlocks.some(b => b.topicId === t.id)), 'every Biology checklist topic is scheduled');
+      const block = bioBlocks.find(b => b.topicId === 'bio-plant-gas-exchange') || bioBlocks[0];
+      await bio2Page.locator('[data-action="plannerStartBlock"][data-block-id="' + block.id + '"]').scrollIntoViewIfNeeded();
+      await click(bio2Page, '[data-action="plannerStartBlock"][data-block-id="' + block.id + '"]');
+      await bio2Page.waitForSelector('.lesson-lock', { timeout: 12000 });
+      await waitText(bio2Page, 'Question 1 of 20');
+      const bioActive = await bio2Page.evaluate(async () => await window.ontask.getSnapshot());
+      assert.equal(bioActive.activeLesson.lesson.id, block.resource.lessonId, 'planner Biology block opened the exact Biology lesson');
+      const bioPlanMeta = await bio2Page.locator('.ll-meta').innerText();
+      assert.match(bioPlanMeta, /4BI1 /, 'Biology planner lock shows spec point');
+      assert.match(bioPlanMeta, /Triple Award only \(B\)/, 'Biology planner lock shows Triple Award only tag');
+      assert.match(bioPlanMeta, /Core practical/, 'Biology planner lock shows Core practical tag');
+      assert.match(bioPlanMeta, /January trial list/, 'Biology planner lock shows January trial tag');
+      await shot(bio2Page, '106-biology-planner-lock');
+      assert.deepEqual(bio2Errors, []);
+    } finally { await bio2App.close(); }
+  });
+
   await test('FSMQ Additional Maths course: library filter and badges, 320 px lock layout, planner checklist and blocks open mastery lessons', async () => {
     const { app: fApp, page: fPage, errors: fErrors } = await launch({ seed: true });
     try {
       await waitText(fPage, 'An Inspector Calls');
       await click(fPage, '[data-action="go"][data-view="lessons"]');
       await waitText(fPage, 'Lesson library');
-      await waitText(fPage, '583 built-in lessons work offline');
+      await waitText(fPage, '709 built-in lessons work offline');
       await waitText(fPage, 'across 18 subjects plus FSMQ Additional Maths');
       await fPage.selectOption('.lesson-subject-select', 'fsmq');
       await fPage.waitForSelector('.lesson-card[data-lesson-id="fsmq-algebra-notation"]', { timeout: 10000 });

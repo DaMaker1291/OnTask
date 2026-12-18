@@ -520,6 +520,8 @@ function lessonMetaBadges(l, card) {
   if (l.specPoint) out += '<span class="' + (card ? 'lesson-card-meta' : 'll-meta-chip') + ' is-spec">' + (card ? 'Spec ' : '') + esc(l.specPoint) + '</span>';
   if (l.difficultyLabel || l.difficulty) out += '<span class="' + (card ? 'lesson-card-meta' : 'll-meta-chip') + ' is-diff">' + esc(l.difficultyLabel || l.difficulty) + '</span>';
   if (l.beyond) out += '<span class="' + (card ? 'lesson-card-meta' : 'll-meta-chip') + ' is-beyond">' + esc(l.beyondNote || 'Beyond 6993') + '</span>';
+  if (l.triple || l.tripleLabel) out += '<span class="' + (card ? 'lesson-card-meta' : 'll-meta-chip') + ' is-triple">' + esc(l.tripleLabel || 'Triple Award only (B)') + '</span>';
+  if (l.practical || l.practicalLabel) out += '<span class="' + (card ? 'lesson-card-meta' : 'll-meta-chip') + ' is-practical">' + esc(l.practicalLabel || 'Core practical') + '</span>';
   if (l.trialLabel) out += '<span class="' + (card ? 'lesson-card-meta' : 'll-meta-chip') + (l.trial === false ? ' is-summer' : ' is-trial') + '">' + esc(l.trialLabel) + '</span>';
   if (l.tierLabel) out += '<span class="' + (card ? 'lesson-card-meta' : 'll-meta-chip') + (l.bold ? ' is-ext' : ' is-core') + '">' + esc(l.tierLabel) + '</span>';
   return out;

@@ -188,14 +188,27 @@
       topic('lit-unseen', 'Unseen poetry and comparing poems', 'englit-unseen-poetry-a:A')
     ],
     'biology': [
-      topic('bio-enzymes', 'Enzymes and digestion', 'science-biology-enzymes-gcse'),
-      topic('bio-digestion', 'Digestion, bile and villi', 'biology-digestion-gcse'),
-      topic('bio-genetics', 'Genetics, DNA and monohybrid crosses', 'biology-genetics-gcse'),
-      topic('bio-homeostasis', 'Homeostasis: blood glucose and temperature', 'biology-homeostasis-gcse'),
-      topic('bio-immunity', 'Immunity and vaccines', 'biology-immunity-vaccines-gcse'),
-      topic('bio-nervous', 'Nervous system and reflex arcs', 'biology-nervous-system-gcse'),
-      topic('bio-ecology', 'Ecology, food chains and carbon cycle', 'biology-ecology-gcse'),
-      topic('bio-photosynthesis', 'Photosynthesis and limiting factors', null, { topic: 'GCSE Biology photosynthesis limiting factors', resource: { type: 'generate', topic: 'GCSE Biology photosynthesis limiting factors' } })
+      topic('bio-living-organisms', 'Characteristics and variety of living organisms (4BI1 section 1)', 'biology-course-characteristics-living-organisms'),
+      topic('bio-cells-stem', 'Cell structure, differentiation and stem cells (4BI1 2.1-2.6B)', 'biology-course-stem-cells', { triple: true, note: 'Includes Triple Award only (B) stem cell statements 2.5B and 2.6B.' }),
+      topic('bio-molecules-food', 'Biological molecules and food tests (4BI1 2.7-2.9)', 'biology-course-food-tests-practical', { practical: true }),
+      topic('bio-enzymes', 'Enzymes, enzyme action and temperature/pH core practicals (4BI1 2.10-2.14B)', 'biology-course-enzyme-ph-practical', { triple: true, practical: true, note: '2.14B is Triple Award only (B); 2.12 and 2.14B are core practicals.' }),
+      topic('bio-movement', 'Diffusion, osmosis, active transport and surface area to volume ratio (4BI1 2.15-2.16)', 'biology-course-exchange-surfaces-sav', { rich: true }),
+      topic('bio-osmosis-practical', 'Osmosis core practical (4BI1 2.17)', 'biology-course-osmosis-practical', { practical: true }),
+      topic('bio-photosynthesis', 'Photosynthesis, limiting factors and leaf structure (4BI1 2.18-2.21)', 'biology-course-photosynthesis-limiting-factors', { rich: true }),
+      topic('bio-leaf-mineral', 'Leaf structure, mineral ions and gas exchange (4BI1 2.21-2.22)', 'biology-course-mineral-ions', { rich: true }),
+      topic('bio-photosynthesis-practical', 'Photosynthesis core practical (4BI1 2.23)', 'biology-course-photosynthesis-practical', { practical: true, rich: true }),
+      topic('bio-human-nutrition', 'Balanced diet, digestion, bile and absorption (4BI1 2.24-2.32)', 'biology-course-bile-liver-gallbladder', { rich: true }),
+      topic('bio-energy-food-practical', 'Energy in food core practical (4BI1 2.33B)', 'biology-course-energy-in-food-practical', { triple: true, practical: true }),
+      topic('bio-respiration', 'Respiration, ATP and respiration core practical (4BI1 2.34-2.39)', 'biology-course-respiration-practical', { practical: true }),
+      topic('bio-plant-gas-exchange', 'Gas exchange in plants and hydrogencarbonate core practical (4BI1 2.40B-2.45B)', 'biology-course-hydrogencarbonate-practical', { triple: true, practical: true, rich: true }),
+      topic('bio-human-gas-exchange', 'Human gas exchange, ventilation, smoking and breathing core practical (4BI1 2.46-2.50)', 'biology-course-breathing-practical', { practical: true }),
+      topic('bio-plant-transport', 'Xylem, phloem, transpiration and potometer core practical (4BI1 2.51-2.58B)', 'biology-course-potometer-practical', { triple: true, practical: true, rich: true }),
+      topic('bio-human-transport', 'Blood, heart, vessels, immunity and circulation (4BI1 2.59-2.69)', 'biology-course-vaccination-immunity', { triple: true, note: 'Includes Triple Award only (B) statements 2.63B and 2.64B.' }),
+      topic('bio-plant-reproduction', 'Flowering plant reproduction, pollination, pollen tube and seed germination (4BI1 3.1-3.7)', 'biology-course-insect-wind-pollination', { rich: true, note: 'The course also includes the 3.5 seed germination core practical in its own lesson.' }),
+      topic('bio-human-reproduction', 'Human reproduction, menstrual cycle hormones and pregnancy (4BI1 3.8-3.13)', 'biology-course-menstrual-hormones-fsh-lh', { triple: true, rich: true, note: '3.10B FSH and LH is Triple Award only (B).' }),
+      topic('bio-inheritance', 'DNA, RNA, protein synthesis, inheritance, cell division, mutation and selection (4BI1 3.14-3.39)', 'biology-course-monohybrid-inheritance', { note: 'Includes Triple Award only (B) statements 3.16B-3.18B, 3.21B and 3.35B-3.37B.' }),
+      topic('bio-ecology', 'Ecology, energy transfer, carbon and nitrogen cycles, pollution and deforestation (4BI1 4.1-4.18B)', 'biology-course-eutrophication', { rich: true, note: 'The course also covers the 4.2 and 4.4B quadrat core practicals and the Triple Award only (B) statements 4.3B, 4.4B, 4.11B and 4.18B in their own lessons.' }),
+      topic('bio-resources', 'Food production, microorganisms, fermenters, selective breeding, genetic engineering and cloning (4BI1 5.1-5.14, 5.17B-5.19B)', 'biology-course-industrial-fermenter', { rich: true, note: 'The course also covers the 5.6 yeast core practical and Triple Award only (B) statements 5.9B and 5.17B-5.19B in their own lessons. The school trial list does not include 5.15, 5.16 or 5.20B.' })
     ],
     'geography': [
       topic('geo-tectonics', 'Tectonic hazards', 'geography-tectonic-hazards-gcse'),
@@ -319,7 +332,7 @@
       start: sl.start, end: sl.end, minutes: sl.minutes, dateKey: sl.dateKey, day: new Date(sl.start).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }),
       topicId: topicItem.id, title: topicItem.title, resource: resource, resourceLabel: label, revisit: !!revisit,
       core: topicItem.core !== false, bold: !!topicItem.bold, trial: topicItem.trial !== false, summer: !!topicItem.summer, examWindow: topicItem.examWindow || '',
-      checklistNote: topicItem.fsmq ? 'FSMQ Additional Maths 6993 · OCR' : (subject === 'chemistry' ? (topicItem.bold ? 'Extension / bold point (also needed for Core if non-bold list)' : 'Core paper only (non-bold) · Extension may include bold points') : (subject === 'physics' ? (topicItem.summer ? 'Summer exams only — not in the January trial' : 'January trial list') : ''))
+      checklistNote: topicItem.fsmq ? 'FSMQ Additional Maths 6993 · OCR' : (subject === 'chemistry' ? (topicItem.bold ? 'Extension / bold point (also needed for Core if non-bold list)' : 'Core paper only (non-bold) · Extension may include bold points') : (subject === 'physics' ? (topicItem.summer ? 'Summer exams only — not in the January trial' : 'January trial list') : (subject === 'biology' ? ('Edexcel IGCSE Biology 4BI1 · January trial list' + (topicItem.triple ? ' · Triple Award only (B)' : '') + (topicItem.practical ? ' · Core practical' : '')) : '')))
     };
   }
   function makeSpecialBlock(sl, kind, subject, title, resource, note) {
@@ -506,7 +519,7 @@
       start: sl.start, end: sl.end, minutes: sl.minutes, dateKey: sl.dateKey, day: new Date(sl.start).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }),
       topicId: topicItem.id, title: topicItem.title, resource: resource, resourceLabel: label, revisit: !!revisit,
       core: topicItem.core !== false, bold: !!topicItem.bold, trial: topicItem.trial !== false, summer: !!topicItem.summer, examWindow: topicItem.examWindow || '',
-      checklistNote: topicItem.fsmq ? 'FSMQ Additional Maths 6993 · OCR' : (subject === 'chemistry' ? (topicItem.bold ? 'Extension / bold point (also needed for Core if non-bold list)' : 'Core paper only (non-bold) · Extension may include bold points') : (subject === 'physics' ? (topicItem.summer ? 'Summer exams only — not in the January trial' : 'January trial list') : ''))
+      checklistNote: topicItem.fsmq ? 'FSMQ Additional Maths 6993 · OCR' : (subject === 'chemistry' ? (topicItem.bold ? 'Extension / bold point (also needed for Core if non-bold list)' : 'Core paper only (non-bold) · Extension may include bold points') : (subject === 'physics' ? (topicItem.summer ? 'Summer exams only — not in the January trial' : 'January trial list') : (subject === 'biology' ? ('Edexcel IGCSE Biology 4BI1 · January trial list' + (topicItem.triple ? ' · Triple Award only (B)' : '') + (topicItem.practical ? ' · Core practical' : '')) : '')))
     };
   }
   function makeSpecialBlock(sl, kind, subject, title, resource, note) {

@@ -1317,6 +1317,8 @@ button.plan-title:hover { color: var(--accent-strong); }
 .lesson-card-meta.is-spec { color: var(--accent-strong); }
 .lesson-card-meta.is-diff { color: var(--accent-strong); border-color: var(--accent); }
 .lesson-card-meta.is-beyond { background: var(--amber-bg); color: var(--amber); }
+.lesson-card-meta.is-triple { background: var(--amber-bg); color: var(--amber); }
+.lesson-card-meta.is-practical { background: var(--accent-soft); color: var(--accent-strong); border-color: var(--accent); }
 .lesson-card-meta.is-trial, .lesson-card-meta.is-core { background: var(--accent-soft); color: var(--accent-strong); }
 .lesson-card-meta.is-summer, .lesson-card-meta.is-ext { background: var(--amber-bg); color: var(--amber); }
 .ll-meta { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
@@ -1324,6 +1326,8 @@ button.plan-title:hover { color: var(--accent-strong); }
 .ll-meta-chip.is-spec { color: var(--accent-strong); }
 .ll-meta-chip.is-diff { color: var(--accent-strong); border-color: var(--accent); }
 .ll-meta-chip.is-beyond { background: var(--amber-bg); color: var(--amber); }
+.ll-meta-chip.is-triple { background: var(--amber-bg); color: var(--amber); }
+.ll-meta-chip.is-practical { background: var(--accent-soft); color: var(--accent-strong); border-color: var(--accent); }
 .ll-meta-chip.is-trial, .ll-meta-chip.is-core { background: var(--accent-soft); color: var(--accent-strong); }
 .ll-meta-chip.is-summer, .ll-meta-chip.is-ext { background: var(--amber-bg); color: var(--amber); }
 .lesson-card-source { background: var(--amber-bg); color: var(--amber); }

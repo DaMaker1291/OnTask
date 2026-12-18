@@ -394,6 +394,8 @@
     };
     const specPoint = str(l.specPoint || l.spec || '', 80);
     if (specPoint) { lesson.specPoint = specPoint; lesson.spec = specPoint; }
+    const specCodes = Array.isArray(l.specCodes) ? l.specCodes.map(function (c) { return str(c, 20).toUpperCase(); }).filter(function (c) { return /^[1-5]\.\d{1,2}B?$/.test(c); }).slice(0, 12) : [];
+    if (specCodes.length) lesson.specCodes = specCodes;
     const levelLabel = str(l.levelLabel || '', 80);
     if (levelLabel) lesson.levelLabel = levelLabel;
     const difficulty = ['Foundation', 'Core', 'Stretch'].includes(l.difficulty) ? l.difficulty : '';
@@ -402,6 +404,15 @@
       lesson.beyond = l.beyond;
       lesson.beyondNote = str(l.beyondNote || '', 120);
     }
+    if (typeof l.triple === 'boolean') {
+      lesson.triple = l.triple;
+      lesson.tripleLabel = str(l.tripleLabel || (l.triple ? 'Triple Award only (B)' : ''), 80);
+    }
+    if (typeof l.practical === 'boolean') {
+      lesson.practical = l.practical;
+      lesson.practicalLabel = str(l.practicalLabel || (l.practical ? 'Core practical' : ''), 80);
+    }
+    if (typeof l.rich === 'boolean') lesson.rich = l.rich;
     if (typeof l.trial === 'boolean') {
       lesson.trial = l.trial;
       lesson.examWindow = str(l.examWindow || (l.trial ? 'January trial' : 'Summer exams'), 80);
