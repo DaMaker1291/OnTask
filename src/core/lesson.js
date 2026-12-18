@@ -394,7 +394,7 @@
     };
     const specPoint = str(l.specPoint || l.spec || '', 80);
     if (specPoint) { lesson.specPoint = specPoint; lesson.spec = specPoint; }
-    const specCodes = Array.isArray(l.specCodes) ? l.specCodes.map(function (c) { return str(c, 20).toUpperCase(); }).filter(function (c) { return /^[1-5]\.\d{1,2}B?$/.test(c) || /^3\.[1-4](\.\d){1,2}$/.test(c); }).slice(0, 12) : [];
+    const specCodes = Array.isArray(l.specCodes) ? l.specCodes.map(function (c) { return str(c, 20).toUpperCase(); }).filter(function (c) { return /^[1-5]\.\d{1,2}B?$/.test(c) || /^3\.[1-4](\.\d){1,2}$/.test(c) || /^4E[AT]1\/\d{2}(-[A-C])?$/.test(c); }).slice(0, 12) : [];
     if (specCodes.length) lesson.specCodes = specCodes;
     const levelLabel = str(l.levelLabel || '', 80);
     if (levelLabel) lesson.levelLabel = levelLabel;
@@ -426,6 +426,10 @@
     if (typeof l.skills === 'boolean') {
       lesson.skills = l.skills;
       lesson.skillsLabel = str(l.skillsLabel || (l.skills ? 'Geographical skills' : ''), 60);
+    }
+    if (l.englishSubject === 'Language' || l.englishSubject === 'Literature') {
+      lesson.englishSubject = l.englishSubject;
+      lesson.englishSubjectLabel = str(l.englishSubjectLabel || l.englishSubject, 40);
     }
     if (typeof l.trial === 'boolean') {
       lesson.trial = l.trial;

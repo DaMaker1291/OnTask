@@ -1082,7 +1082,7 @@ async function main() {
       await waitText(page, 'Lesson library');
       await waitText(page, '126 olympiad lessons');
       const libCards = await page.locator('.lesson-card').count();
-      assert.equal(libCards, 856, 'general library should exclude the 126 olympiad lessons and include the Spanish (60), Physics (107), Chemistry (114), Biology (126), FSMQ (128) and Geography (147) courses (174 + 60 + 107 + 114 + 126 + 128 + 147 = 856), got ' + libCards);
+      assert.equal(libCards, 996, 'general library should exclude the 126 olympiad lessons and include the Spanish (60), Physics (107), Chemistry (114), Biology (126), FSMQ (128), Geography (147) and English (140) courses (174 + 60 + 107 + 114 + 126 + 128 + 147 + 140 = 996), got ' + libCards);
       await fill(page, '#lesson-topic', 'IMO modular arithmetic');
       await page.waitForSelector('.lesson-results .lesson-card', { timeout: 8000 });
       const resultBadges = await page.locator('.lesson-results .lesson-card-source.is-olympiad').allInnerTexts();
@@ -1495,7 +1495,7 @@ async function main() {
       await waitText(sciPage, 'An Inspector Calls');
       await click(sciPage, '[data-action="go"][data-view="lessons"]');
       await waitText(sciPage, 'Lesson library');
-      await waitText(sciPage, '856 built-in lessons work offline');
+      await waitText(sciPage, '996 built-in lessons work offline');
       await sciPage.selectOption('.lesson-subject-select', 'physics');
       await sciPage.waitForSelector('.lesson-card[data-lesson-id="physics-course-slg-specific-heat-capacity"]', { timeout: 10000 });
       assert.equal(await sciPage.locator('.lesson-card[data-lesson-id^="physics-course-"]').count(), 107, 'Physics filter shows all 107 course lessons');
@@ -1557,7 +1557,7 @@ async function main() {
       await waitText(bioPage, 'An Inspector Calls');
       await click(bioPage, '[data-action="go"][data-view="lessons"]');
       await waitText(bioPage, 'Lesson library');
-      await waitText(bioPage, '856 built-in lessons work offline');
+      await waitText(bioPage, '996 built-in lessons work offline');
       await bioPage.selectOption('.lesson-subject-select', 'biology');
       await bioPage.waitForSelector('.lesson-card[data-lesson-id="biology-course-hydrogencarbonate-practical"]', { timeout: 10000 });
       assert.equal(await bioPage.locator('.lesson-card[data-lesson-id^="biology-course-"]').count(), 126, 'Biology filter shows all 126 course lessons');
@@ -1627,7 +1627,7 @@ async function main() {
       await waitText(geoPage, 'An Inspector Calls');
       await click(geoPage, '[data-action="go"][data-view="lessons"]');
       await waitText(geoPage, 'Lesson library');
-      await waitText(geoPage, '856 built-in lessons work offline');
+      await waitText(geoPage, '996 built-in lessons work offline');
       await geoPage.selectOption('.lesson-subject-select', 'geography');
       await geoPage.waitForSelector('.lesson-card[data-lesson-id="geography-course-chile-earthquake-case-study"]', { timeout: 10000 });
       assert.equal(await geoPage.locator('.lesson-card[data-lesson-id^="geography-course-"]').count(), 147, 'Geography filter shows all 147 course lessons');
@@ -1694,13 +1694,103 @@ async function main() {
     } finally { await geo2App.close(); }
   });
 
+  await test('English Language and Literature courses: library filters and badges, 320 px lock layout, planner checklist and blocks open January trial mastery lessons', async () => {
+    const { app: engApp, page: engPage, errors: engErrors } = await launch({ seed: true });
+    try {
+      await waitText(engPage, 'An Inspector Calls');
+      await click(engPage, '[data-action="go"][data-view="lessons"]');
+      await waitText(engPage, 'Lesson library');
+      await waitText(engPage, '996 built-in lessons work offline');
+      await engPage.selectOption('.lesson-subject-select', 'english-language');
+      await engPage.waitForSelector('.lesson-card[data-lesson-id="english-language-course-lang-p1-anthology-dangers-single-story"]', { timeout: 10000 });
+      assert.equal(await engPage.locator('.lesson-card[data-lesson-id^="english-language-course-"]').count(), 56, 'English Language filter shows all 56 course lessons');
+      const adichieCard = await engPage.locator('.lesson-card[data-lesson-id="english-language-course-lang-p1-anthology-dangers-single-story"]').innerText();
+      assert.match(adichieCard, /Paper 1/, 'Paper 1 badge on English Language card');
+      assert.match(adichieCard, /Language/, 'Language subject badge on English Language card');
+      assert.match(adichieCard, /4EA1\/01-A/, 'spec reference on English Language card');
+      assert.match(adichieCard, /Core/, 'difficulty badge on English Language card');
+      assert.match(adichieCard, /January trial list/, 'January trial badge on English Language card');
+      await engPage.selectOption('.lesson-subject-select', 'english-literature');
+      await engPage.waitForSelector('.lesson-card[data-lesson-id="english-literature-course-macbeth-extract-essay-skills"]', { timeout: 10000 });
+      assert.equal(await engPage.locator('.lesson-card[data-lesson-id^="english-literature-course-"]').count(), 84, 'English Literature filter shows all 84 course lessons');
+      const macbethCard = await engPage.locator('.lesson-card[data-lesson-id="english-literature-course-macbeth-extract-essay-skills"]').innerText();
+      assert.match(macbethCard, /Paper 2/, 'Paper 2 badge on English Literature card');
+      assert.match(macbethCard, /Literature/, 'Literature subject badge on English Literature card');
+      assert.match(macbethCard, /4ET1\/02-B/, 'spec reference on English Literature card');
+      assert.match(macbethCard, /Stretch/, 'difficulty badge on English Literature card');
+      assert.match(macbethCard, /January trial list/, 'January trial badge on English Literature card');
+      await shot(engPage, '110-english-course-library');
+      await engPage.selectOption('.lesson-subject-select', 'english-language');
+      await engPage.waitForSelector('.lesson-card[data-lesson-id="english-language-course-lang-p1-anthology-dangers-single-story"]', { timeout: 10000 });
+      await engPage.locator('.lesson-card[data-lesson-id="english-language-course-lang-p1-anthology-dangers-single-story"]').scrollIntoViewIfNeeded();
+      await click(engPage, '.lesson-card[data-lesson-id="english-language-course-lang-p1-anthology-dangers-single-story"]');
+      await engPage.waitForSelector('.lesson-lock', { timeout: 12000 });
+      await waitText(engPage, 'Question 1 of 20');
+      const engLockMeta = await engPage.locator('.ll-meta').innerText();
+      assert.match(engLockMeta, /Paper 1/, 'English lock shows Paper 1');
+      assert.match(engLockMeta, /Language/, 'English lock shows the Language subject badge');
+      assert.match(engLockMeta, /4EA1\/01-A/, 'English lock shows spec reference');
+      assert.match(engLockMeta, /Core/, 'English lock shows difficulty');
+      assert.match(engLockMeta, /January trial list/, 'English lock shows January trial tag');
+      await shot(engPage, '111-english-course-lock');
+      await resize(engApp, 320, 700);
+      await engPage.waitForTimeout(350);
+      await noHorizontalOverflow(engPage, '320/english-course-lock');
+      assert.deepEqual(engErrors, []);
+    } finally { await engApp.close(); }
+    const { app: eng2App, page: eng2Page, errors: eng2Errors } = await launch({ seed: true });
+    try {
+      await waitText(eng2Page, 'An Inspector Calls');
+      await click(eng2Page, '[data-action="go"][data-view="planner"]');
+      await waitText(eng2Page, 'Topic checklists');
+      await waitText(eng2Page, 'Paper 1 · The Danger of a Single Story');
+      await waitText(eng2Page, 'Anthology text');
+      await waitText(eng2Page, 'Paper 2 · Macbeth context');
+      const engT = await eng2Page.evaluate(() => ({
+        language: (window.OnTaskPlanner.CHECKLISTS['english-language'] || []).map(t => ({ id: t.id, lessonId: t.resource && t.resource.lessonId, paper: t.paper, subject: t.englishSubject, anthology: !!t.anthology })),
+        literature: (window.OnTaskPlanner.CHECKLISTS['english-literature'] || []).map(t => ({ id: t.id, lessonId: t.resource && t.resource.lessonId, paper: t.paper, subject: t.englishSubject, anthology: !!t.anthology }))
+      }));
+      assert.equal(engT.language.length, 26, 'English Language checklist shows 26 January trial topics');
+      assert.equal(engT.literature.length, 42, 'English Literature checklist shows 42 January trial topics');
+      assert.ok(engT.language.every(t => /^english-language-course-/.test(t.lessonId || '') && t.subject === 'Language'), 'every English Language checklist topic opens a Language course lesson');
+      assert.ok(engT.literature.every(t => /^english-literature-course-/.test(t.lessonId || '') && t.subject === 'Literature'), 'every English Literature checklist topic opens a Literature course lesson');
+      assert.ok(engT.language.some(t => t.paper === 1) && engT.language.some(t => t.paper === 2) && engT.language.some(t => t.paper === 3), 'English Language checklist marks Papers 1, 2 and 3');
+      assert.ok(engT.literature.some(t => t.paper === 1) && engT.literature.some(t => t.paper === 2), 'English Literature checklist marks Papers 1 and 2');
+      assert.ok(engT.language.some(t => t.anthology) && engT.literature.some(t => t.anthology), 'English checklists mark anthology topics');
+      const engSnap = await eng2Page.evaluate(async () => await window.ontask.getSnapshot());
+      const engBlocks = engSnap.derived.planner.blocks.filter(b => b.kind === 'exam' && (b.subject === 'english-language' || b.subject === 'english-literature'));
+      const langBlocks = engBlocks.filter(b => b.subject === 'english-language');
+      const litBlocks = engBlocks.filter(b => b.subject === 'english-literature');
+      assert.ok(langBlocks.length >= 26, 'English Language blocks scheduled, got ' + langBlocks.length);
+      assert.ok(litBlocks.length >= 42, 'English Literature blocks scheduled, got ' + litBlocks.length);
+      assert.ok(langBlocks.every(b => /^english-language-course-/.test(b.resource.lessonId || '') && /Edexcel IGCSE English Language A 4EA1/.test(b.checklistNote || '') && /Paper [123]/.test(b.checklistNote || '') && /January trial list/.test(b.checklistNote || '')), 'every Language block opens a Language course lesson and shows board, paper and January trial note');
+      assert.ok(litBlocks.every(b => /^english-literature-course-/.test(b.resource.lessonId || '') && /Edexcel IGCSE English Literature 4ET1/.test(b.checklistNote || '') && /Paper [12]/.test(b.checklistNote || '') && /January trial list/.test(b.checklistNote || '')), 'every Literature block opens a Literature course lesson and shows board, paper and January trial note');
+      assert.ok(engT.language.every(t => langBlocks.some(b => b.topicId === t.id)), 'every English Language checklist topic is scheduled');
+      assert.ok(engT.literature.every(t => litBlocks.some(b => b.topicId === t.id)), 'every English Literature checklist topic is scheduled');
+      const block = langBlocks.find(b => b.topicId === 'enla-p1-adichie') || langBlocks[0];
+      await eng2Page.locator('[data-action="plannerStartBlock"][data-block-id="' + block.id + '"]').scrollIntoViewIfNeeded();
+      await click(eng2Page, '[data-action="plannerStartBlock"][data-block-id="' + block.id + '"]');
+      await eng2Page.waitForSelector('.lesson-lock', { timeout: 12000 });
+      await waitText(eng2Page, 'Question 1 of 20');
+      const engActive = await eng2Page.evaluate(async () => await window.ontask.getSnapshot());
+      assert.equal(engActive.activeLesson.lesson.id, block.resource.lessonId, 'planner English block opened the exact English lesson');
+      const engPlanMeta = await eng2Page.locator('.ll-meta').innerText();
+      assert.match(engPlanMeta, /Paper 1/, 'English planner lock shows Paper 1');
+      assert.match(engPlanMeta, /Language/, 'English planner lock shows the Language badge');
+      assert.match(engPlanMeta, /4EA1\/01-A/, 'English planner lock shows spec reference');
+      assert.match(engPlanMeta, /January trial list/, 'English planner lock shows January trial tag');
+      await shot(eng2Page, '112-english-planner-lock');
+      assert.deepEqual(eng2Errors, []);
+    } finally { await eng2App.close(); }
+  });
+
   await test('FSMQ Additional Maths course: library filter and badges, 320 px lock layout, planner checklist and blocks open mastery lessons', async () => {
     const { app: fApp, page: fPage, errors: fErrors } = await launch({ seed: true });
     try {
       await waitText(fPage, 'An Inspector Calls');
       await click(fPage, '[data-action="go"][data-view="lessons"]');
       await waitText(fPage, 'Lesson library');
-      await waitText(fPage, '856 built-in lessons work offline');
+      await waitText(fPage, '996 built-in lessons work offline');
       await waitText(fPage, 'across 18 subjects plus FSMQ Additional Maths');
       await fPage.selectOption('.lesson-subject-select', 'fsmq');
       await fPage.waitForSelector('.lesson-card[data-lesson-id="fsmq-algebra-notation"]', { timeout: 10000 });

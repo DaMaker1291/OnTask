@@ -27,6 +27,7 @@
       require('./lessons/biology-course'),
       require('./lessons/fsmq-course'),
       require('./lessons/geography-course'),
+      require('./lessons/english-course'),
       require('./lessons/religious-studies'),
       require('./lessons/economics'),
       require('./lessons/business'),

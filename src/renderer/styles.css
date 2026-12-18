@@ -1325,6 +1325,9 @@ button.plan-title:hover { color: var(--accent-strong); }
 .lesson-card-meta.is-paper3 { background: #e9e6f5; color: #4c3d7a; }
 .lesson-card-meta.is-case { background: #fbe8e3; color: #8a3a2c; max-width: 100%; white-space: normal; }
 .lesson-card-meta.is-skill { background: #e4eef6; color: #235c7a; }
+.lesson-card-meta.is-engsubject { font-weight: 800; }
+.lesson-card-meta.is-englang { background: #eef0fb; color: #35448a; }
+.lesson-card-meta.is-englit { background: #f5e9f1; color: #7a315f; }
 .lesson-card-meta.is-trial, .lesson-card-meta.is-core { background: var(--accent-soft); color: var(--accent-strong); }
 .lesson-card-meta.is-summer, .lesson-card-meta.is-ext { background: var(--amber-bg); color: var(--amber); }
 .ll-meta { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
@@ -1340,6 +1343,9 @@ button.plan-title:hover { color: var(--accent-strong); }
 .ll-meta-chip.is-paper3 { background: #e9e6f5; color: #4c3d7a; }
 .ll-meta-chip.is-case { background: #fbe8e3; color: #8a3a2c; }
 .ll-meta-chip.is-skill { background: #e4eef6; color: #235c7a; }
+.ll-meta-chip.is-engsubject { font-weight: 800; }
+.ll-meta-chip.is-englang { background: #eef0fb; color: #35448a; }
+.ll-meta-chip.is-englit { background: #f5e9f1; color: #7a315f; }
 .ll-meta-chip.is-trial, .ll-meta-chip.is-core { background: var(--accent-soft); color: var(--accent-strong); }
 .ll-meta-chip.is-summer, .ll-meta-chip.is-ext { background: var(--amber-bg); color: var(--amber); }
 .lesson-card-source { background: var(--amber-bg); color: var(--amber); }

@@ -521,6 +521,7 @@ function lessonMetaBadges(l, card) {
   if (l.paperLabel || l.paper) out += '<span class="' + chip + ' is-paper is-paper' + esc(String(l.paper || 0)) + '">' + esc(l.paperLabel || ('Paper ' + l.paper)) + '</span>';
   if (l.caseStudy || l.caseStudyLabel) out += '<span class="' + chip + ' is-case">' + esc(l.caseStudyLabel || (l.caseStudyName ? 'Case study: ' + l.caseStudyName : 'Case study')) + '</span>';
   if (l.skills || l.skillsLabel) out += '<span class="' + chip + ' is-skill">' + esc(l.skillsLabel || 'Geographical skills') + '</span>';
+  if (l.englishSubjectLabel || l.englishSubject) out += '<span class="' + chip + ' is-engsubject ' + (String(l.englishSubjectLabel || l.englishSubject) === 'Literature' ? 'is-englit' : 'is-englang') + '">' + esc(l.englishSubjectLabel || l.englishSubject) + '</span>';
   if (l.specPoint) out += '<span class="' + (card ? 'lesson-card-meta' : 'll-meta-chip') + ' is-spec">' + (card ? 'Spec ' : '') + esc(l.specPoint) + '</span>';
   if (l.difficultyLabel || l.difficulty) out += '<span class="' + (card ? 'lesson-card-meta' : 'll-meta-chip') + ' is-diff">' + esc(l.difficultyLabel || l.difficulty) + '</span>';
   if (l.beyond) out += '<span class="' + (card ? 'lesson-card-meta' : 'll-meta-chip') + ' is-beyond">' + esc(l.beyondNote || 'Beyond 6993') + '</span>';
