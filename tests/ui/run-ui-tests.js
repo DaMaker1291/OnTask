@@ -790,6 +790,12 @@ async function main() {
       assert.equal(fbState.revealed, false, 'answer must stay hidden on the first wrong try');
       await shot(lPage, '69-lesson-reteach');
       await click(lPage, '[data-action="lessonAdvance"]');
+      const afterWrong = await lessonCurrent(lPage);
+      if (afterWrong && afterWrong.stage === 'teach') {
+        await waitText(lPage, 'Go back to the explanation');
+        await lPage.waitForSelector('.ll-teach');
+        await click(lPage, '[data-action="lessonAdvance"]');
+      }
       await lPage.waitForSelector('.ll-answer-form');
       await waitText(lPage, 'Let us try it a different way');
       await waitText(lPage, 'attempt 2 of 3');
@@ -1374,6 +1380,11 @@ async function main() {
           await overflow(prefix + '/reteach');
           await shot(mPage, prefix + '-lesson-reteach');
           await click(mPage, '[data-action="lessonAdvance"]');
+          const afterWrongShot = await lessonCurrent(mPage);
+          if (afterWrongShot && afterWrongShot.stage === 'teach') {
+            await mPage.waitForSelector('.ll-teach');
+            await click(mPage, '[data-action="lessonAdvance"]');
+          }
           await mPage.waitForSelector('.ll-answer-form');
           await finishLessonFlow(mPage);
           await mPage.waitForSelector('.ll-done');
@@ -1400,6 +1411,9 @@ async function main() {
       await waitText(pPage, 'BIO Round 1');
       await waitText(pPage, 'UKChO Round 1');
       await waitText(pPage, 'Weighted study time outside school lessons');
+      await waitText(pPage, 'Competition caps');
+      await waitText(pPage, 'What your answers changed');
+      assert.equal(await pPage.locator('.planner-cap-list li').count(), 3, 'three competition cap lines shown');
       await waitText(pPage, 'Week A / Week B timetable editor');
       await waitText(pPage, 'Topic checklists');
       await waitText(pPage, 'Every block and its exact resource');

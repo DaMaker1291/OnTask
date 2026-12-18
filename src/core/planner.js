@@ -310,6 +310,205 @@
     };
   }
 
+  // ----- Round 3: competition caps, answer evidence and adaptive plan -----
+  const COMP_CAPS = {
+    imoDailyMinutes: 15,
+    bioBlockMinutes: 20, bioBlocksPerWeek: 2, bioBefore: dateMs(2027, 0, 6, 0, 0),
+    ukchoWeekendMinutes: 30, ukchoFocusStart: dateMs(2027, 0, 15, 0, 0), ukchoFocusEnd: dateMs(2027, 0, 21, 23, 59)
+  };
+  const SUBJECT_ALIASES = {
+    'physics': 'physics', 'chemistry': 'chemistry', 'biology': 'biology', 'maths': 'maths', 'mathematics': 'maths', 'maths + fsmq': 'maths', 'maths and fsmq': 'maths',
+    'computer science': 'computer-science', 'computer-science': 'computer-science', 'design and technology': 'design-technology', 'design-technology': 'design-technology', 'dt': 'design-technology',
+    'english language': 'english-language', 'english-language': 'english-language', 'english literature': 'english-literature', 'english-literature': 'english-literature',
+    'spanish': 'spanish', 'geography': 'geography'
+  };
+  function normSubject(v) { const k = String(v == null ? '' : v).trim().toLowerCase(); return SUBJECT_ALIASES[k] || (WEIGHTS[k] ? k : ''); }
+  function dayLabel(ms) { return new Date(ms).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }); }
+  function weekKey(ms) {
+    const d = new Date(ms); const mon = dayStart(ms) - ((d.getDay() + 6) % 7) * DAY;
+    return keyOf(mon);
+  }
+  function meaningfulWords(text) {
+    return String(text || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').split(/\s+/).filter(function (w) { return w.length >= 3 && !['the', 'and', 'for', 'with', 'from', 'gcse', 'igcse', 'level', 'section', 'topic', 'lesson', 'paper', 'question', 'round'].includes(w); });
+  }
+  function bestChecklistItem(subject, text) {
+    const list = (CHECKLISTS[subject] || []).filter(function (it) { return !it.excluded; });
+    if (!list.length) return null;
+    const words = meaningfulWords(text); if (!words.length) return list[0];
+    let best = null, bestScore = 0;
+    list.forEach(function (it) {
+      const hay = ' ' + meaningfulWords([it.id, it.title, it.topic].join(' ')).join(' ') + ' ';
+      let score = 0;
+      words.forEach(function (w) { if (hay.indexOf(' ' + w + ' ') >= 0) score += w.length >= 5 ? 2 : 1; else if (w.length >= 5 && Array.from(new Set(meaningfulWords(it.title + ' ' + it.topic))).some(function (h) { return h.indexOf(w) >= 0 || w.indexOf(h) >= 0; })) score += 1; });
+      if (score > bestScore) { bestScore = score; best = it; }
+    });
+    return bestScore > 0 ? best : null;
+  }
+  function classifyLesson(lesson) {
+    const l = lesson || {};
+    const track = String(l.track || '').toLowerCase();
+    if (track === 'imo' || track === 'icho' || track === 'bio') {
+      return { subject: track, topicId: null, topicTitle: l.title || track, lessonId: l.id || '', lessonTitle: l.title || '' };
+    }
+    let hit = null, hitSubject = '';
+    const candidates = [];
+    Object.keys(CHECKLISTS).forEach(function (subj) {
+      (CHECKLISTS[subj] || []).forEach(function (it) { if (it.lessonId && it.lessonId === l.id && !it.excluded) candidates.push({ subj: subj, item: it }); });
+    });
+    if (candidates.length) {
+      const words = meaningfulWords([l.title, l.topicKey, l.keywords].join(' '));
+      let bestScore = -1;
+      candidates.forEach(function (c) {
+        const hay = ' ' + meaningfulWords([c.item.title, c.item.topic, c.item.id].join(' ')).join(' ') + ' ';
+        let score = 0; words.forEach(function (w) { if (hay.indexOf(' ' + w + ' ') >= 0) score += w.length >= 5 ? 2 : 1; else if (w.length >= 5 && meaningfulWords([c.item.title, c.item.topic].join(' ')).some(function (h) { return h.indexOf(w) >= 0 || w.indexOf(h) >= 0; })) score += 1; });
+        if (score > bestScore) { bestScore = score; hit = c.item; hitSubject = c.subj; }
+      });
+    }
+    const subject = hitSubject || normSubject(l.subject) || '';
+    if (!hit && subject && CHECKLISTS[subject]) hit = bestChecklistItem(subject, [l.title, l.topicKey, l.subject, l.keywords].join(' '));
+    return { subject: subject, topicId: hit ? hit.id : null, topicTitle: hit ? hit.title : (l.title || ''), lessonId: l.id || '', lessonTitle: l.title || '' };
+  }
+  function classifyPaperQuestion(paper, q) {
+    const track = String((paper && paper.track) || '').toLowerCase();
+    const subject = track === 'imo' ? 'imo' : track === 'icho' ? 'icho' : track === 'bio' ? 'bio' : '';
+    return { subject: subject, topicId: null, topicTitle: (q && (q.topicTitle || q.topic)) || (paper && paper.title) || 'Mock paper question', lessonId: (q && q.lessonId) || '', lessonTitle: (q && (q.topicTitle || q.topic)) || '' };
+  }
+  function classifyWhiteboard(record, lesson) {
+    if (lesson) return classifyLesson(lesson);
+    const r = record || {};
+    if (r.kind === 'mock' && r.track) return { subject: String(r.track).toLowerCase(), topicId: null, topicTitle: r.title || 'Whiteboard answer', lessonId: '', lessonTitle: r.title || '' };
+    const subject = normSubject(r.subject) || '';
+    let hit = null;
+    if (subject && CHECKLISTS[subject]) hit = bestChecklistItem(subject, [r.title, r.prompt, r.questionRef].join(' '));
+    return { subject: subject, topicId: hit ? hit.id : null, topicTitle: hit ? hit.title : (r.title || 'Whiteboard answer'), lessonId: r.lessonId || '', lessonTitle: r.title || '' };
+  }
+  function cleanEvidenceList(list) {
+    return (Array.isArray(list) ? list : []).map(function (e, i) {
+      if (!e || typeof e !== 'object') return null;
+      const subject = String(e.subject || '').toLowerCase();
+      if (!subject) return null;
+      const at = Number(e.at) || 0;
+      return {
+        id: String(e.id || ('ev' + i + '-' + at)), at: at, dateKey: keyOf(at || startDay()), source: String(e.source || 'answer'),
+        subject: subject, topicId: e.topicId ? String(e.topicId) : '', lessonId: e.lessonId ? String(e.lessonId) : '',
+        topicTitle: String(e.topicTitle || e.title || e.topic || 'Topic').slice(0, 200), lessonTitle: String(e.lessonTitle || '').slice(0, 200),
+        correct: !!e.correct, retry: !!e.retry, awarded: Math.max(0, Number(e.awarded) || 0), maxMarks: Math.max(0, Number(e.maxMarks) || 0),
+        missedPoints: (Array.isArray(e.missedPoints) ? e.missedPoints : []).map(function (x) { return String(x).slice(0, 200); }).filter(Boolean).slice(0, 12),
+        questionRef: String(e.questionRef || '').slice(0, 160), note: String(e.note || '').slice(0, 200)
+      };
+    }).filter(Boolean).sort(function (a, b) { return a.at - b.at; }).slice(-600);
+  }
+  function evidenceRecord(input) {
+    const x = input || {};
+    const at = Number(x.at) || startDay();
+    return cleanEvidenceList([Object.assign({}, x, { at: at, id: x.id || ('ev-' + at + '-' + String(Math.abs(at) % 100000)) })])[0] || null;
+  }
+  function topicKeyOf(subject, e) { return subject + '|' + (e.topicId || e.lessonId || e.topicTitle || ''); }
+
+  // Compute the dynamic topic record from real answer evidence only.
+  function topicEvidence(evidence) {
+    const list = cleanEvidenceList(evidence).filter(function (e) { return e.retry !== true; });
+    const groups = {};
+    list.forEach(function (e) { if (!WEIGHTS[e.subject]) return; const k = topicKeyOf(e.subject, e); (groups[k] = groups[k] || []).push(e); });
+    const weak = [], secureKeys = {}, all = {};
+    Object.keys(groups).forEach(function (k) {
+      const evs = groups[k].slice().sort(function (a, b) { return a.at - b.at; });
+      const recent = evs.slice(-4);
+      const latest = recent[recent.length - 1];
+      let streak = 0;
+      for (let i = recent.length - 1; i >= 0 && recent[i].correct; i--) streak += 1;
+      const info = { key: k, subject: latest.subject, topicId: latest.topicId, lessonId: latest.lessonId, topicTitle: latest.topicTitle, latest: latest, recent: recent, right: recent.filter(function (e) { return e.correct; }).length, wrong: recent.filter(function (e) { return !e.correct; }).length, rightStreak: streak };
+      all[k] = info;
+      if (streak >= 2) secureKeys[k] = true;
+      if (!latest.correct) weak.push(info);
+    });
+    weak.sort(function (a, b) { return b.latest.at - a.latest.at || b.wrong - a.wrong || a.topicTitle.localeCompare(b.topicTitle); });
+    return { weak: weak, secureKeys: secureKeys, all: all };
+  }
+  function adjustedWeights(evidence, baseWeights) {
+    const base = Object.assign({}, baseWeights || WEIGHTS);
+    const weights = Object.assign({}, base);
+    const list = cleanEvidenceList(evidence).filter(function (e) { return e.retry !== true && WEIGHTS[e.subject]; });
+    const stats = {};
+    Object.keys(base).forEach(function (s) { stats[s] = { right: 0, wrong: 0, accuracy: null, total: 0, latestAt: 0, recent: [] }; });
+    list.forEach(function (e) { const st = stats[e.subject]; if (!st) return; st.recent.push(e); });
+    Object.keys(stats).forEach(function (s) {
+      const recent = stats[s].recent.slice(-6);
+      const right = recent.filter(function (e) { return e.correct; }).length;
+      const wrong = recent.length - right;
+      stats[s].right = right; stats[s].wrong = wrong; stats[s].total = recent.length;
+      stats[s].accuracy = recent.length ? Math.round(100 * right / recent.length) : null;
+      stats[s].latestAt = recent.length ? recent[recent.length - 1].at : 0;
+    });
+    const weakSubjects = Object.keys(base).filter(function (s) { const st = stats[s]; return st.total > 0 && st.wrong > 0 && st.accuracy <= 60; })
+      .sort(function (a, b) { return stats[a].accuracy - stats[b].accuracy || stats[b].wrong - stats[a].wrong || stats[b].latestAt - stats[a].latestAt; });
+    const strong = Object.keys(base).filter(function (s) { return !weakSubjects.includes(s) && stats[s].total >= 2 && stats[s].right >= 2 && stats[s].accuracy >= 75; })
+      .sort(function (a, b) { return stats[b].accuracy - stats[a].accuracy || stats[b].right - stats[a].right || base[b] - base[a]; });
+    // Donors are the strongest subjects; with no strong evidence yet, use the largest untouched weights.
+    const donors = strong.length ? strong : Object.keys(base).filter(function (s) { return !weakSubjects.includes(s) && stats[s].wrong === 0; }).sort(function (a, b) { return base[b] - base[a]; });
+    const shifts = {}; Object.keys(base).forEach(function (s) { shifts[s] = 0; });
+    const weakTargets = [3, 2];
+    const donorTargets = [3, 2];
+    let totalShift = 0;
+    weakSubjects.slice(0, 2).forEach(function (ws, wi) {
+      const target = weakTargets[wi];
+      let want = target;
+      for (let di = 0; di < donorTargets.length && want > 0 && totalShift < 5; di++) {
+        const ds = donors[di]; if (!ds) break;
+        let room = Math.min(want, donorTargets[di] - (shifts[ds] < 0 ? -shifts[ds] : 0), 5 - totalShift, weights[ds] - 1);
+        if (room <= 0) continue;
+        shifts[ws] += room; shifts[ds] -= room; weights[ws] += room; weights[ds] -= room; want -= room; totalShift += room;
+      }
+    });
+    const reasons = {};
+    Object.keys(base).forEach(function (s) {
+      if (shifts[s] > 0) reasons[s] = '+' + shifts[s] + ' points: more time until your answers improve';
+      else if (shifts[s] < 0) reasons[s] = shifts[s] + (stats[s].right > 0 ? ' points: less time after correct answers' : ' points: less time until the weakest subject improves');
+    });
+    return { weights: weights, base: base, shifts: shifts, reasons: reasons, stats: stats, weakSubjects: weakSubjects.slice(0, 2), donors: donors.slice(0, 2) };
+  }
+
+  function makeExamBlock(sl, subject, topicItem, n, revisit) {
+    let resource = topicItem.resource;
+    if (resource.type === 'lesson' && !validLesson(resource.lessonId)) {
+      resource = { type: 'generate', topic: topicItem.topic || topicItem.title };
+    }
+    const label = resource.type === 'lesson'
+      ? 'OnTask lesson: ' + lessonTitle(resource.lessonId) + ' (' + resource.lessonId + ')'
+      : 'OnTask generated lesson: ' + (resource.topic || topicItem.title) + ' · school list: ' + topicItem.title;
+    return {
+      id: blockId('exam', sl.start, subject, n), kind: 'exam', subject: subject, subjectLabel: SUBJECT_LABELS[subject] || subject,
+      start: sl.start, end: sl.end, minutes: sl.minutes, dateKey: sl.dateKey, day: new Date(sl.start).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }),
+      topicId: topicItem.id, title: topicItem.title, resource: resource, resourceLabel: label, revisit: !!revisit,
+      core: topicItem.core !== false, bold: !!topicItem.bold,
+      checklistNote: subject === 'chemistry' ? (topicItem.bold ? 'Extension / bold point (also needed for Core if non-bold list)' : 'Core paper only (non-bold) · Extension may include bold points') : ''
+    };
+  }
+  function makeSpecialBlock(sl, kind, subject, title, resource, note) {
+    return {
+      id: blockId(kind, sl.start, subject, 1), kind: kind, subject: subject, subjectLabel: SUBJECT_LABELS[kind] || SUBJECT_LABELS[subject] || subject,
+      start: sl.start, end: sl.end, minutes: sl.minutes, dateKey: sl.dateKey, day: new Date(sl.start).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }),
+      topicId: kind + '-' + keyOf(sl.start), title: title, resource: resource, resourceLabel: title, note: note || '', revisit: false
+    };
+  }
+  function makeReviewBlock(sl, subject, entry, latest, reason, revisit) {
+    const topicTitle = entry.topicTitle || entry.lessonTitle || 'Weak topic';
+    const isRevisit = !!revisit;
+    const topic = isRevisit ? topicTitle + ' — new practice question' : topicTitle + ' — re-teach and practice';
+    return {
+      id: blockId('review', sl.start, subject, isRevisit ? 2 : 1), kind: 'review', subject: subject, subjectLabel: SUBJECT_LABELS[subject] || subject,
+      start: sl.start, end: sl.end, minutes: sl.minutes, dateKey: sl.dateKey, day: new Date(sl.start).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }),
+      topicId: entry.topicId || entry.lessonId || ('review-' + subject), title: (isRevisit ? 'New question: ' : 'Weak topic: ') + topicTitle,
+      resource: { type: 'generate', topic: topic }, resourceLabel: 'OnTask generated lesson: ' + topic, revisit: isRevisit, newQuestion: isRevisit,
+      reason: reason, evidenceAt: latest ? latest.at : 0
+    };
+  }
+  function newQuestionReason(latest, prefix) {
+    if (!latest) return prefix;
+    const what = latest.source === 'checklist' ? 'you marked this not secure on ' : 'you missed this on ';
+    return prefix + what + dayLabel(latest.at);
+  }
+
   function buildPlan(opts) {
     const o = opts || {};
     const timetable = o.timetable || DEFAULT_TIMETABLE;
@@ -318,199 +517,368 @@
     const completed = o.completed || {};
     const mastery = o.mastery || {};
     const now = o.now == null ? startDay() : o.now;
+    const evidence = cleanEvidenceList(o.evidence || []);
     const planStart = startDay(), planEnd = endDay();
     const slots = allAvailableSlots(timetable).filter(function (sl) { return sl.start >= planStart && sl.start <= planEnd; });
-    const used = {}; // start ts -> block
+    const used = {};
     const blocks = [];
-    const missedBlocks = [];
+    const extraExamSlots = [];
     let seq = 0;
 
-    // Identify weak topics from mastery and mock weak topics.
+    // Real answer evidence + older mastery/mock weak topics.
+    const topicState = topicEvidence(evidence);
+    const weakEntries = topicState.weak.slice();
+    const weakKeys = {}; weakEntries.forEach(function (w) { weakKeys[w.subject + '|' + (w.topicId || w.lessonId || w.topicTitle)] = true; });
     const weakLessonIds = {};
-    Object.keys(mastery).forEach(function (id) { if (mastery[id] && mastery[id].status !== 'ready') weakLessonIds[id] = true; });
-    (o.mockWeak || []).forEach(function (w) { if (w && w.lessonId) weakLessonIds[w.lessonId] = true; });
+    Object.keys(mastery).forEach(function (id) {
+      if (!mastery[id] || mastery[id].status === 'ready') return;
+      weakLessonIds[id] = true;
+      let found = null, subj = '';
+      Object.keys(CHECKLISTS).some(function (s) { return (CHECKLISTS[s] || []).some(function (it) { if (it.lessonId === id && !it.excluded) { found = it; subj = s; return true; } return false; }); });
+      if (!found) { let l = null; try { l = Bank.getLesson ? Bank.getLesson(id) : null; } catch (e) {} const c = classifyLesson(l || { id: id, title: id }); subj = c.subject; found = subj && CHECKLISTS[subj] ? (CHECKLISTS[subj].find(function (it) { return it.lessonId === id && !it.excluded; }) || null) : null; if (!found) return; }
+      const key = subj + '|' + found.id;
+      if (weakKeys[key]) return;
+      weakKeys[key] = true;
+      weakEntries.push({ key: key, subject: subj, topicId: found.id, lessonId: id, topicTitle: found.title, latest: null, recent: [], right: 0, wrong: 1, rightStreak: 0, handbook: true });
+    });
+    (o.mockWeak || []).forEach(function (w) {
+      if (!w || !w.lessonId) return;
+      let found = null, subj = '';
+      Object.keys(CHECKLISTS).some(function (s) { return (CHECKLISTS[s] || []).some(function (it) { if (it.lessonId === w.lessonId && !it.excluded) { found = it; subj = s; return true; } return false; }); });
+      if (!found) return;
+      const key = subj + '|' + found.id;
+      if (weakKeys[key]) return;
+      weakKeys[key] = true;
+      weakEntries.push({ key: key, subject: subj, topicId: found.id, lessonId: w.lessonId, topicTitle: found.title, latest: null, recent: [], right: 0, wrong: 1, rightStreak: 0, handbook: true });
+    });
 
-    // Slots are split per day. Reserve competition/mock blocks first, then exam-subject blocks by weights.
+    // Competition weak topics from real mock/whiteboard/lesson answers (used inside caps).
+    const compWeak = { imo: [], bio: [], icho: [] };
+    const compGroups = {};
+    evidence.filter(function (e) { return e.retry !== true && compWeak[e.subject]; }).forEach(function (e) {
+      const k = e.subject + '|' + (e.lessonId || e.topicTitle);
+      (compGroups[k] = compGroups[k] || []).push(e);
+    });
+    Object.keys(compGroups).forEach(function (k) {
+      const evs = compGroups[k].sort(function (a, b) { return a.at - b.at; });
+      const latest = evs[evs.length - 1];
+      if (latest && !latest.correct) compWeak[latest.subject].push({ subject: latest.subject, lessonId: latest.lessonId, topicTitle: latest.topicTitle, latest: latest });
+    });
+    Object.keys(compWeak).forEach(function (sub) { compWeak[sub].sort(function (a, b) { return b.latest.at - a.latest.at; }); });
+    const compWeakUsed = {};
+    function nextCompWeak(subject, at) {
+      const list = compWeak[subject] || [];
+      for (let i = 0; i < list.length; i++) {
+        const w = list[i], k = subject + '|' + (w.lessonId || w.topicTitle);
+        if (compWeakUsed[k]) continue;
+        if (!w.latest || at < dayStart(w.latest.at) + DAY) continue;
+        if (w.lessonId && !validLesson(w.lessonId)) continue;
+        compWeakUsed[k] = true;
+        return w;
+      }
+      return null;
+    }
+    function markCompWeak(b, w) {
+      if (!b || !w) return;
+      b.movedUp = true; b.reason = newQuestionReason(w.latest, 'moved up: '); b.weakTopic = true; b.evidenceAt = w.latest.at;
+    }
+
+    const adj = adjustedWeights(evidence, WEIGHTS);
+    const weights = adj.weights;
+    const secureKeys = topicState.secureKeys;
+
     const slotsByDay = {};
     slots.forEach(function (sl) { (slotsByDay[sl.dateKey] = slotsByDay[sl.dateKey] || []).push(sl); });
     const days = Object.keys(slotsByDay).sort();
 
-    function takeSlot(dayKey, preferEvening) {
+    function slotFree(sl) { return sl && !used[sl.start] && !missed[sl.dateKey + '|' + fmtTime(sl.start)] && !missed[sl.start]; }
+    function takeSlot(dayKey, o2) {
+      const opt = o2 || {};
       const arr = slotsByDay[dayKey] || [];
       for (let i = 0; i < arr.length; i++) {
         const sl = arr[i];
-        if (used[sl.start]) continue;
-        if (missed[sl.dateKey + '|' + fmtTime(sl.start)] || missed[sl.start]) continue;
-        if (preferEvening && new Date(sl.start).getHours() < 18) continue;
+        if (!slotFree(sl)) continue;
+        if (opt.preferEvening && new Date(sl.start).getHours() < 18) continue;
+        if (opt.minutes && opt.minutes < sl.minutes) {
+          used[sl.start] = true; sl.id = blockId('slot', sl.start, 'x', 1);
+          const part = Object.assign({}, sl, { end: sl.start + opt.minutes * 60000, minutes: opt.minutes });
+          const rest = Object.assign({}, sl, { start: part.end, minutes: sl.minutes - opt.minutes });
+          rest.extra = true;
+          if (rest.minutes > 0) extraExamSlots.push(rest);
+          return part;
+        }
         used[sl.start] = true; sl.id = blockId('slot', sl.start, 'x', 1);
         return sl;
       }
       return null;
     }
+    function earliestFreeOnDay(dayKey) {
+      const arr = slotsByDay[dayKey] || [];
+      for (let i = 0; i < arr.length; i++) if (slotFree(arr[i])) { used[arr[i].start] = true; return Object.assign({}, arr[i]); }
+      return null;
+    }
+    function firstFreeDayFrom(fromMs, predicate) {
+      for (let d = dayStart(fromMs); d <= planEnd; d += DAY) {
+        const dk = keyOf(d);
+        if (predicate && !predicate(dk, d)) continue;
+        const arr = slotsByDay[dk] || [];
+        if (arr.some(slotFree)) return dk;
+      }
+      return '';
+    }
 
-    // Reserve first daily block for IMO (20-30 min most days; skip exam mornings, use evening on exam days).
+    // 1. Weak topics move to the top of the next day (or first free slot for older weak topics).
+    weakEntries.forEach(function (w) {
+      let targetKey = '';
+      if (w.latest) {
+        const nextDay = dayStart(w.latest.at) + DAY;
+        const from = Math.max(nextDay, planStart);
+        targetKey = firstFreeDayFrom(from, function (dk, d) { return d <= dayStart(w.latest.at) + 3 * DAY; });
+      } else {
+        targetKey = firstFreeDayFrom(planStart);
+      }
+      if (!targetKey) return;
+      const sl = earliestFreeOnDay(targetKey);
+      if (!sl) return;
+      const reason = w.latest ? newQuestionReason(w.latest, 'moved up: ') : 'moved up: weak topic from earlier answers';
+      let block;
+      if (w.topicId && CHECKLISTS[w.subject]) {
+        const item = (CHECKLISTS[w.subject] || []).find(function (it) { return it.id === w.topicId; });
+        if (item) block = makeExamBlock(sl, w.subject, item, 98, false);
+      }
+      if (!block) block = makeReviewBlock(sl, w.subject, w, w.latest, reason, false);
+      block.movedUp = true; block.reason = reason; block.evidenceAt = w.latest ? w.latest.at : 0;
+      blocks.push(block);
+      w.firstBlock = block;
+    });
+
+    // 4. Weak topics return within 3 days with a new question (first block -> revisit).
+    weakEntries.forEach(function (w) {
+      const first = w.firstBlock;
+      if (!first) return;
+      const from = dayStart(first.start) + DAY;
+      let slot = null;
+      for (let d = from; d <= Math.min(dayStart(first.start) + 3 * DAY, planEnd) && !slot; d += DAY) {
+        const dk = keyOf(d);
+        const arr = slotsByDay[dk] || [];
+        for (let i = 0; i < arr.length; i++) {
+          if (slotFree(arr[i])) { used[arr[i].start] = true; slot = Object.assign({}, arr[i]); break; }
+        }
+      }
+      if (!slot) return;
+      const reason = w.latest ? (w.latest.source === 'checklist' ? 'returns within 3 days with a new question: you marked this not secure on ' + dayLabel(w.latest.at) : 'returns within 3 days with a new question: you missed this on ' + dayLabel(w.latest.at)) : 'returns within 3 days with a new question: weak topic from earlier answers';
+      let rb;
+      if (w.topicId && CHECKLISTS[w.subject]) {
+        const item = (CHECKLISTS[w.subject] || []).find(function (it) { return it.id === w.topicId; });
+        if (item) {
+          rb = makeExamBlock(slot, w.subject, item, 99, true);
+          rb.title = 'New question: ' + item.title;
+          rb.resource = { type: 'generate', topic: item.title + ' — new practice question' };
+          rb.resourceLabel = 'OnTask generated lesson: ' + item.title + ' — new practice question';
+          rb.newQuestion = true;
+        }
+      }
+      if (!rb) rb = makeReviewBlock(slot, w.subject, w, w.latest, reason, true);
+      rb.revisit = true; rb.newQuestion = true; rb.reason = reason; rb.evidenceAt = w.latest ? w.latest.at : 0;
+      blocks.push(rb);
+    });
+
+
+    // 2. Competition caps.
+    // IMO: at most 15 minutes a day; dropped on every exam day.
     let imoIndex = 0;
+    const weakNow = {};
+    topicState.weak.forEach(function (w) { if (w.lessonId) weakNow[w.lessonId] = true; });
     days.forEach(function (dk) {
       const d = new Date(dk + 'T00:00:00');
-      const ex = examsOn(d);
-      const hasMorningExam = ex.some(function (e) { return e.h < 12; });
-      let sl = null;
-      if (hasMorningExam) sl = takeSlot(dk, true);
-      else sl = takeSlot(dk, false);
+      if (examsOn(d).length) return;
+      const sl = takeSlot(dk, { minutes: COMP_CAPS.imoDailyMinutes });
       if (!sl) return;
-      const id = IMO_TOPICS[imoIndex % IMO_TOPICS.length];
-      const shortlist = (imoIndex % 3 === 2) ? IMO_SHORTLIST[Math.floor(imoIndex / 3) % IMO_SHORTLIST.length] : '';
-      const title = shortlist ? 'IMO training: ' + shortlist + ' · OnTask lesson ' + id : 'IMO training: ' + lessonTitle(id) + ' (' + id + ')';
+      const weakComp = nextCompWeak('imo', sl.start);
+      const id = weakComp ? weakComp.lessonId : IMO_TOPICS[imoIndex % IMO_TOPICS.length];
+      const shortlist = (!weakComp && imoIndex % 3 === 2) ? IMO_SHORTLIST[Math.floor(imoIndex / 3) % IMO_SHORTLIST.length] : '';
+      const title = weakComp ? 'IMO weak topic: ' + lessonTitle(id) + ' (' + id + ')' : (shortlist ? 'IMO training: ' + shortlist + ' · OnTask lesson ' + id : 'IMO training: ' + lessonTitle(id) + ' (' + id + ')');
       const resource = { type: 'lesson', lessonId: id };
       const label = shortlist ? 'OnTask lesson ' + lessonTitle(id) + ' (' + id + ') · source: ' + shortlist : 'OnTask lesson: ' + lessonTitle(id) + ' (' + id + ')';
-      blocks.push(makeSpecialBlock(sl, 'imo', 'imo', title, resource, label));
+      const b = makeSpecialBlock(sl, 'imo', 'imo', title, resource, label);
+      b.cap = 'IMO at most 15 min a day; dropped on exam days';
+      markCompWeak(b, weakComp);
+      blocks.push(b);
       imoIndex += 1;
     });
 
-    // BIO daily blocks until 6 Jan (competition day included lightly) using Section A/B/C past-paper topics and BIO lessons.
+    // BIO: at most two 20 minute blocks a week before 6 Jan, none after the BIO paper.
+    const bioWeeks = {};
+    days.forEach(function (dk) {
+      const ms = dateMs(Number(dk.slice(0, 4)), Number(dk.slice(5, 7)) - 1, Number(dk.slice(8, 10)), 0, 0);
+      if (ms >= COMP_CAPS.bioBefore) return;
+      const wk = weekKey(ms);
+      (bioWeeks[wk] = bioWeeks[wk] || []).push(dk);
+    });
     let bioIndex = 0;
-    days.forEach(function (dk) {
-      const d = new Date(dk + 'T00:00:00');
-      if (d > dateMs(2027, 0, 6, 23, 59)) return;
-      const sl = takeSlot(dk, false);
-      if (!sl) return;
-      const id = BIO_TOPICS[bioIndex % BIO_TOPICS.length];
-      const section = ['Section A', 'Section B', 'Section C'][bioIndex % 3];
-      blocks.push(makeSpecialBlock(sl, 'bio', 'bio', 'BIO Round 1: ' + section + ' past paper + ' + lessonTitle(id) + ' (' + id + ')', { type: 'lesson', lessonId: id }, 'BIO past paper ' + section + ' and OnTask lesson ' + id));
-      bioIndex += 1;
+    Object.keys(bioWeeks).sort().forEach(function (wk) {
+      const list = bioWeeks[wk];
+      const picks = list.length <= 2 ? list.slice() : [list[0], list[Math.floor(list.length / 2)]];
+      let count = 0;
+      const tryDays = picks.concat(list.filter(function (d) { return picks.indexOf(d) < 0; }));
+      for (let i = 0; i < tryDays.length && count < COMP_CAPS.bioBlocksPerWeek; i++) {
+        const sl = takeSlot(tryDays[i], { minutes: COMP_CAPS.bioBlockMinutes });
+        if (!sl) continue;
+        const weakComp = nextCompWeak('bio', sl.start);
+        const id = weakComp ? weakComp.lessonId : BIO_TOPICS[bioIndex % BIO_TOPICS.length];
+        const section = ['Section A', 'Section B', 'Section C'][bioIndex % 3];
+        const b = makeSpecialBlock(sl, 'bio', 'bio', (weakComp ? 'BIO weak topic: ' : 'BIO Round 1: ' + section + ' past paper + ') + lessonTitle(id) + ' (' + id + ')', { type: 'lesson', lessonId: id }, 'BIO past paper ' + section + ' and OnTask lesson ' + id);
+        b.cap = 'BIO: max 2 × 20 min a week before 6 Jan; none on or after 6 Jan';
+        markCompWeak(b, weakComp);
+        blocks.push(b);
+        bioIndex += 1; count += 1;
+      }
     });
 
-    // UKChO / IChO daily blocks in the Christmas holidays, then full focus 15-21 Jan.
+    // UKChO: one short 30 min block each weekend before 15 Jan; full focus 15-21 Jan.
     let ichoIndex = 0;
-    days.forEach(function (dk) {
-      const dkMs = dateMs(Number(dk.slice(0, 4)), Number(dk.slice(5, 7)) - 1, Number(dk.slice(8, 10)), 0, 0);
-      const d = new Date(dkMs);
-      const inHoliday = isHoliday(d);
-      const ukchoFocus = dkMs >= dateMs(2027, 0, 15, 0, 0) && dkMs <= dateMs(2027, 0, 21, 23, 59);
-      if (!inHoliday && !ukchoFocus) return;
-      const sl = takeSlot(dk, false);
-      if (!sl) return;
-      const pool = ICHO_TOPICS.map(function (id) { return validLesson(id) ? id : null; }).filter(Boolean);
-      const id = (validLesson(ICHO_TOPICS[ichoIndex % ICHO_TOPICS.length]) ? ICHO_TOPICS[ichoIndex % ICHO_TOPICS.length] : ICHO_FALLBACK[ichoIndex % ICHO_FALLBACK.length]);
+    function addIcho(sl) {
+      const weakComp = nextCompWeak('icho', sl.start);
+      const id = weakComp ? weakComp.lessonId : (validLesson(ICHO_TOPICS[ichoIndex % ICHO_TOPICS.length]) ? ICHO_TOPICS[ichoIndex % ICHO_TOPICS.length] : ICHO_FALLBACK[ichoIndex % ICHO_FALLBACK.length]);
       const source = ichoIndex % 2 === 0 ? 'UKChO Foundations book' : 'UKChO past paper question';
-      blocks.push(makeSpecialBlock(sl, 'icho', 'icho', 'UKChO Round 1: ' + source + ' + ' + lessonTitle(id) + ' (' + id + ')', { type: 'lesson', lessonId: id }, source + ' · OnTask lesson ' + id));
-      ichoIndex += 1;
-    });
-
-    // Mock paper practice blocks on key weekends (real OnTask mock papers).
-    const mockSlots = [
-      { date: '2026-12-20', paperId: 'imo-mock-1', kind: 'mock', subject: 'imo' },
-      { date: '2027-01-02', paperId: 'icho-mock-1', kind: 'mock', subject: 'icho' },
-      { date: '2027-01-09', paperId: 'imo-mock-2', kind: 'mock', subject: 'imo' }
-    ];
-    mockSlots.forEach(function (m) {
-      if (!validPaper(m.paperId)) return;
-      const arr = slotsByDay[m.date] || [];
-      let sl = null;
-      for (let i = 0; i < arr.length; i++) { if (!used[arr[i].start] && !arr[i].id) { used[arr[i].start] = true; sl = arr[i]; break; } }
+      const b = makeSpecialBlock(sl, 'icho', 'icho', (weakComp ? 'UKChO weak topic: ' : 'UKChO Round 1: ' + source + ' + ') + lessonTitle(id) + ' (' + id + ')', { type: 'lesson', lessonId: id }, source + ' · OnTask lesson ' + id);
+      b.cap = sl.start >= COMP_CAPS.ukchoFocusStart ? 'UKChO full focus 15-21 Jan' : 'UKChO: one 30 min block each weekend before 15 Jan';
+      markCompWeak(b, weakComp);
+      blocks.push(b); ichoIndex += 1;
+    }
+    const weekendDone = {};
+    days.forEach(function (dk) {
+      const ms = dateMs(Number(dk.slice(0, 4)), Number(dk.slice(5, 7)) - 1, Number(dk.slice(8, 10)), 0, 0);
+      if (ms >= COMP_CAPS.ukchoFocusStart) return;
+      const d = new Date(ms), dow = d.getDay();
+      if (dow !== 0 && dow !== 6) return;
+      const wk = weekKey(ms);
+      if (weekendDone[wk]) return;
+      let sl = takeSlot(dk, { minutes: COMP_CAPS.ukchoWeekendMinutes });
+      if (!sl) {
+        const otherMs = dow === 6 ? ms + DAY : ms - DAY;
+        const other = (otherMs >= startDay() && otherMs < COMP_CAPS.ukchoFocusStart) ? keyOf(otherMs) : '';
+        if (other) sl = takeSlot(other, { minutes: COMP_CAPS.ukchoWeekendMinutes });
+      }
       if (!sl) return;
-      const paper = MockPapers.getPaper(m.paperId);
-      used[sl.start] = true; sl.id = blockId('mock', sl.start, m.subject, 1);
-      blocks.push(makeSpecialBlock(sl, 'mock', m.subject, 'Mock paper: ' + paper.paperCode + ' — ' + paper.title, { type: 'paper', paperId: paper.id }, 'OnTask mock paper ' + paper.paperCode + ' (' + paper.id + ')'));
+      weekendDone[wk] = true;
+      addIcho(sl);
     });
+    // Full focus: every free slot from 15 Jan to 21 Jan (plus IMO leftover half-slots on those days).
+    days.forEach(function (dk) {
+      if (dk < '2027-01-15' || dk > '2027-01-21') return;
+      const arr = slotsByDay[dk] || [];
+      arr.forEach(function (sl) {
+        if (!slotFree(sl)) return;
+        used[sl.start] = true; sl.id = blockId('slot', sl.start, 'x', 1);
+        addIcho(Object.assign({}, sl));
+      });
+    });
+    for (let i = 0; i < extraExamSlots.length; i++) {
+      const sl = extraExamSlots[i];
+      if (sl && sl.dateKey >= '2027-01-15' && sl.dateKey <= '2027-01-21') {
+        addIcho(Object.assign({}, sl));
+        extraExamSlots[i] = null;
+      }
+    }
+    // Keep one real UKChO mock paper during full focus, inside the cap window.
+    if (validPaper('icho-mock-1')) {
+      const dk = '2027-01-16';
+      const arr = slotsByDay[dk] || [];
+      for (let i = 0; i < arr.length; i++) {
+        const sl = arr[i];
+        if (!slotFree(sl)) continue;
+        const paper = MockPapers.getPaper('icho-mock-1');
+        used[sl.start] = true;
+        const b = makeSpecialBlock(sl, 'mock', 'icho', 'Mock paper: ' + paper.paperCode + ' — ' + paper.title, { type: 'paper', paperId: paper.id }, 'OnTask mock paper ' + paper.paperCode + ' (' + paper.id + ')');
+        b.cap = 'UKChO full focus 15-21 Jan';
+        blocks.push(b);
+        break;
+      }
+    }
 
-    // Remaining slots -> exam subjects using weighted deficit (largest remainder style), no overlap with school lessons.
+    // 3. All other free time goes to the 10 trial subjects, using the dynamic weights.
     const examSlots = [];
     days.forEach(function (dk) {
-      const arr = (slotsByDay[dk] || []).filter(function (sl) { return !sl.id && !used[sl.start]; });
-      // cap blocks per day so the plan is humane
-      const d = new Date(dk + 'T00:00:00');
-      const schoolDay = schoolBlocksOn(d, timetable).length > 0 && examsOn(d).length === 0;
-      const cap = schoolDay ? 4 : 5;
-      const chosen = [];
-      // Keep a spread: morning, afternoon, evening.
-      arr.forEach(function (sl) { if (chosen.length < cap) chosen.push(sl); });
-      chosen.forEach(function (sl) { used[sl.start] = true; examSlots.push(sl); });
+      (slotsByDay[dk] || []).forEach(function (sl) {
+        if (slotFree(sl)) { used[sl.start] = true; examSlots.push(Object.assign({}, sl)); }
+      });
     });
+    extraExamSlots.forEach(function (sl) { if (sl) examSlots.push(Object.assign({}, sl)); });
+    examSlots.sort(function (a, b) { return a.start - b.start; });
 
     const activeSubjects = Object.keys(WEIGHTS);
-    const counts = {}; activeSubjects.forEach(function (s) { counts[s] = 0; });
-    const totalExam = examSlots.length;
+    const minsBySubject = {}; activeSubjects.forEach(function (s) { minsBySubject[s] = 0; });
+    function topicListFor(subject) {
+      return checklistsForSubject(subject).filter(function (it) {
+        const key = subject + '|' + it.id;
+        return !checked[key] && !secureKeys[key];
+      });
+    }
     function pickWeighted(sl) {
       const t = sl.start;
-      const available = activeSubjects.filter(function (s) { return !nextExam(s, t) ? false : true; });
+      const available = activeSubjects.filter(function (s) { return !!nextExam(s, t) && topicListFor(s).length > 0; });
       if (!available.length) return null;
-      // After a subject's exam, stop scheduling it; weights stay proportional among remaining subjects.
-      const totalW = available.reduce(function (sum, s) { return sum + WEIGHTS[s]; }, 0);
-      let totalUsed = available.reduce(function (sum, s) { return sum + counts[s]; }, 0);
+      const totalW = available.reduce(function (sum, s) { return sum + (Number(weights[s]) || 0); }, 0) || 1;
+      const totalMin = available.reduce(function (sum, s) { return sum + minsBySubject[s]; }, 0);
       let best = null, bestDef = -Infinity;
       available.forEach(function (s) {
-        const target = (totalUsed + 1) * WEIGHTS[s] / totalW;
-        const def = target - counts[s];
+        const target = (totalMin + sl.minutes) * (Number(weights[s]) || 0) / totalW;
+        const def = target - minsBySubject[s];
         if (def > bestDef) { bestDef = def; best = s; }
       });
-      counts[best] += 1;
+      if (best) minsBySubject[best] += sl.minutes;
       return best;
     }
     const perSubjectTopic = {};
-    const lastWeakScheduled = {};
-    const weakRevisitQueue = [];
+    const weakItemsByKey = {};
+    weakEntries.forEach(function (w) { if (w.topicId) weakItemsByKey[w.subject + '|' + w.topicId] = w; });
     examSlots.forEach(function (sl) {
       const subj = pickWeighted(sl);
       if (!subj) return;
-      const list = checklistsForSubject(subj).filter(function (it) { return !checked[subj + '|' + it.id]; });
+      const list = topicListFor(subj);
       if (!list.length) return;
-      // Revisit pending weak topic within 3 days first.
-      let chosen = null, revisit = false;
-      const pendingIdx = weakRevisitQueue.findIndex(function (q) { return q.subject === subj && sl.start <= q.dueBy + 16 * 3600000; });
-      if (pendingIdx >= 0) { chosen = weakRevisitQueue[pendingIdx].item; weakRevisitQueue.splice(pendingIdx, 1); revisit = true; }
-      if (!chosen) {
-        const weak = list.filter(function (it) { return it.lessonId && weakLessonIds[it.lessonId]; });
-        const ordered = weak.concat(list.filter(function (it) { return weak.indexOf(it) < 0; }));
-        const idx = perSubjectTopic[subj] || 0;
-        // Space topics out: rotate through ordered list so the same topic does not repeat back to back.
-        chosen = ordered[idx % ordered.length];
-        perSubjectTopic[subj] = idx + 1;
-        if (weak.indexOf(chosen) >= 0) {
-          const dueBy = sl.start + 3 * DAY;
-          const already = weakRevisitQueue.some(function (q) { return q.subject === subj && q.item.id === chosen.id; });
-          if (!already && dueBy > planStart && sl.start + DAY <= planEnd) weakRevisitQueue.push({ subject: subj, item: chosen, dueBy: dueBy });
-        }
+      const weak = list.filter(function (it) { return !!weakItemsByKey[subj + '|' + it.id]; });
+      const ordered = weak.concat(list.filter(function (it) { return weak.indexOf(it) < 0; }));
+      const idx = perSubjectTopic[subj] || 0;
+      const chosen = ordered[idx % ordered.length];
+      perSubjectTopic[subj] = idx + 1;
+      const b = makeExamBlock(sl, subj, chosen, idx, false);
+      if (weak.indexOf(chosen) >= 0) {
+        const w = weakItemsByKey[subj + '|' + chosen.id];
+        b.reason = w && w.latest ? 'weak topic: you missed this on ' + dayLabel(w.latest.at) : 'weak topic from earlier answers';
+        b.evidenceAt = w && w.latest ? w.latest.at : 0;
       }
-      const n = (counts[subj] || 0);
-      blocks.push(makeExamBlock(sl, subj, chosen, n, revisit));
-    });
-
-    // Ensure weak topics with mastery review have a revisit within 3 days of their first no-date occurrence.
-    Object.keys(weakLessonIds).forEach(function (id) {
-      const existing = blocks.filter(function (b) { return b.kind === 'exam' && b.resource && b.resource.lessonId === id; });
-      existing.forEach(function (b) {
-        populate(b, id);
-      });
-      function populate(block, lid) {
-        if (block.revisit) return;
-        const later = blocks.some(function (x) { return x !== block && x.kind === 'exam' && x.resource && x.resource.lessonId === lid && x.start > block.start && x.start <= block.start + 3 * DAY + 16 * 3600000; });
-        if (later) return;
-        const dayStartMs = dayStart(block.start);
-        let free = null;
-        for (let d = dayStartMs + DAY; d <= Math.min(dayStartMs + 3 * DAY, planEnd) && !free; d += DAY) {
-          const cand = candidateSlots(new Date(d), timetable).find(function (sl) { return !used[sl.start]; });
-          if (cand) free = cand;
-        }
-        if (!free) return;
-        used[free.start] = true;
-        const item = (CHECKLISTS[block.subject] || []).find(function (it) { return it.lessonId === lid && it.id === block.topicId; }) || null;
-        if (!item) return;
-        blocks.push(makeExamBlock(free, block.subject, item, 99, true));
-      }
+      blocks.push(b);
     });
 
     blocks.sort(function (a, b) { return a.start - b.start || a.kind.localeCompare(b.kind); });
 
-    // Mark missed blocks (from previous plan) and reflow them to the next free slot within 3 days.
+    // Missed blocks reflow without breaking any competition cap.
     const reflowed = reflowBlocks(blocks, Object.assign({}, o, { timetable: timetable, completed: completed, missed: missed }));
     const finalBlocks = reflowed.blocks;
     finalBlocks.sort(function (a, b) { return a.start - b.start; });
+    const capSummary = {
+      imo: { maxMinutesPerDay: COMP_CAPS.imoDailyMinutes, blocks: 0, minutes: 0, maxDayMinutes: 0 },
+      bio: { maxMinutes: COMP_CAPS.bioBlockMinutes, maxBlocksPerWeek: COMP_CAPS.bioBlocksPerWeek, blocks: 0, weeks: {} },
+      ukcho: { weekendMinutes: COMP_CAPS.ukchoWeekendMinutes, focusStart: keyOf(COMP_CAPS.ukchoFocusStart), focusEnd: '2027-01-21', before: 0, focus: 0 }
+    };
+    const imoByDay = {};
+    finalBlocks.forEach(function (b) {
+      const minutes = Math.round((b.end - b.start) / 60000);
+      if (b.kind === 'imo') { capSummary.imo.blocks += 1; capSummary.imo.minutes += minutes; imoByDay[b.dateKey] = (imoByDay[b.dateKey] || 0) + minutes; }
+      else if (b.kind === 'bio') { capSummary.bio.blocks += 1; const wk = weekKey(b.start); capSummary.bio.weeks[wk] = (capSummary.bio.weeks[wk] || 0) + 1; }
+      else if (b.kind === 'icho' || (b.kind === 'mock' && b.subject === 'icho')) { if (b.start >= COMP_CAPS.ukchoFocusStart && b.start <= COMP_CAPS.ukchoFocusEnd) capSummary.ukcho.focus += 1; else capSummary.ukcho.before += 1; }
+    });
+    capSummary.imo.maxDayMinutes = Object.keys(imoByDay).reduce(function (m, k) { return Math.max(m, imoByDay[k]); }, 0);
     return {
       rangeStart: planStart, rangeEnd: planEnd, blocks: finalBlocks,
       weekLetterToday: weekLetter(new Date(now)),
       generatedAt: o.generatedAt || now,
-      weights: WEIGHTS, timetable: timetable, checked: checked, completed: completed, missed: missed
+      weights: WEIGHTS, adjustedWeights: weights, weightShifts: adj.shifts, weightReasons: adj.reasons, weightStats: adj.stats,
+      weakSubjects: adj.weakSubjects, secureTopics: Object.keys(secureKeys), weakTopics: weakEntries.map(function (w) { return { subject: w.subject, topicId: w.topicId, topicTitle: w.topicTitle, latestAt: w.latest ? w.latest.at : 0, source: w.latest ? w.latest.source : 'mastery' }; }).concat(Object.keys(compWeak).reduce(function (arr, sub) { return arr.concat(compWeak[sub].map(function (w) { return { subject: sub, topicId: '', lessonId: w.lessonId, topicTitle: w.topicTitle, latestAt: w.latest ? w.latest.at : 0, source: w.latest ? w.latest.source : 'answer' }; })); }, [])),
+      capSummary: capSummary, caps: COMP_CAPS,
+      evidence: evidence.slice(-60), timetable: timetable, checked: checked, completed: completed, missed: missed
     };
   }
 
@@ -522,6 +890,33 @@
     const used = {};
     blocks.forEach(function (b) { used[b.id] = true; used[b.start] = true; });
     const extra = [];
+    function capAllows(b, sl) {
+      const d = new Date(sl.start), dk = sl.dateKey;
+      const sched = out.concat(extra);
+      if (b.kind === 'imo') {
+        if (examsOn(d).length) return false;
+        const mins = sched.filter(function (x) { return x.kind === 'imo' && x.dateKey === dk; }).reduce(function (sum, x) { return sum + (x.end - x.start) / 60000; }, 0);
+        return mins + (b.minutes || COMP_CAPS.imoDailyMinutes) <= COMP_CAPS.imoDailyMinutes;
+      }
+      if (b.kind === 'bio') {
+        if (sl.start >= COMP_CAPS.bioBefore) return false;
+        const wk = weekKey(sl.start);
+        const count = sched.filter(function (x) { return x.kind === 'bio' && weekKey(x.start) === wk; }).length;
+        return count < COMP_CAPS.bioBlocksPerWeek && (b.minutes || COMP_CAPS.bioBlockMinutes) <= COMP_CAPS.bioBlockMinutes;
+      }
+      if (b.kind === 'icho' || (b.kind === 'mock' && b.subject === 'icho')) {
+        if (sl.start >= COMP_CAPS.ukchoFocusStart && sl.start <= COMP_CAPS.ukchoFocusEnd) return true;
+        if (sl.start >= COMP_CAPS.ukchoFocusStart) return false;
+        const dow = d.getDay();
+        if (dow !== 0 && dow !== 6) return false;
+        const wk = weekKey(sl.start);
+        const count = sched.filter(function (x) { return (x.kind === 'icho' || (x.kind === 'mock' && x.subject === 'icho')) && weekKey(x.start) === wk; }).length;
+        return count < 1 && (b.minutes || COMP_CAPS.ukchoWeekendMinutes) <= COMP_CAPS.ukchoWeekendMinutes;
+      }
+      if (b.kind === 'mock' && b.subject === 'imo') return false;
+      if (b.kind === 'exam' && b.subject && WEIGHTS[b.subject] && !nextExam(b.subject, sl.start)) return false;
+      return true;
+    }
     blocks.forEach(function (b, i) {
       if (completed[b.id]) return;
       const miss = missedMap[b.id];
@@ -530,25 +925,37 @@
       const first = dayStart(b.start);
       let slot = null;
       for (let d = first + DAY; d <= Math.min(first + 3 * DAY, endDay()) && !slot; d += DAY) {
-        const cands = candidateSlots(new Date(d), timetable).filter(function (sl) { return !used[sl.start]; });
-        slot = cands.find(function (sl) { return !used[sl.start]; }) || null;
+        const cands = candidateSlots(new Date(d), timetable).filter(function (sl) { return !used[sl.start] && capAllows(b, sl); });
+        slot = cands[0] || null;
       }
       if (!slot) {
         for (let d = first + 4 * DAY; d <= endDay() && !slot; d += DAY) {
-          const c = candidateSlots(new Date(d), timetable).find(function (sl) { return !used[sl.start]; });
+          const c = candidateSlots(new Date(d), timetable).find(function (sl) { return !used[sl.start] && capAllows(b, sl); });
           if (c) slot = c;
         }
+      }
+      let replaced = -1;
+      if (!slot && (b.kind === 'exam' || b.kind === 'review')) {
+        // The plan uses all free time. Swap a same-subject study block within 3 days so the missed topic is not lost.
+        for (let j = 0; j < out.length; j++) {
+          const x = out[j];
+          if (x === b || x.subject !== b.subject || x.revisit || x.movedUp) continue;
+          if (x.start <= b.start || x.start > first + 3 * DAY + 16 * 3600000) continue;
+          if (completed[x.id] || missedMap[x.id]) continue;
+          if (!slot || x.start < slot.start) { slot = { start: x.start, end: x.end, dateKey: x.dateKey }; replaced = j; }
+        }
+        if (replaced >= 0 && slot) out.splice(replaced, 1);
       }
       if (!slot) return;
       used[slot.start] = true;
       const nb = Object.assign({}, b, {
         id: b.id + '-r' + (i + 1), start: slot.start, end: slot.end, dateKey: slot.dateKey,
         day: new Date(slot.start).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }),
-        reflowedFrom: b.id, missedAt: b.start
+        reflowedFrom: b.id, missedAt: b.start,
+        reason: b.reason ? b.reason : 'moved here: you missed the block on ' + dayLabel(b.start)
       });
       extra.push(nb);
     });
-    // Weak-topic revisit within 3 days for any block whose resource is a weak lesson (opts.mastery passed in weakLessonIds via blocks? handled in buildPlan).
     return { blocks: out.concat(extra), reflowedCount: extra.length };
   }
 
@@ -568,9 +975,10 @@
       all += b.minutes;
     });
     const out = { totalMinutes: all, examMinutes: all, bySubject: {} };
+    const adjusted = (plan && plan.adjustedWeights) || WEIGHTS;
     Object.keys(WEIGHTS).forEach(function (s) {
       const mins = totals[s] || 0;
-      out.bySubject[s] = { minutes: mins, share: all ? Math.round(1000 * mins / all) / 10 : 0, target: WEIGHTS[s], label: SUBJECT_LABELS[s] };
+      out.bySubject[s] = { minutes: mins, share: all ? Math.round(1000 * mins / all) / 10 : 0, target: adjusted[s], baseTarget: WEIGHTS[s], label: SUBJECT_LABELS[s], reason: (plan && plan.weightReasons && plan.weightReasons[s]) || '' };
     });
     return out;
   }
@@ -589,6 +997,8 @@
 
   return {
     WEIGHTS: WEIGHTS, SUBJECT_LABELS: SUBJECT_LABELS, EXAM_DATES: EXAM_DATES, COMPETITIONS: COMPETITIONS, CHECKLISTS: CHECKLISTS,
+    COMP_CAPS: COMP_CAPS, adjustedWeights: adjustedWeights, topicEvidence: topicEvidence, evidenceRecord: evidenceRecord, cleanEvidenceList: cleanEvidenceList,
+    classifyLesson: classifyLesson, classifyPaperQuestion: classifyPaperQuestion, classifyWhiteboard: classifyWhiteboard, normSubject: normSubject, weekKey: weekKey, dayLabel: dayLabel,
     DEFAULT_TIMETABLE: DEFAULT_TIMETABLE, SLOT_TIMES: SLOT_TIMES, cloneTimetable: cloneTimetable, weekLetter: weekLetter,
     isHoliday: isHoliday, examsOn: examsOn, competitionsOn: competitionsOn, schoolBlocksOn: schoolBlocksOn,
     buildPlan: buildPlan, reflowPlan: reflowPlan, summariseWeights: summariseWeights, todayCard: todayCard, countdowns: countdowns,

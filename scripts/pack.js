@@ -53,6 +53,11 @@ function openOnMacText(arch, signed) {
     '- Open Planner in the left bar or on the mobile nav. The Today card shows the next block, exam countdowns and competition countdowns.',
     '- Default Week A / Week B timetable matches the school timetable from the screenshot; edit any slot in the timetable editor and save. Study blocks never sit over a school lesson or exam.',
     '- Every block opens its exact OnTask lesson, generated lesson or mock paper. Missed blocks move to a free slot within 3 days.',
+    '- Competition caps: IMO at most 15 min a day, dropped on every exam morning and exam day; BIO at most two 20 min blocks a week before 6 Jan and none on or after 6 Jan (paper 6 Jan); UKChO one 30 min weekend block before 15 Jan, then full focus 15-21 Jan (paper 21 Jan). The Planner shows these caps in the Competition caps card on every block.',
+    '- All other time outside school lessons goes to the 10 trial subjects in their set weights (Spanish 16, Geography 14, English Literature 14, English Language 12, Physics 16, Chemistry 9, Biology 7, Maths and FSMQ 4, Computer Science 4, DT 4). Competitions never push a trial subject below its weight.',
+    '- Dynamic plan from real answers: every lesson check, mock paper question, whiteboard answer and checklist tick records the topic, right or wrong, and missed mark-scheme points. Nothing is filled in by the app.',
+    '- A weak topic moves to the top of the next day and returns within 3 days with a new question; a topic that keeps being right gets less time; subject weights shift a few points to the weakest subject until it improves. Moved blocks show a one-line reason, for example "moved up: you missed this on 18 Dec".',
+    '- Adaptive lessons: a right first-try answer skips the next teach step; a wrong answer goes back to the explanation or an easier retry question; a topic with repeat mistakes starts its next lesson with the re-teach first.',
     '- All times are local. No sound. Works offline. The next block and countdowns also show inside Lesson Lock.',
     '',
     'Whiteboard answers and offline handwriting reading (Round 2 whiteboard)',
@@ -64,7 +69,7 @@ function openOnMacText(arch, signed) {
     '- Second path: "Send ink image to Freebuff" saves ink.png, question.md (question and mark scheme) and prompt.txt in one folder under Documents/OnTask Freebuff Handoffs, shows the folder path, copies a prompt and opens Freebuff so it can read the image and mark it.',
     '- HONEST LIMIT: handwriting reading is not perfect. In the test set (15 synthetic pen-stroke samples, not real human handwriting) mean word accuracy was 81.9%; neat print was mostly 98-100%, but joined-up, crossings-out and maths symbols were lower (41.7-81.3%), so raw OCR marks were 34/45 against 45/45 after fixing words in the edit box. Real Surface handwriting on a Mac was not tested here.',
     '',
-    'Limits: OnTask is a strong focus blocker, not a security boundary. Offline OCR needs the edit box check, especially for joined-up writing, crossings-out and maths symbols. Local whiteboard uses a per-session token and plain HTTP on the local network only; close the whiteboard when finished.',
+    'Limits: OnTask is a strong focus blocker, not a security boundary. The dynamic plan only reacts to real answers recorded in OnTask; a topic with no answers yet keeps the balanced plan, and a wrong mock question changes the next competition block only inside its cap. Offline OCR needs the edit box check, especially for joined-up writing, crossings-out and maths symbols. Local whiteboard uses a per-session token and plain HTTP on the local network only; close the whiteboard when finished.',
     ''
   ].join('\n');
 }

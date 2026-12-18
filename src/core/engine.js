@@ -358,7 +358,7 @@
       },
       assignments: [], cards: [], cardProgress: {}, submissions: [], sessions: [], reviews: [], helpRequests: [], weeklyChecks: {}, activeSession: null,
       customLessons: [], lessonSessions: [],
-      planner: { timetable: null, checked: {}, completed: {}, missed: {} },
+      planner: { timetable: null, checked: {}, completed: {}, missed: {}, evidence: [] },
       whiteboardAttempts: []
     };
   }
@@ -404,7 +404,8 @@
       timetable: pl.timetable && typeof pl.timetable === 'object' ? clone(pl.timetable) : null,
       checked: pl.checked && typeof pl.checked === 'object' ? clone(pl.checked) : {},
       completed: pl.completed && typeof pl.completed === 'object' ? clone(pl.completed) : {},
-      missed: pl.missed && typeof pl.missed === 'object' ? clone(pl.missed) : {}
+      missed: pl.missed && typeof pl.missed === 'object' ? clone(pl.missed) : {},
+      evidence: Planner && Planner.cleanEvidenceList ? Planner.cleanEvidenceList(pl.evidence || []) : []
     };
     state.whiteboardAttempts = (Array.isArray(raw.whiteboardAttempts) ? raw.whiteboardAttempts : []).filter(function (x) { return x && x.id; }).slice(0, 100);
     return state;
@@ -1073,6 +1074,16 @@
       return session;
     }
 
+    _recordEvidence(entry) {
+      if (!Planner || !Planner.evidenceRecord) return null;
+      if (!this.state.planner) this.state.planner = { checked: {}, completed: {}, missed: {}, evidence: [] };
+      if (!Array.isArray(this.state.planner.evidence)) this.state.planner.evidence = [];
+      const rec = Planner.evidenceRecord(entry);
+      if (!rec) return null;
+      this.state.planner.evidence.push(rec);
+      if (this.state.planner.evidence.length > 600) this.state.planner.evidence = this.state.planner.evidence.slice(-600);
+      return rec;
+    }
     // ----- Trial Revision Planner (Round 10) -----
     savePlannerTimetable(timetable) {
       if (!timetable || typeof timetable !== 'object') throw new Error('The timetable could not be read.');
@@ -1080,13 +1091,22 @@
       this.touch(Date.now());
       return { ok: true };
     }
-    togglePlannerTopic(subject, topicId) {
+    togglePlannerTopic(subject, topicId, now) {
       const key = String(subject || '') + '|' + String(topicId || '');
       if (!subject || !topicId) throw new Error('Choose a topic first.');
       if (!this.state.planner.checked) this.state.planner.checked = {};
       this.state.planner.checked[key] = !this.state.planner.checked[key];
-      this.touch(Date.now());
-      return { key: key, checked: !!this.state.planner.checked[key] };
+      const on = !!this.state.planner.checked[key];
+      const item = ((Planner && Planner.CHECKLISTS && Planner.CHECKLISTS[subject]) || []).find(function (it) { return it.id === topicId; }) || null;
+      const t = now == null ? Date.now() : nowMs(now);
+      if (item && Planner && Planner.WEIGHTS[subject]) {
+        this._recordEvidence({
+          at: t, source: 'checklist', subject: subject, topicId: topicId, lessonId: item.lessonId || '', topicTitle: item.title,
+          correct: on, retry: false, missedPoints: on ? [] : [item.title], questionRef: key, note: on ? 'topic ticked as secure' : 'topic unticked as not secure'
+        });
+      }
+      this.touch(t);
+      return { key: key, checked: on };
     }
     completePlannerBlock(blockId) {
       if (!blockId) throw new Error('No block selected.');
@@ -1135,6 +1155,24 @@
       if (!Array.isArray(this.state.whiteboardAttempts)) this.state.whiteboardAttempts = [];
       this.state.whiteboardAttempts.push(record);
       if (this.state.whiteboardAttempts.length > 100) this.state.whiteboardAttempts = this.state.whiteboardAttempts.slice(-100);
+      if (Planner && Planner.classifyWhiteboard) {
+        let cls;
+        if (x.kind === 'mock' && x.paperId) cls = Planner.classifyPaperQuestion(MockPapers.getPaper(x.paperId), x.mockQuestion);
+        else {
+          let lessonObj = null;
+          if (x.lessonId) { try { lessonObj = this.getLessonById(x.lessonId); } catch (e) {} }
+          cls = Planner.classifyWhiteboard(record, lessonObj);
+        }
+        if (cls && (Planner.WEIGHTS[cls.subject] || cls.subject === 'imo' || cls.subject === 'icho' || cls.subject === 'bio')) {
+          this._recordEvidence({
+            at: t, source: 'whiteboard', subject: cls.subject, topicId: cls.topicId, lessonId: cls.lessonId || record.lessonId || '',
+            topicTitle: cls.topicTitle || record.title, lessonTitle: cls.lessonTitle || record.title, correct: !!record.correct, retry: false,
+            awarded: Number(record.awarded) || 0, maxMarks: Number(record.maxMarks || record.total) || 0,
+            missedPoints: Array.isArray(record.missingPoints) ? record.missingPoints : [],
+            questionRef: record.questionRef || '', note: 'whiteboard answer'
+          });
+        }
+      }
       this.touch(t);
       return { ok: true, marked: true, needsTyped: false, record: clone(record) };
     }
@@ -1220,7 +1258,16 @@
         }
       }
       const plannedMin = Math.max(3, Math.min(180, Math.round(lesson.estimatedMin || 12)));
-      const lessonSession = Lesson.createSession(lesson, t, { levelNote: note, requestedLevel: requestedLevel, topic: x.topic || lesson.title });
+      let repeatMistakes = false;
+      try {
+        const cls = Planner && Planner.classifyLesson ? Planner.classifyLesson(lesson) : null;
+        const evs = ((this.state.planner && this.state.planner.evidence) || []).filter(function (e) {
+          return e && (e.lessonId === lesson.id || (cls && cls.topicId && e.subject === cls.subject && e.topicId === cls.topicId));
+        }).sort(function (a, b) { return a.at - b.at; });
+        const recent = evs.slice(-4);
+        repeatMistakes = recent.filter(function (e) { return !e.correct; }).length >= 2 && !!recent.length && !recent[recent.length - 1].correct;
+      } catch (e) {}
+      const lessonSession = Lesson.createSession(lesson, t, { levelNote: note, requestedLevel: requestedLevel, topic: x.topic || lesson.title, reteachFirst: repeatMistakes });
       const active = {
         id: lessonSession.id, mode: 'lesson', kind: 'lesson', assignmentId: '', stepId: null, lessonId: lesson.id, lesson: lessonSession,
         studentName: this.studentName(), plannedMin: plannedMin, plannedSeconds: plannedMin * 60,
@@ -1311,6 +1358,17 @@
       const marked = MockPapers.markQuestion(q, text);
       mock.answers[q.id] = { answer: text.slice(0, 8000), at: t, marked: marked };
       mock.submittedCount = Object.keys(mock.answers).length;
+      if (Planner && Planner.classifyPaperQuestion) {
+        const cls = Planner.classifyPaperQuestion(paper, q);
+        const missed = (marked.points || []).filter(function (p) { return !p.earned; }).map(function (p) { return p.label || 'Key point'; });
+        if (!marked.correct && !missed.length) missed.push(String(marked.expected || 'Correct answer'));
+        this._recordEvidence({
+          at: t, source: 'mock', subject: cls.subject, topicId: cls.topicId, lessonId: cls.lessonId || q.lessonId || '',
+          topicTitle: q.topicTitle || q.topic || cls.topicTitle, lessonTitle: paper.title, correct: !!marked.correct, retry: false,
+          awarded: Number(marked.awarded) || 0, maxMarks: Number(marked.total) || 0, missedPoints: missed,
+          questionRef: paper.id + ':' + q.id, note: q.kind === 'written' ? 'mock written question' : 'mock objective question'
+        });
+      }
       this.touch(t);
       return marked;
     }
@@ -1369,6 +1427,8 @@
         stage: s.stage, stageLabel: Lesson.stepLabelFor(s), stepNumber: Lesson.currentStepNumber(s, lesson), totalSteps: Lesson.totalSteps(lesson),
         stepIndex: s.stepIndex, tries: s.tries, maxTries: Lesson.MAX_TRIES, lastFeedback: s.lastFeedback ? clone(s.lastFeedback) : null,
         reminder: s.lastReminder || '', levelNote: s.levelNote || '', lessonHash: lesson.contentHash || '',
+        reteachFirst: !!(s.reteachFirst && !s.reteachDone && s.stage === 'teach'), reteachDone: !!s.reteachDone,
+        skippedSteps: s.skippedSteps || 0, reteachReminder: (s.reteachFirst && !s.reteachDone && lesson.steps[0] && lesson.steps[0].question && lesson.steps[0].question.reteach) || '',
         source: lesson.source || 'builtin', generator: lesson.generator || '', accuracyNote: lesson.accuracyNote || ''
       };
     }
@@ -1376,6 +1436,22 @@
       const t = nowMs(now);
       const pair = this._lessonForActive();
       Lesson.submitAnswer(pair.active.lesson, pair.lesson, raw, t);
+      const s = pair.active.lesson, fb = s.lastFeedback || {};
+      const attempts = s.attempts || [];
+      const entry = attempts[attempts.length - 1] || {};
+      if (Planner && Planner.classifyLesson) {
+        const cls = Planner.classifyLesson(pair.lesson);
+        if (cls && (Planner.WEIGHTS[cls.subject] || cls.subject === 'imo' || cls.subject === 'icho' || cls.subject === 'bio')) {
+          const missed = (Array.isArray(fb.pointsMissed) && fb.pointsMissed.length) ? fb.pointsMissed.slice() : (!fb.correct ? [String(fb.expected || 'Correct answer')] : []);
+          this._recordEvidence({
+            at: t, source: 'lesson', subject: cls.subject, topicId: cls.topicId, lessonId: cls.lessonId || pair.lesson.id,
+            topicTitle: cls.topicTitle || pair.lesson.title, lessonTitle: pair.lesson.title, correct: !!fb.correct, retry: !!entry.retry,
+            awarded: Array.isArray(fb.pointsHit) ? fb.pointsHit.length : (fb.correct ? 1 : 0), maxMarks: Number(fb.pointsTotal) || (fb.correct ? 1 : 0),
+            missedPoints: missed, questionRef: pair.lesson.id + ':' + (entry.final ? 'final' : 'step-' + ((entry.stepIndex || 0) + 1)),
+            note: entry.type || 'lesson check'
+          });
+        }
+      }
       this.touch(t);
       return pair.active;
     }
@@ -1927,10 +2003,11 @@
       const mockWeak = [];
       this.state.lessonSessions.forEach(function (r) { if (r.studentName === who && r.kind === 'mock' && r.mock) (r.mock.weakTopics || []).forEach(function (w) { mockWeak.push(w); }); });
       const plannerState = this.state.planner || {};
-      const plannerPlan = Planner ? Planner.buildPlan({ now: t, timetable: plannerState.timetable || undefined, checked: plannerState.checked || {}, completed: plannerState.completed || {}, missed: plannerState.missed || {}, mastery: mastery, mockWeak: mockWeak, generatedAt: t }) : null;
+      const plannerEvidence = Planner && Planner.cleanEvidenceList ? Planner.cleanEvidenceList(plannerState.evidence || []) : [];
+      const plannerPlan = Planner ? Planner.buildPlan({ now: t, timetable: plannerState.timetable || undefined, checked: plannerState.checked || {}, completed: plannerState.completed || {}, missed: plannerState.missed || {}, mastery: mastery, mockWeak: mockWeak, evidence: plannerEvidence, generatedAt: t }) : null;
       const plannerToday = plannerPlan ? Planner.todayCard(Object.assign({}, plannerPlan, { completed: plannerState.completed || {} }), t) : null;
       return {
-        mastery: mastery, dailyPlan: dailyPlan, planner: plannerPlan, plannerToday: plannerToday, whiteboardHistory: (this.state.whiteboardAttempts || []).filter(function (w) { return w.studentName === who; }).slice().sort(function (a, b) { return b.at - a.at; }).slice(0, 50),
+        mastery: mastery, dailyPlan: dailyPlan, planner: plannerPlan, plannerToday: plannerToday, plannerEvidence: plannerEvidence.slice().sort(function (a, b) { return b.at - a.at; }).slice(0, 50), whiteboardHistory: (this.state.whiteboardAttempts || []).filter(function (w) { return w.studentName === who; }).slice().sort(function (a, b) { return b.at - a.at; }).slice(0, 50),
         now: t, tasks: tasks, cards: allCards, dueCards: dueCards, mistakes: mistakes, confusingCards: confusingCards, reteachCards: reteachCards, startHere: rec ? rec.task : null, startHereReason: rec ? rec.reason : '', interleave: interleave,
         plan: { dueToday: dueToday, overdue: overdue, revisionsToday: revisionsToday, openTasks: openTasks, noDueDate: noDueDate, todayLoad: todayLoad, dayLoad: dayLoadMap, nextUp: openTasks.filter(function (v) { return !rec || v.id !== rec.task.id; }).sort(function (a, b) { const ad = a.dueAt == null ? Infinity : a.dueAt; const bd = b.dueAt == null ? Infinity : b.dueAt; return ad - bd || (b.priority === 'high' ? 1 : 0) - (a.priority === 'high' ? 1 : 0); }), eveningReview: eveningReview },         weekly: { thisWeek: thisWeek, prevWeek: prevWeek, days: days, weekStart: weekStart, focusByDate: focusByDate, reviewsByDate: reviewsByDate, weekCheck: weeklyCheck },
         teacher: { assignments: teacherRows, students: students, helpRequests: helpRequests },

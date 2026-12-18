@@ -308,7 +308,7 @@
     return Math.min(n, (session.stepIndex || 0) + 1);
   }
   function stepLabelFor(session) {
-    if (session.stage === 'teach') return 'Learn';
+    if (session.stage === 'teach') return (session.reteachFirst && !session.reteachDone) ? 'Re-teach first' : 'Learn';
     if (session.stage === 'question') return session.tries > 0 ? 'Try again' : 'Try it';
     if (session.stage === 'feedback') return 'Marked';
     if (session.stage === 'recap') return 'Recap';
@@ -335,7 +335,8 @@
       lastFeedback: null, lastReminder: '', attempts: [], results: [],
       firstTryCorrect: 0, questionsSeen: 0, questionsCompleted: 0, reteachCount: 0, hintsUsed: 0,
       locked: true, levelNote: str(o.levelNote, 300), requestedLevel: o.requestedLevel || lesson.level,
-      topicInput: str(o.topic, 200), retry: null, retryWrong: 0, diagnosisCount: 0, teachBack: null
+      topicInput: str(o.topic, 200), retry: null, retryWrong: 0, diagnosisCount: 0, teachBack: null,
+      reteachFirst: !!o.reteachFirst, reteachDone: false, skippedSteps: 0, goBackTeach: false
     };
   }
 
@@ -452,7 +453,7 @@
           session.lastReminder = diag ? diag.mini : (q.reteach || '');
           session.lastFeedback = {
             correct: false, revealed: false, attempt: attemptNo, firstTry: false, why: q.why, reteach: diag ? diag.mini : (q.reteach || ''), expected: '',
-            diagnosis: diag || null, retryStillWrong: true,
+            diagnosis: diag || null, retryStillWrong: true, goBack: true,
             pointsHit: marked.result.pointsHit || [], pointsMissed: marked.result.pointsMissed || [], pointsTotal: marked.result.pointsTotal || 0, pointsNeeded: marked.result.pointsNeeded || 0,
             summary: diag ? 'Not quite again — ' + diag.label.toLowerCase() + '.' : 'Not quite yet.'
           };
@@ -467,9 +468,11 @@
       session.retry = null; session.retryWrong = 0;
       session.tries = 0;
       session.lastReminder = '';
+      const skipAhead = firstTry && !isFinal && session.stepIndex + 1 < lesson.steps.length;
       session.lastFeedback = {
         correct: true, revealed: false, attempt: attemptNo, firstTry: firstTry, why: q.why, expected: marked.result.expected,
         pointsHit: marked.result.pointsHit || [], pointsMissed: marked.result.pointsMissed || [], pointsTotal: marked.result.pointsTotal || 0, pointsNeeded: marked.result.pointsNeeded || 0,
+        skippedAhead: skipAhead,
         summary: marked.result.summary || (session.tries > 0 || !firstTry ? 'Correct.' : 'Correct.')
       };
       session.stage = isFinal ? 'finalFeedback' : 'feedback';
@@ -504,7 +507,7 @@
         correct: false, revealed: false, attempt: attemptNo, firstTry: firstTry, why: q.why,
         reteach: diag ? (diag.mini || q.reteach) : q.reteach, expected: '',
         diagnosis: diag ? { id: diag.id, label: diag.label, diagnosis: diag.diagnosis, mini: diag.mini } : null,
-        retryNext: !!similar,
+        retryNext: !!similar, goBack: true, goBackToTeach: !similar,
         pointsHit: marked.result.pointsHit || [], pointsMissed: marked.result.pointsMissed || [], pointsTotal: marked.result.pointsTotal || 0, pointsNeeded: marked.result.pointsNeeded || 0,
         nearMiss: !!marked.nearMiss, summary: diag ? 'Not quite — ' + diag.label.toLowerCase() + '.' : (marked.result.summary || 'Not quite yet.')
       };
@@ -518,11 +521,21 @@
     nowMs(now);
     const stage = session.stage;
     if (stage === 'teach') {
-      session.stage = 'question'; session.tries = 0; session.lastReminder = ''; return { stage: session.stage };
+      const returning = !!session.goBackTeach;
+      session.reteachDone = true; session.goBackTeach = false;
+      session.stage = 'question';
+      if (!returning) { session.tries = 0; session.lastReminder = ''; }
+      return { stage: session.stage };
     }
     if (stage === 'feedback' || stage === 'finalFeedback') {
       const fb = session.lastFeedback || {};
       const isFinal = stage === 'finalFeedback';
+      if (!fb.correct && !fb.revealed && fb.goBackToTeach) {
+        session.lastFeedback = null; session.retry = null; session.retryWrong = 0;
+        session.goBackTeach = true; session.stage = 'teach';
+        session.lastReminder = fb.reteach || session.lastReminder || '';
+        return { stage: session.stage };
+      }
       if (fb.retrySolved) {
         session.lastFeedback = null; session.lastReminder = '';
         session.retry = null; session.retryWrong = 0;
@@ -544,7 +557,11 @@
         session.lastFeedback = null; session.tries = 0; session.lastReminder = '';
         session.retry = null; session.retryWrong = 0;
         if (isFinal) session.stage = 'done';
-        else if (session.stepIndex + 1 < lesson.steps.length) { session.stepIndex += 1; session.stage = 'teach'; }
+        else if (session.stepIndex + 1 < lesson.steps.length) {
+          session.stepIndex += 1;
+          if (fb.correct && fb.firstTry) { session.stage = 'question'; session.skippedSteps = (session.skippedSteps || 0) + 1; }
+          else session.stage = 'teach';
+        }
         else session.stage = 'recap';
       } else {
         session.stage = isFinal ? 'final' : 'question';

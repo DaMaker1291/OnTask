@@ -533,6 +533,7 @@ function lessonFeedbackHtml(lesson, view, session, isFinal) {
   if (fb.correct) {
     return '<section class="ll-card ll-feedback is-correct" aria-labelledby="ll-feedback-title"><div class="ll-feedback-mark">' + icon('check', 30) + '</div><p class="eyebrow">' + (isFinal ? 'Final check' : 'Marked') + ' · correct</p><h1 class="ll-heading" id="ll-feedback-title">' + (fb.firstTry ? 'Right first time.' : 'That is it.') + '</h1>' +
       (fb.summary && fb.summary !== 'Correct.' ? '<p class="ll-feedback-sum">' + esc(fb.summary) + '</p>' : '') +
+      (fb.skippedAhead ? '<p class="ll-adaptive-note" role="note">' + icon('spark', 14) + ' You got this right first try, so OnTask skips ahead to the next question.</p>' : '') +
       '<div class="ll-why"><p class="eyebrow">Why this is right</p><p>' + nl2br(fb.why || '') + '</p></div>' + lessonPointsHtml(fb) +
       '<div class="ll-actions"><button type="button" class="btn btn-primary btn-lg" data-action="lessonAdvance" data-autofocus>' + esc(nextLabel) + ' ' + icon('arrowRight', 18) + '</button></div></section>';
   }
@@ -546,7 +547,7 @@ function lessonFeedbackHtml(lesson, view, session, isFinal) {
   return '<section class="ll-card ll-feedback is-wrong" aria-labelledby="ll-feedback-title"><div class="ll-feedback-mark">' + icon('rotate', 28) + '</div><p class="eyebrow">' + (isFinal ? 'Final check' : 'Marked') + ' · not quite</p><h1 class="ll-heading" id="ll-feedback-title">Not quite yet. Let us look at it another way.</h1>' +
     (fb.summary ? '<p class="ll-feedback-sum">' + esc(fb.summary) + (fb.nearMiss ? ' You are very close — check the spelling.' : '') + '</p>' : '') +
     '<div class="ll-reteach"><p class="eyebrow">Try this way</p><p>' + nl2br(fb.reteach || q.reteach || '') + '</p></div>' +
-    '<p class="form-hint">You have another try. The answer is not shown yet. Use the re-teach above.</p>' +
+    '<p class="form-hint">' + (fb.goBackToTeach ? 'OnTask takes you back to the explanation before you try again.' : fb.retryNext ? 'OnTask will give you an easier step next.' : 'You have another try. The answer is not shown yet. Use the re-teach above.') + '</p>' +
     '<div class="ll-actions"><button type="button" class="btn btn-primary btn-lg" data-action="lessonAdvance" data-autofocus>' + esc(nextLabel) + ' ' + icon('rotate', 18) + '</button></div></section>';
 }
 function lessonAskKey(payload) {
@@ -803,8 +804,10 @@ function lessonLockHtml() {
   let section = '';
   if (stage === 'teach' && step) {
     section = '<section class="ll-card ll-teach" aria-labelledby="ll-heading">' +
-      '<p class="eyebrow">' + icon('book', 15) + ' Step ' + (session.stepIndex + 1) + ' · Learn</p>' +
+      (view.reteachFirst ? '<div class="ll-reteach-first" role="note"><p class="eyebrow">' + icon('rotate', 14) + ' Re-teach first</p><p>You missed this topic before. Read this explanation first, then try the question again.</p>' + (view.reteachReminder ? '<p class="ll-reteach-line">' + esc(view.reteachReminder) + '</p>' : '') + '</div>' : '') +
+      '<p class="eyebrow">' + icon('book', 15) + ' Step ' + (session.stepIndex + 1) + ' · ' + (view.reteachFirst ? 'Re-teach' : 'Learn') + '</p>' +
       '<h1 class="ll-heading" id="ll-heading">' + esc(step.title) + '</h1>' +
+      (!view.reteachFirst && view.reminder ? '<div class="ll-reteach ll-inline-reteach"><p class="eyebrow">' + icon('rotate', 15) + ' Go back to the explanation</p><p>' + nl2br(view.reminder) + '</p></div>' : '') +
       '<p class="ll-teach-text">' + nl2br(step.teach) + '</p>' +
       (step.example ? '<div class="ll-example"><p class="eyebrow">' + icon('spark', 15) + ' Worked example</p><p>' + nl2br(step.example) + '</p></div>' : '') +
       (view.levelNote ? '<p class="ll-level-note">' + icon('spark', 14) + esc(view.levelNote) + '</p>' : '') +

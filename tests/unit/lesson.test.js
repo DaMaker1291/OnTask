@@ -177,14 +177,19 @@ test('wrong answer re-teaches another way, hides the answer, retries, then revea
   assert.ok(fb.reteach && fb.reteach.length > 5, 'a re-teach must be given');
   assert.equal(s().reteachCount, 1);
   assert.equal(s().firstTryCorrect, 0);
+  assert.equal(fb.goBack, true, 'wrong answer goes back to the explanation or easier step');
   e.advanceLesson(NOW + 3000);
-  assert.equal(s().stage, 'question', 'wrong answer returns to the same question');
+  assert.equal(s().stage, 'teach', 'wrong answer goes back to the explanation');
+  assert.ok(s().lastReminder.length > 5, 'explanation screen should carry the re-teach reminder');
+  e.advanceLesson(NOW + 3500);
+  assert.equal(s().stage, 'question', 'then returns to the question');
   assert.equal(s().tries, 1);
-  assert.ok(s().lastReminder.length > 5, 'question screen should carry the re-teach reminder');
   e.submitLessonAnswer(wrong, NOW + 4000);
   assert.equal(s().lastFeedback.correct, false);
   assert.equal(s().lastFeedback.revealed, false);
   e.advanceLesson(NOW + 5000);
+  assert.equal(s().stage, 'teach');
+  e.advanceLesson(NOW + 5500);
   assert.equal(s().stage, 'question');
   assert.equal(s().tries, 2);
   e.submitLessonAnswer(wrong, NOW + 6000);
@@ -367,4 +372,76 @@ test('migration keeps custom lessons and lesson history, and Freebuff identity i
   assert.equal(h.isFreebuffApp(null), false);
   assert.ok(h.FREEBUFF_BUNDLE_IDS.includes('com.freebuff.app'));
   assert.ok(h.APP_CATALOG.some(a => a.bundleId === 'com.freebuff.app' && a.name === 'Freebuff'), 'Freebuff should be in the catalog');
+});
+
+test('a right first-try answer skips ahead and a wrong answer goes back to the explanation or an easier step', () => {
+  const e = fresh();
+  e.startLesson({ topic: 'GCSE chemistry moles', level: 'GCSE' }, NOW);
+  const lesson = e.getLessonById('science-chemistry-moles-gcse');
+  assert.ok(lesson.steps.length >= 2, 'lesson has more than one step');
+  const s = () => e.state.activeSession.lesson;
+  e.advanceLesson(NOW + 1000); // teach -> question
+  e.submitLessonAnswer(Lesson.displayAnswer(lesson.steps[0].question), NOW + 2000);
+  let fb = s().lastFeedback;
+  assert.equal(fb.correct, true);
+  assert.equal(fb.firstTry, true);
+  assert.equal(fb.skippedAhead, true, 'a right first try skips ahead');
+  e.advanceLesson(NOW + 3000);
+  assert.equal(s().stage, 'question', 'the next stage is the next question, not its teach screen');
+  assert.equal(s().stepIndex, 1, 'the path skipped ahead to step 2');
+  assert.equal(s().skippedSteps, 1);
+  const q2 = lesson.steps[1].question;
+  e.submitLessonAnswer(wrongAnswerFor(q2), NOW + 4000);
+  fb = s().lastFeedback;
+  assert.equal(fb.correct, false);
+  assert.equal(fb.goBack, true, 'a wrong answer goes back');
+  assert.ok(fb.reteach && fb.reteach.length > 5, 'a re-teach explanation is shown');
+  e.advanceLesson(NOW + 5000);
+  if (s().stage === 'teach') {
+    assert.ok(s().lastReminder.length > 5, 'goes back to the explanation with the reminder');
+    assert.equal(s().goBackTeach, true);
+    e.advanceLesson(NOW + 5500);
+    assert.equal(s().stage, 'question');
+    assert.ok(s().tries >= 1, 'returns to try again after the explanation');
+  } else {
+    assert.equal(s().stage, 'question');
+    assert.ok(s().retry || s().tries >= 1, 'offers the easier retry question instead');
+    assert.ok(s().lastReminder.length > 5, 'the easier step carries the re-teach reminder');
+  }
+});
+
+test('a topic with repeat mistakes starts the next lesson with its re-teach first', () => {
+  const e = fresh();
+  const lessonId = 'science-chemistry-moles-gcse';
+  e.startLesson({ lessonId: lessonId }, NOW);
+  const s = () => e.state.activeSession.lesson;
+  e.advanceLesson(NOW + 1000);
+  e.submitLessonAnswer('999', NOW + 2000); // wrong 1
+  e.advanceLesson(NOW + 3000); // go back to the explanation
+  e.advanceLesson(NOW + 3500); // back to the question
+  e.submitLessonAnswer('998', NOW + 4000); // wrong 2 on the same topic
+  const wrongEv = e.state.planner.evidence.filter(x => x.source === 'lesson' && !x.correct);
+  assert.ok(wrongEv.length >= 2, 'both real wrong answers are recorded');
+  assert.ok(wrongEv.every(x => x.subject === 'chemistry' && x.topicId === 'chem-calculations'));
+  e.endLessonEarly(NOW + 5000);
+  assert.throws(() => e.lessonView(NOW + 5500), /No lesson is running/, 'no active lesson before starting again');
+  e.startLesson({ lessonId: lessonId }, NOW + 6000);
+  const view = e.lessonView(NOW + 6000);
+  assert.equal(view.stage, 'teach');
+  assert.equal(view.reteachFirst, true, 'repeat mistakes trigger the re-teach first');
+  assert.equal(view.stageLabel, 'Re-teach first');
+  assert.ok(view.reteachReminder && view.reteachReminder.length > 5, 'the re-teach reminder is shown first');
+  assert.equal(s().reteachFirst, true);
+  assert.equal(s().reteachDone, false);
+  e.advanceLesson(NOW + 7000);
+  const after = e.lessonView(NOW + 7000);
+  assert.equal(after.stage, 'question');
+  assert.equal(after.reteachFirst, false);
+  assert.equal(after.reteachDone, true);
+  // A lesson with no repeat mistakes starts normally, without a fake re-teach.
+  const e2 = fresh();
+  e2.startLesson({ lessonId: 'english-macbeth-ambition-gcse' }, NOW);
+  const v2 = e2.lessonView(NOW);
+  assert.equal(v2.reteachFirst, false);
+  assert.equal(v2.stageLabel, 'Learn');
 });
