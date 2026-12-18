@@ -509,7 +509,7 @@ function focusLockHtml() {
 function lessonQuestionHtml(q, isFinal, tries) {
   const autofocus = ' data-autofocus';
   if (q.type === 'choice') {
-    return '<fieldset class="ll-choice-field"><legend class="sr-only">Choose one answer</legend><div class="ll-choices">' + (q.options || []).map((o, i) => '<label class="ll-choice"><input type="radio" name="answer" value="' + i + '"' + (i === 0 ? autofocus : '') + ' required><span class="ll-choice-key" aria-hidden="true">' + String.fromCharCode(65 + i) + '</span><span class="ll-choice-text">' + esc(o) + '</span></label>').join('') + '</div></fieldset>';
+    return '<fieldset class="ll-choice-field"><legend class="sr-only">Choose one answer</legend><div class="ll-choices">' + (q.options || []).map((o, i) => '<label class="ll-choice"><input type="radio" name="answer" value="#' + i + '"' + (i === 0 ? autofocus : '') + ' required><span class="ll-choice-key" aria-hidden="true">' + String.fromCharCode(65 + i) + '</span><span class="ll-choice-text">' + esc(o) + '</span></label>').join('') + '</div></fieldset>';
   }
   if (q.type === 'numeric') {
     return '<div class="field"><label for="lesson-answer">Your answer</label><div class="ll-answer-row"><input class="input ll-answer-input" id="lesson-answer" name="answer" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="Type a number"' + autofocus + ' required>' + (q.unit ? '<span class="ll-unit">' + esc(q.unit) + '</span>' : '') + '</div><p class="form-hint">Type the number. Fractions like 3/4 and decimals both work. Do not add extra words.</p></div>';
@@ -770,7 +770,7 @@ function mockLockHtml() {
     if (inputType === 'written') {
       fields = '<div class="field"><label for="mock-answer">Your working and answer</label><textarea class="textarea ll-answer-area" id="mock-answer" name="answer" rows="6" maxlength="6000" placeholder="Show your working or proof. OnTask marks the key points you earn." data-autofocus required></textarea><p class="form-hint">' + (current.marks || 1) + ' marks. Include clear working or reasoning: each key point you hit earns its marks. You can submit once.</p></div>';
     } else if (inputType === 'choice') {
-      fields = '<fieldset class="ll-choice-field"><legend class="sr-only">Choose one answer</legend><div class="ll-choices">' + (current.options || []).map((o, i) => '<label class="ll-choice"><input type="radio" name="answer" value="' + i + '"' + (i === 0 ? ' data-autofocus' : '') + ' required><span class="ll-choice-key" aria-hidden="true">' + String.fromCharCode(65 + i) + '</span><span class="ll-choice-text">' + esc(o) + '</span></label>').join('') + '</div></fieldset>';
+      fields = '<fieldset class="ll-choice-field"><legend class="sr-only">Choose one answer</legend><div class="ll-choices">' + (current.options || []).map((o, i) => '<label class="ll-choice"><input type="radio" name="answer" value="#' + i + '"' + (i === 0 ? ' data-autofocus' : '') + ' required><span class="ll-choice-key" aria-hidden="true">' + String.fromCharCode(65 + i) + '</span><span class="ll-choice-text">' + esc(o) + '</span></label>').join('') + '</div></fieldset>';
     } else {
       fields = '<div class="field"><label for="mock-answer">Your answer</label><div class="ll-answer-row"><input class="input ll-answer-input" id="mock-answer" name="answer" type="text" ' + (inputType === 'numeric' ? 'inputmode="decimal" ' : '') + 'autocomplete="off" spellcheck="false" placeholder="' + (inputType === 'numeric' ? 'Type a number' : 'Type your answer') + '" data-autofocus required>' + (current.unit ? '<span class="ll-unit">' + esc(current.unit) + '</span>' : '') + '</div><p class="form-hint">' + (current.marks || 1) + ' mark' + ((current.marks || 1) === 1 ? '' : 's') + '. ' + (current.unit ? 'Give the unit shown, or include the unit you used. ' : '') + (inputType === 'numeric' ? 'Exact value or within the allowed tolerance.' : 'Spelling matters.') + '</p></div>';
     }
@@ -805,7 +805,7 @@ function lessonLockHtml() {
   if (stage === 'teach' && step) {
     section = '<section class="ll-card ll-teach" aria-labelledby="ll-heading">' +
       (view.reteachFirst ? '<div class="ll-reteach-first" role="note"><p class="eyebrow">' + icon('rotate', 14) + ' Re-teach first</p><p>You missed this topic before. Read this explanation first, then try the question again.</p>' + (view.reteachReminder ? '<p class="ll-reteach-line">' + esc(view.reteachReminder) + '</p>' : '') + '</div>' : '') +
-      '<p class="eyebrow">' + icon('book', 15) + ' Step ' + (session.stepIndex + 1) + ' · ' + (view.reteachFirst ? 'Re-teach' : 'Learn') + '</p>' +
+      '<p class="eyebrow">' + icon('book', 15) + ' Question ' + num + ' of ' + total + ' · ' + (view.reteachFirst ? 'Re-teach' : 'Learn') + (step.hard ? ' · harder' : '') + '</p>' +
       '<h1 class="ll-heading" id="ll-heading">' + esc(step.title) + '</h1>' +
       (!view.reteachFirst && view.reminder ? '<div class="ll-reteach ll-inline-reteach"><p class="eyebrow">' + icon('rotate', 15) + ' Go back to the explanation</p><p>' + nl2br(view.reminder) + '</p></div>' : '') +
       '<p class="ll-teach-text">' + nl2br(step.teach) + '</p>' +
@@ -815,7 +815,7 @@ function lessonLockHtml() {
   } else if ((stage === 'question' || stage === 'final') && (stage === 'final' ? lesson.finalCheck : step && step.question)) {
     const q = stage === 'final' ? lesson.finalCheck : step.question;
     section = '<section class="ll-card ll-question" aria-labelledby="ll-heading">' +
-      '<p class="eyebrow">' + (isFinal ? icon('target', 15) + ' Final check' : icon('target', 15) + ' Step ' + (session.stepIndex + 1) + ' · ' + (view.tries > 0 ? 'Try again' : 'Try it')) + (view.tries > 0 ? ' · attempt ' + (view.tries + 1) + ' of ' + view.maxTries : '') + '</p>' +
+      '<p class="eyebrow">' + icon('target', 15) + ' Question ' + num + ' of ' + total + ' · ' + (isFinal ? 'Final check' : (view.tries > 0 ? 'Try again' : 'Try it')) + (view.hard || q.hard ? ' · harder' : '') + (view.tries > 0 ? ' · attempt ' + (view.tries + 1) + ' of ' + view.maxTries : '') + '</p>' +
       '<h1 class="ll-heading" id="ll-heading">' + (isFinal ? 'Final check: show what you know.' : esc(step.title)) + '</h1>' +
       (view.reminder && view.tries > 0 ? '<div class="ll-reteach ll-inline-reteach"><p class="eyebrow">' + icon('rotate', 15) + ' Let us try it a different way</p><p>' + nl2br(view.reminder) + '</p></div>' : '') +
       '<div class="ll-question-prompt">' + nl2br(q.prompt) + '</div>' +
@@ -824,14 +824,14 @@ function lessonLockHtml() {
   } else if ((stage === 'feedback' || stage === 'finalFeedback') && view.lastFeedback) {
     section = lessonFeedbackHtml(lesson, view, session, isFinal);
   } else if (stage === 'recap') {
-    section = '<section class="ll-card ll-recap" aria-labelledby="ll-heading"><p class="eyebrow">' + icon('spark', 15) + ' Step ' + num + ' of ' + total + ' · Recap</p><h1 class="ll-heading" id="ll-heading">Let us bring it together.</h1><p class="ll-teach-text">Read each point once more before the final check. This is where it clicks.</p>' +
+    section = '<section class="ll-card ll-recap" aria-labelledby="ll-heading"><p class="eyebrow">' + icon('spark', 15) + ' Question ' + num + ' of ' + total + ' · Recap</p><h1 class="ll-heading" id="ll-heading">Let us bring it together.</h1><p class="ll-teach-text">Read each point once more before the final check. This is where it clicks.</p>' +
       '<ul class="ll-recap-list">' + ((lesson.recap && lesson.recap.points) || []).map(p => '<li>' + icon('check', 16) + '<span>' + esc(p) + '</span></li>').join('') + '</ul>' +
       '<div class="ll-actions"><button type="button" class="btn btn-primary btn-lg" data-action="lessonAdvance" data-autofocus>Start final check ' + icon('arrowRight', 18) + '</button></div></section>';
   } else if (stage === 'done') {
-    const totalQ = steps.length + 1;
-    const learned = steps.map(s => s.title).concat(['Recap', 'Final check']);
+    const totalQ = view.questionTotal || lesson.totalQuestions || (steps.length + 1);
+    const learned = steps.filter(s => !s.practice).map(s => s.title).slice(0, 24).concat(['Recap', 'Final check']);
     const confetti = Array.from({ length: 14 }, (_, i) => '<span class="ll-confetti" style="--i:' + i + '" aria-hidden="true"></span>').join('');
-    section = '<section class="ll-card ll-done" aria-labelledby="ll-heading"><div class="ll-confetti-wrap" aria-hidden="true">' + confetti + '</div><div class="ll-done-mark">' + icon('spark', 34) + '</div><p class="eyebrow">Step ' + total + ' of ' + total + ' · Lesson complete</p><h1 class="ll-heading" id="ll-heading">You did it. Lesson complete.</h1><p class="ll-teach-text">You learned ' + esc(lesson.title) + ' at ' + esc(lessonLevelLabel(lesson.level)) + '. Here is what happened.</p>' +
+    section = '<section class="ll-card ll-done" aria-labelledby="ll-heading"><div class="ll-confetti-wrap" aria-hidden="true">' + confetti + '</div><div class="ll-done-mark">' + icon('spark', 34) + '</div><p class="eyebrow">Question ' + total + ' of ' + total + ' · Lesson complete</p><h1 class="ll-heading" id="ll-heading">You did it. Lesson complete.</h1><p class="ll-teach-text">You learned ' + esc(lesson.title) + ' at ' + esc(lessonLevelLabel(lesson.level)) + '. You reached mastery: ' + (session.mastery ? esc(String(session.mastery.percent || 0) + '% overall, last 3 correct') : '80% overall and the last 3 right') + '.</p>' +
       '<div class="ll-done-stats"><div><strong>' + (session.firstTryCorrect || 0) + ' / ' + totalQ + '</strong><span>right first try</span></div><div><strong>' + (session.questionsCompleted || 0) + ' / ' + totalQ + '</strong><span>questions completed</span></div><div><strong>' + (session.reteachCount || 0) + '</strong><span>' + ((session.reteachCount || 0) === 1 ? 're-teach' : 're-teaches') + '</span></div><div><strong>' + esc(fmtLessonTime((f.serverNow - (payload.startedAt || f.serverNow)) / 1000)) + '</strong><span>time learning</span></div></div>' +
       '<div class="ll-done-learned"><p class="eyebrow">What you learned</p><ul>' + learned.map(x => '<li>' + icon('check', 15) + '<span>' + esc(x) + '</span></li>').join('') + '</ul></div>' +
       '<div class="ll-actions"><button type="button" class="btn btn-primary btn-lg" data-action="lessonFinish" data-autofocus>Finish and unlock ' + icon('arrowRight', 18) + '</button><span class="form-hint">This releases the lesson lock and saves your summary in Lessons.</span></div></section>';
@@ -842,9 +842,9 @@ function lessonLockHtml() {
   const subjectLine = (lesson.source === 'generated' ? 'Generated · ' : lesson.source === 'imported' ? 'Imported · ' : '') + (trackLabel ? trackLabel + ' · ' : '') + esc(lesson.subject) + (lesson.track ? ' · Olympiad' : '') + ' · ' + esc(lessonLevelLabel(lesson.level));
   return '<div class="lesson-lock"><div class="ll-wrap">' +
     '<header class="ll-top"><div class="ll-brand">' + logoMark(30) + '<span class="ll-brand-name">OnTask</span><span class="ll-tag">Lesson Lock</span></div><div class="ll-top-meta"><span class="ll-only">' + icon('lock', 14) + 'OnTask + Freebuff only</span><button type="button" class="ll-freebuff" data-action="openAllowedApp" data-bundle-id="com.freebuff.app">' + icon('spark', 14) + 'Open Freebuff</button></div></header>' +
-    '<div class="ll-head"><div class="ll-head-copy"><p class="ll-subject">' + subjectLine + '</p><h2 class="ll-title">' + esc(lesson.title) + '</h2></div><div class="ll-step-count" aria-live="polite"><strong>Step ' + num + ' of ' + total + '</strong><span>' + esc(view.stageLabel || '') + '</span></div></div>' +
+    '<div class="ll-head"><div class="ll-head-copy"><p class="ll-subject">' + subjectLine + '</p><h2 class="ll-title">' + esc(lesson.title) + '</h2></div><div class="ll-step-count" aria-live="polite"><strong>Question ' + num + ' of ' + total + '</strong><span>' + esc(view.expectedLabel || '20–30 min expected') + ' · ' + esc(view.stageLabel || '') + '</span></div></div>' +
     lockPlannerStripHtml() +
-    '<div class="ll-path-wrap"><div class="ll-path" role="img" aria-label="Lesson progress: step ' + num + ' of ' + total + '">' + path + '</div><div class="ll-progress" aria-hidden="true"><span style="width:' + pct + '%"></span></div></div>' +
+    '<div class="ll-path-wrap"><div class="ll-path" role="img" aria-label="Lesson progress: question ' + num + ' of ' + total + '">' + path + '</div><div class="ll-progress" aria-hidden="true"><span style="width:' + pct + '%"></span></div></div>' +
     lessonAskHtml(payload) +
     lockSlotHtml() +
     (lesson.source === 'generated' && lesson.accuracyNote ? '<p class="ll-gen-note" role="note">' + icon('spark', 13) + '<span>' + esc(lesson.accuracyNote) + '</span></p>' : '') +

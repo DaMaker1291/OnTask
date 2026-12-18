@@ -32,7 +32,7 @@ function allQuestions(lesson) {
 }
 function wrongAnswerFor(q) {
   q = Lesson.normalizeQuestion(q);
-  if (q.type === 'choice') return String((q.answer + 1) % q.options.length);
+  if (q.type === 'choice') return 'zzz wrong choice';
   if (q.type === 'numeric') { const a = Number.isFinite(q.answer) ? q.answer : 0; const tol = Number(q.tolerance) || 0; return String(Math.abs(a) > 1e6 ? a * 1.5 + 12345 : a + Math.max(987654, tol * 10 + 1)); }
   if (q.type === 'typed') return 'zzz completely wrong';
   return 'idk';
@@ -42,11 +42,12 @@ function playLesson(e, lesson, startAt) {
   const tick = function () { times.t += 1000; return times.t; };
   e.startLesson({ lessonId: lesson.id }, tick());
   let guard = 0;
-  while (e.state.activeSession && e.state.activeSession.mode === 'lesson' && guard++ < 160) {
+  while (e.state.activeSession && e.state.activeSession.mode === 'lesson' && guard++ < 500) {
     const s = e.state.activeSession.lesson;
+    if (s.stage === 'done') break;
     if (s.stage === 'teach' || s.stage === 'recap') e.advanceLesson(tick());
     else if (s.stage === 'question' || s.stage === 'final') {
-      const q = s.stage === 'final' ? lesson.finalCheck : lesson.steps[s.stepIndex].question;
+      const q = Lesson.currentQuestion(s, e.getLessonById(lesson.id));
       e.submitLessonAnswer(Lesson.displayAnswer(q), tick());
     } else if (s.stage === 'feedback' || s.stage === 'finalFeedback') e.advanceLesson(tick());
     else break;

@@ -102,6 +102,7 @@
     if (!out.why) out.why = out.type === 'written' ? 'Your answer covered the key points in the mark scheme.' : 'That matches the answer worked out in the lesson.';
     if (!out.reteach) out.reteach = 'Let us try that a different way. Go back to the worked example and take it one step at a time.';
     if (!out.display) out.display = displayAnswer(out);
+    out.hard = q.hard === true;
     if (q.misconceptionId) out.misconceptionId = str(q.misconceptionId, 80);
     out.misconceptions = Array.isArray(q.misconceptions) ? q.misconceptions.slice(0, 6) : (q.misconceptionId ? [q.misconceptionId] : (Teaching ? Teaching.inferMisconceptions(out) : []));
     if (q.similar && typeof q.similar === 'object') { try { out.similar = normalizeQuestion(q.similar, fallbackTitle); } catch (e) { out.similar = null; } }
@@ -119,15 +120,242 @@
       analogy: str(s.analogy, 1200), formal: str(s.formal, 2400),
       faded: s.faded && typeof s.faded === 'object' ? s.faded : null,
       flow: Array.isArray(s.flow) ? s.flow.map(function (x) { return str(x, 80); }).filter(Boolean).slice(0, 4) : null,
-      exampleReveal: Array.isArray(s.worked) ? s.worked : (Array.isArray(s.exampleReveal) ? s.exampleReveal : null)
+      exampleReveal: Array.isArray(s.worked) ? s.worked : (Array.isArray(s.exampleReveal) ? s.exampleReveal : null),
+      hard: s.hard === true, practice: s.practice === true
     };
     return step;
+  }
+
+  // Round 4: every lesson is a full session (12 questions, or 20 for a vocabulary/grammar drill).
+  const MIN_NORMAL_QUESTIONS = 12;
+  const MIN_DRILL_QUESTIONS = 20;
+  const MASTERY_OVERALL = 0.8;
+  const MASTERY_STREAK = 3;
+  function isDrillLesson(l) {
+    if (!l) return false;
+    if (l.drill === true) return true;
+    if (Number(l.minQuestions) >= MIN_DRILL_QUESTIONS) return true;
+    var sub = String(l.subject || '').toLowerCase(), cat = String(l.category || '').toLowerCase();
+    if (sub === 'spanish' || sub === 'french' || cat === 'spanish' || cat === 'french') return true;
+    var hay = String(l.title || '') + ' ' + String(l.topicKey || '');
+    return /\b(vocabulary|vocab|grammar|drill|conjugation|subjunctive|preterite|imperfect)\b/i.test(hay);
+  }
+  function minQuestionsFor(l) {
+    var n = Math.round(Number(l && l.minQuestions));
+    if (Number.isFinite(n) && n >= MIN_NORMAL_QUESTIONS) return Math.min(40, n);
+    return isDrillLesson(l) ? MIN_DRILL_QUESTIONS : MIN_NORMAL_QUESTIONS;
+  }
+  function smallRng(seed) {
+    var h = 2166136261;
+    var s = String(seed || 'practice');
+    for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+    var x = h >>> 0;
+    return function () { x ^= x << 13; x ^= x >>> 17; x ^= x << 5; x >>>= 0; return x / 4294967296; };
+  }
+  function shuffled(arr, rng) {
+    var a = arr.slice();
+    for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(rng() * (i + 1)); var tmp = a[i]; a[i] = a[j]; a[j] = tmp; }
+    return a;
+  }
+  function normAns(v) { return normalizeText(v).replace(/[^a-z0-9]+/g, ' ').trim(); }
+  function allQuestionTexts(allQs) {
+    var out = [];
+    (allQs || []).forEach(function (q) { if (!q) return; var t = displayAnswer(q); if (t && !out.some(function (x) { return normAns(x) === normAns(t); })) out.push(t); });
+    return out;
+  }
+  function choiceFrom(q, allQs, rng, prefix) {
+    var prompt = (prefix || '') + q.prompt;
+    if (q.type === 'choice') {
+      var opts = shuffled((q.options || []).slice(), rng);
+      var correctOpt = displayAnswer(q);
+      var ans = opts.findIndex(function (o) { return normAns(o) === normAns(correctOpt); });
+      if (ans < 0) { opts = (q.options || []).slice(); ans = q.answer; }
+      return normalizeQuestion({ type: 'choice', prompt: prompt, options: opts, answer: ans, why: q.why, reteach: q.reteach, hint: q.hint, hard: q.hard }, 'Practice');
+    }
+    var correct = q.type === 'numeric' ? String(q.display && String(q.display).trim() ? q.display : q.answer) + (q.unit ? ' ' + q.unit : '') : displayAnswer(q);
+    var optsList = [correct];
+    var add = function (v) { v = String(v); if (!v) return; if (normAns(v) === normAns(correct)) return; if (optsList.some(function (x) { return normAns(x) === normAns(v); })) return; optsList.push(v); };
+    if (q.type === 'numeric') {
+      var a = Number(q.answer);
+      var tols = Math.max(Number(q.tolerance) || 0, 0.000001);
+      var vals = [a * 2, a / 2, a + 1, a - 1, a * 10, a - 10, a + 0.5, a - 0.5, 0, 1];
+      var rngVals = shuffled(vals, rng);
+      for (var i = 0; i < rngVals.length && optsList.length < 4; i++) {
+        var v = rngVals[i];
+        if (!Number.isFinite(v)) continue;
+        if (Math.abs(v - a) <= tols) continue;
+        var rounded = Math.round(v * 1000) / 1000;
+        add(rounded + (q.unit ? ' ' + q.unit : ''));
+      }
+    } else {
+      var others = shuffled(allQuestionTexts(allQs).filter(function (t) { return normAns(t) !== normAns(correct); }), rng);
+      others.forEach(function (t) { if (optsList.length < 4) add(t); });
+    }
+    if (optsList.length < 2) add('None of these');
+    var optShuffled = shuffled(optsList, rng);
+    var idx = optShuffled.findIndex(function (o) { return normAns(o) === normAns(correct); });
+    return normalizeQuestion({ type: 'choice', prompt: prompt, options: optShuffled, answer: idx < 0 ? 0 : idx, why: q.why || 'Look again at the worked example.', reteach: q.reteach || 'Go back to the worked example and take it one step at a time.', hint: q.hint || '', hard: q.hard }, 'Practice');
+  }
+  function typedFrom(q, rng, prefix) {
+    if (q.type === 'written') return typedKeyFromWritten(q, prefix);
+    var accept = [];
+    if (q.type === 'choice') accept = [displayAnswer(q)];
+    else if (q.type === 'numeric') { accept = [String(q.answer)]; var withUnit = displayAnswer(q); if (withUnit) accept.push(withUnit); }
+    else accept = (q.accept || []).slice();
+    accept = accept.filter(Boolean);
+    if (!accept.length) accept = [displayAnswer(q) || 'answer'];
+    return normalizeQuestion({ type: 'typed', prompt: (prefix || '') + q.prompt, accept: accept, why: q.why, reteach: q.reteach, hint: q.hint || '', hard: q.hard }, 'Practice');
+  }
+  function typedKeyFromWritten(q, prefix) {
+    var any = [];
+    (q.keyPoints || []).forEach(function (k) { (k.any || []).forEach(function (a) { if (a && String(a).length <= 70 && !any.some(function (x) { return normAns(x) === normAns(a); })) any.push(String(a)); }); });
+    if (!any.length) return normalizeQuestion({ type: 'written', prompt: (prefix || 'Practice: ') + q.prompt, keyPoints: clone(q.keyPoints || []), minPoints: q.minPoints, model: q.model, why: q.why, reteach: q.reteach, hint: q.hint, hard: q.hard }, 'Practice');
+    return normalizeQuestion({ type: 'typed', prompt: (prefix || '') + 'Write one key word or phrase for: ' + q.prompt, accept: any.slice(0, 16), why: q.why || 'That is a key point in the mark scheme.', reteach: q.reteach || 'Look at the worked example and name one key term.', hint: q.hint || 'One key term is enough.', hard: q.hard }, 'Practice');
+  }
+  function rewordWritten(q, prefix) {
+    return normalizeQuestion({ type: 'written', prompt: (prefix || 'Practice: ') + q.prompt, keyPoints: clone(q.keyPoints || []), minPoints: q.minPoints, model: q.model, why: q.why, reteach: q.reteach, hint: q.hint, hard: q.hard }, 'Practice');
+  }
+  function practiceQuestionFor(srcQ, allQs, rng, index) {
+    var prefix = index >= (allQs || []).length ? 'Practice: ' : '';
+    var alt = index % 2 === 0;
+    if (alt) {
+      if (srcQ.type === 'written') return typedKeyFromWritten(srcQ, prefix);
+      if (srcQ.type === 'choice') return typedFrom(srcQ, rng, prefix);
+      return choiceFrom(srcQ, allQs, rng, prefix);
+    }
+    if (srcQ.type === 'choice') return choiceFrom(srcQ, allQs, rng, prefix);
+    if (srcQ.type === 'written') return rewordWritten(srcQ, prefix);
+    return normalizeQuestion(Object.assign({}, clone(srcQ), { prompt: prefix + srcQ.prompt }), 'Practice');
+  }
+  function markHardTail(steps, finalCheck) {
+    if (finalCheck) { finalCheck.hard = true; }
+    for (var i = Math.max(0, steps.length - 2); i < steps.length; i++) {
+      steps[i].hard = true;
+      if (steps[i].question) steps[i].question.hard = true;
+    }
+  }
+  function expandLessonSteps(meta, steps, finalCheck, target) {
+    var out = steps.slice();
+    var needed = Math.max(0, target - 1 - out.length);
+    if (needed > 0) {
+      var sourceSteps = steps.slice();
+      var sourceQs = sourceSteps.map(function (st) { return st.question; }).concat([finalCheck]);
+      var rng = smallRng((meta.id || meta.title || 'lesson') + '|' + target);
+      var madeTypes = {};
+      sourceQs.forEach(function (q) { if (q) madeTypes[q.type] = true; });
+      var extraIndex = 0, guard = 0;
+      while (out.length < target - 1 && guard++ < 120) {
+        var srcStep = sourceSteps[extraIndex % sourceSteps.length] || { title: meta.title || 'Practice', teach: meta.summary || 'Practise the key idea from the worked example.', example: '', question: finalCheck };
+        var srcQ = srcStep.question || finalCheck;
+        var q = practiceQuestionFor(srcQ, sourceQs, rng, extraIndex);
+        if (Object.keys(madeTypes).length < 2) {
+          // Force a different type early so every session is mixed.
+          if (!madeTypes.choice && srcQ.type !== 'written') q = choiceFrom(srcQ, sourceQs, rng, extraIndex >= sourceQs.length ? 'Practice: ' : '');
+          else if (!madeTypes.choice && srcQ.type === 'written') q = typedKeyFromWritten(srcQ, extraIndex >= sourceQs.length ? 'Practice: ' : '');
+          else if (!madeTypes.typed) q = typedFrom(srcQ, rng, extraIndex >= sourceQs.length ? 'Practice: ' : '');
+        }
+        madeTypes[q.type] = true;
+        var baseTitle = srcStep.title || 'key idea';
+        out.push({
+          title: 'Practice: ' + baseTitle,
+          teach: (extraIndex < sourceSteps.length ? '' : 'This is a fresh practice question on the same idea. ') + (srcStep.teach || 'Use the worked example to answer.'),
+          example: srcStep.example || '',
+          question: q,
+          analogy: '', formal: '', faded: null, flow: null, exampleReveal: null,
+          hard: false, practice: true
+        });
+        extraIndex += 1;
+      }
+    }
+    markHardTail(out, finalCheck);
+    return { steps: out, finalCheck: finalCheck };
+  }
+  function effectiveSteps(lesson, session) {
+    return (lesson && lesson.steps ? lesson.steps : []).concat((session && session.extraSteps) || []);
+  }
+  function finalQuestionFor(lesson, session) {
+    return (session && session.finalQuestion) || (lesson && lesson.finalCheck) || null;
+  }
+  function targetQuestionsFor(lesson) {
+    var n = Math.round(Number(lesson && lesson.minQuestions));
+    if (Number.isFinite(n) && n >= MIN_NORMAL_QUESTIONS) return Math.min(40, n);
+    return isDrillLesson(lesson) ? MIN_DRILL_QUESTIONS : MIN_NORMAL_QUESTIONS;
+  }
+  function masteryStatus(session, lesson) {
+    var log = (session && session.questionLog) || [];
+    var total = log.length;
+    var correct = log.filter(function (x) { return x.correct; }).length;
+    var recent = log.slice(-MASTERY_STREAK);
+    var last3 = recent.length === MASTERY_STREAK && recent.every(function (x) { return x.correct; });
+    var overall = total ? correct / total : 0;
+    var target = Math.max(1, Number(session && session.targetQuestions) || targetQuestionsFor(lesson || {}));
+    return {
+      total: total, correct: correct, percent: Math.round(overall * 100), overall: Math.round(overall * 1000) / 1000,
+      needPercent: 80, last3Correct: last3, streakNeed: MASTERY_STREAK, targetQuestions: target,
+      met: total >= target && overall >= MASTERY_OVERALL - 1e-9 && last3
+    };
+  }
+  function recordQuestionOutcome(session, key, correct, question, missedPoints, isFinal, stepIndex) {
+    if (!session.questionLog) session.questionLog = [];
+    if (session.questionLog.some(function (x) { return x.key === key; })) return;
+    session.questionLog.push({
+      key: key, correct: !!correct, type: question ? question.type : '', prompt: question ? question.prompt : '',
+      expected: question ? displayAnswer(question) : '', missedPoints: (missedPoints || []).map(function (x) { return String(x); }),
+      final: !!isFinal, stepIndex: isFinal ? -1 : stepIndex, question: question ? clone(question) : null
+    });
+  }
+  function extensionQuestion(srcQ, allQs, rng, isFinal, cycle, index) {
+    var q;
+    var tag = isFinal ? 'New final question ' + ((cycle || 0) + 1) : 'New question ' + ((index || 0) + 1);
+    var lead = tag + ' on the point you missed: ';
+    if (srcQ.type === 'written') {
+      if (isFinal) q = normalizeQuestion({ type: 'written', prompt: lead + srcQ.prompt, keyPoints: clone(srcQ.keyPoints || []), minPoints: srcQ.minPoints, model: srcQ.model, why: srcQ.why, reteach: srcQ.reteach, hint: srcQ.hint, hard: true }, 'Extension');
+      else if ((index || 0) === 0) q = rewordWritten(srcQ, lead);
+      else q = typedKeyFromWritten(srcQ, lead);
+    } else if (srcQ.type === 'choice') {
+      q = isFinal ? choiceFrom(srcQ, allQs, rng, tag + ': ') : (index === 0 ? typedFrom(srcQ, rng, tag + ': ') : choiceFrom(srcQ, allQs, rng, tag + ': '));
+    } else {
+      q = isFinal ? choiceFrom(srcQ, allQs, rng, tag + ': ') : (index === 0 ? choiceFrom(srcQ, allQs, rng, tag + ': ') : typedFrom(srcQ, rng, tag + ': '));
+    }
+    q.hard = !!isFinal;
+    return q;
+  }
+  function buildMasteryExtension(lesson, session) {
+    var steps = effectiveSteps(lesson, session);
+    var allQs = steps.map(function (st) { return st.question; }).concat([finalQuestionFor(lesson, session)]);
+    var log = session.questionLog || [];
+    var missed = log.filter(function (x) { return !x.correct; }).slice().reverse();
+    var sourceQs = [];
+    missed.forEach(function (e) { if (e.question && !sourceQs.some(function (q) { return q.prompt === e.question.prompt; })) sourceQs.push(e.question); });
+    if (!sourceQs.length) { var lastQ = finalQuestionFor(lesson, session) || allQs[allQs.length - 1]; if (lastQ) sourceQs.push(lastQ); }
+    var rng = smallRng(lesson.id + '|mastery|' + ((session.cycle || 0) + 1));
+    var newSteps = [];
+    for (var i = 0; i < 2; i++) {
+      var srcQ = sourceQs[i % sourceQs.length];
+      var srcStep = steps.find(function (st) { return st.question && st.question.prompt === srcQ.prompt; }) || steps[steps.length - 1] || { title: lesson.title, teach: 'Read the key idea again, then try a new question on the point you missed.', example: '' };
+      var nq = extensionQuestion(srcQ, allQs, rng, false, session.cycle || 0, i);
+      newSteps.push({
+        title: 'New question on your missed point: ' + (srcStep.title || 'key idea'),
+        teach: 'You missed a question on this point. Read this again before the new question. ' + (srcStep.teach || ''),
+        example: srcStep.example || '',
+        question: nq, analogy: '', formal: '', faded: null, flow: null, exampleReveal: null, hard: false, practice: true, masteryExtra: true
+      });
+    }
+    var finalSrc = sourceQs[0];
+    var newFinal = extensionQuestion(finalSrc, allQs, rng, true, session.cycle || 0, 0);
+    markHardTail(newSteps, newFinal);
+    return { steps: newSteps, finalQuestion: newFinal };
   }
 
   function cleanLesson(raw, opts) {
     const o = opts || {};
     const l = raw || {};
-    const steps = (Array.isArray(l.steps) ? l.steps : []).map(normalizeStep).filter(function (s) { return s && s.question; }).slice(0, 8);
+    const targetQuestions = minQuestionsFor(l);
+    const baseSteps = (Array.isArray(l.steps) ? l.steps : []).map(normalizeStep).filter(function (s) { return s && s.question; }).slice(0, 40);
+    const baseFinal = normalizeQuestion(l.finalCheck || l.finalQuestion || (baseSteps.length ? baseSteps[baseSteps.length - 1].question : null), 'final check');
+    const expanded = baseSteps.length ? expandLessonSteps({ id: str(l.id, 80) || '', title: str(l.title, 160) || '', summary: str(l.summary, 600) || '' }, baseSteps, baseFinal, targetQuestions) : { steps: baseSteps, finalCheck: baseFinal };
+    const steps = expanded.steps;
+    const finalCheck = expanded.finalCheck;
     const level = normLevel(l.level);
     const source = ['teacher', 'pack', 'generated', 'imported'].includes(l.source) ? l.source : (o.source || 'builtin');
     let keywords = (Array.isArray(l.keywords) ? l.keywords : String(l.keywords || '').split(/[,;\n]+/)).map(function (k) { return str(k, 80).toLowerCase(); }).filter(Boolean);
@@ -143,7 +371,9 @@
       topicKey: str(l.topicKey, 120).toLowerCase() || str(l.title, 120).toLowerCase(),
       keywords: keywords,
       summary: str(l.summary, 600),
-      estimatedMin: Math.max(3, Math.min(90, Math.round(Number(l.estimatedMin) || (steps.length * 3 + 4)))),
+      estimatedMin: Math.max(20, Math.min(30, Math.round(Number(l.estimatedMin) || (targetQuestions >= MIN_DRILL_QUESTIONS ? 30 : 20)))),
+      minQuestions: targetQuestions,
+      drill: isDrillLesson(l),
       source: source,
       generator: str(l.generator, 80),
       accuracyNote: str(l.accuracyNote, 600),
@@ -156,7 +386,7 @@
       }).filter(function (g) { return g.term; }).slice(0, 30),
       steps: steps,
       recap: { points: points.length ? points : ['Remember the key idea from each step.'] },
-      finalCheck: normalizeQuestion(l.finalCheck || l.finalQuestion || (steps.length ? steps[steps.length - 1].question : null), 'final check'),
+      finalCheck: finalCheck,
       createdAt: Number(l.createdAt) || 0,
       updatedAt: Number(l.updatedAt) || 0
     };
@@ -299,13 +529,16 @@
     return out;
   }
 
-  function totalSteps(lesson) { return (lesson.steps ? lesson.steps.length : 0) + 2; } // each teaching step, recap, final check
+  function totalSteps(lesson, session) {
+    // Each mastery cycle adds two new questions plus a new final check.
+    return ((lesson && lesson.steps ? lesson.steps.length : 0) + 1) + 3 * ((session && session.cycle) || 0);
+  }
   function currentStepNumber(session, lesson) {
-    const n = lesson.steps.length;
-    if (session.stage === 'recap') return n + 1;
-    if (session.stage === 'final' || session.stage === 'finalFeedback') return n + 2;
-    if (session.stage === 'done') return n + 2;
-    return Math.min(n, (session.stepIndex || 0) + 1);
+    const total = totalSteps(lesson, session);
+    if (session.stage === 'final' || session.stage === 'finalFeedback' || session.stage === 'done' || session.stage === 'recap') return total;
+    const n = effectiveSteps(lesson, session).length;
+    const number = (session.stepIndex || 0) + 1 + ((session.cycle) || 0);
+    return Math.max(1, Math.min(total, Math.min(n + 1 + ((session.cycle) || 0), number)));
   }
   function stepLabelFor(session) {
     if (session.stage === 'teach') return (session.reteachFirst && !session.reteachDone) ? 'Re-teach first' : 'Learn';
@@ -317,17 +550,43 @@
     return 'Complete';
   }
   function currentQuestion(session, lesson) {
-    if (session.stage === 'question') return lesson.steps[session.stepIndex] ? lesson.steps[session.stepIndex].question : null;
-    if (session.stage === 'final') return lesson.finalCheck;
+    const steps = effectiveSteps(lesson, session);
+    if (session.stage === 'question') return steps[session.stepIndex] ? steps[session.stepIndex].question : null;
+    if (session.stage === 'final') return finalQuestionFor(lesson, session);
     return null;
   }
   function currentStep(session, lesson) {
     if (session.stepIndex == null || session.stage === 'recap' || session.stage === 'final' || session.stage === 'finalFeedback' || session.stage === 'done') return null;
-    return lesson.steps[session.stepIndex] || null;
+    return effectiveSteps(lesson, session)[session.stepIndex] || null;
+  }
+  function questionHard(session, lesson) {
+    const q = currentQuestion(session, lesson);
+    if (q && q.hard) return true;
+    const st = currentStep(session, lesson);
+    return !!(st && st.hard);
+  }
+  function progressInfo(session, lesson) {
+    const total = totalSteps(lesson, session);
+    const number = currentStepNumber(session, lesson);
+    const mastery = masteryStatus(session, lesson);
+    return {
+      questionNumber: number, totalQuestions: total, stepNumber: number, totalSteps: total,
+      hard: questionHard(session, lesson), expectedMin: lesson ? lesson.estimatedMin : 25,
+      expectedLabel: '20–30 min expected', mastery: mastery
+    };
+  }
+  function lessonForSession(lesson, session) {
+    const out = clone(lesson);
+    out.steps = effectiveSteps(lesson, session);
+    out.finalCheck = finalQuestionFor(lesson, session);
+    out.totalQuestions = totalSteps(lesson, session);
+    out.extraCycles = session ? (session.cycle || 0) : 0;
+    return out;
   }
 
   function createSession(lesson, now, opts) {
     const t = nowMs(now); const o = opts || {};
+    const target = targetQuestionsFor(lesson);
     return {
       id: uid('lsess'), lessonId: lesson.id, lessonHash: lesson.contentHash || '',
       title: lesson.title, subject: lesson.subject, level: lesson.level, source: lesson.source || 'builtin',
@@ -336,7 +595,9 @@
       firstTryCorrect: 0, questionsSeen: 0, questionsCompleted: 0, reteachCount: 0, hintsUsed: 0,
       locked: true, levelNote: str(o.levelNote, 300), requestedLevel: o.requestedLevel || lesson.level,
       topicInput: str(o.topic, 200), retry: null, retryWrong: 0, diagnosisCount: 0, teachBack: null,
-      reteachFirst: !!o.reteachFirst, reteachDone: false, skippedSteps: 0, goBackTeach: false
+      reteachFirst: !!o.reteachFirst, reteachDone: false, skippedSteps: 0, goBackTeach: false,
+      targetQuestions: target, expectedMin: lesson.estimatedMin || (target >= MIN_DRILL_QUESTIONS ? 30 : 20),
+      extraSteps: [], finalQuestion: null, questionLog: [], cycle: 0, mastery: null
     };
   }
 
@@ -351,11 +612,16 @@
       return { correct: ok, givenNumber: num, result: { correct: ok, given: answer, expected: q.display, summary: ok ? 'Correct.' : 'Not quite.', why: q.why, reteach: q.reteach } };
     }
     if (q.type === 'choice') {
-      const asNumber = Number(String(answer).trim());
-      let idx = Number.isInteger(asNumber) && asNumber >= 0 && asNumber < q.options.length ? asNumber : -1;
-      if (idx < 0) {
-        const na = normalizeText(answer);
-        idx = q.options.findIndex(function (o) { return normalizeText(o) === na; });
+      const rawTrim = String(answer).trim();
+      const pref = /^#(\d+)$/.exec(rawTrim);
+      const na = normalizeText(answer);
+      // '#2' from the answer buttons is always an option index. Plain text checks the option text before an index.
+      let idx = -1;
+      if (pref) { const n = Number(pref[1]); if (Number.isInteger(n) && n >= 0 && n < q.options.length) idx = n; }
+      if (idx < 0 && !pref) idx = q.options.findIndex(function (o) { return normalizeText(o) === na; });
+      if (idx < 0 && !pref) {
+        const asNumber = Number(rawTrim);
+        if (Number.isInteger(asNumber) && asNumber >= 0 && asNumber < q.options.length) idx = asNumber;
       }
       const ok = idx === q.answer;
       return { correct: ok, result: { correct: ok, given: idx >= 0 ? q.options[idx] : answer, expected: q.options[q.answer], why: q.why, reteach: q.reteach } };
@@ -414,7 +680,8 @@
     if (session.stage !== 'question' && session.stage !== 'final') throw new Error('There is no question to check right now.');
     const retry = session.retry && session.retry.question ? session.retry : null;
     const isFinal = retry ? !!retry.final : session.stage === 'final';
-    const originalQ = isFinal ? lesson.finalCheck : (lesson.steps[session.stepIndex] ? lesson.steps[session.stepIndex].question : null);
+    const stepsNow = effectiveSteps(lesson, session);
+    const originalQ = isFinal ? finalQuestionFor(lesson, session) : (stepsNow[session.stepIndex] ? stepsNow[session.stepIndex].question : null);
     const q = retry ? retry.question : originalQ;
     if (!q) throw new Error('That question was not found.');
     const marked = markAnswer(q, raw);
@@ -442,6 +709,7 @@
         if (session.retryWrong >= 2) {
           session.questionsCompleted += 1;
           session.retry = null; session.retryWrong = 0; session.tries = 0; session.lastReminder = '';
+          recordQuestionOutcome(session, isFinal ? 'final-' + (session.cycle || 0) : 'step-' + session.stepIndex, false, originalQ || q, (marked.result && marked.result.pointsMissed) || [], isFinal, session.stepIndex);
           session.lastFeedback = {
             correct: false, revealed: true, attempt: attemptNo, firstTry: false, why: originalQ ? originalQ.why : q.why, reteach: diag ? diag.mini : (q.reteach || ''),
             expected: originalQ ? displayAnswer(originalQ) : marked.result.expected, diagnosis: diag || null,
@@ -468,7 +736,8 @@
       session.retry = null; session.retryWrong = 0;
       session.tries = 0;
       session.lastReminder = '';
-      const skipAhead = firstTry && !isFinal && session.stepIndex + 1 < lesson.steps.length;
+      recordQuestionOutcome(session, isFinal ? 'final-' + (session.cycle || 0) : 'step-' + session.stepIndex, !!(firstTry && marked.correct), originalQ || q, (marked.result && marked.result.pointsMissed) || [], isFinal, session.stepIndex);
+      const skipAhead = firstTry && !isFinal && session.stepIndex + 1 < effectiveSteps(lesson, session).length;
       session.lastFeedback = {
         correct: true, revealed: false, attempt: attemptNo, firstTry: firstTry, why: q.why, expected: marked.result.expected,
         pointsHit: marked.result.pointsHit || [], pointsMissed: marked.result.pointsMissed || [], pointsTotal: marked.result.pointsTotal || 0, pointsNeeded: marked.result.pointsNeeded || 0,
@@ -481,6 +750,7 @@
       session.retry = null; session.retryWrong = 0;
       session.tries = 0;
       session.lastReminder = '';
+      recordQuestionOutcome(session, isFinal ? 'final-' + (session.cycle || 0) : 'step-' + session.stepIndex, false, originalQ || q, (marked.result && marked.result.pointsMissed) || [], isFinal, session.stepIndex);
       const diag = diagnose(q, raw, marked);
       session.lastFeedback = {
         correct: false, revealed: true, attempt: attemptNo, firstTry: firstTry, why: q.why, reteach: q.reteach, expected: marked.result.expected,
@@ -507,7 +777,7 @@
         correct: false, revealed: false, attempt: attemptNo, firstTry: firstTry, why: q.why,
         reteach: diag ? (diag.mini || q.reteach) : q.reteach, expected: '',
         diagnosis: diag ? { id: diag.id, label: diag.label, diagnosis: diag.diagnosis, mini: diag.mini } : null,
-        retryNext: !!similar, goBack: true, goBackToTeach: !similar,
+        retryNext: !!similar, goBack: true, goBackToTeach: !similar, goBackFinal: isFinal,
         pointsHit: marked.result.pointsHit || [], pointsMissed: marked.result.pointsMissed || [], pointsTotal: marked.result.pointsTotal || 0, pointsNeeded: marked.result.pointsNeeded || 0,
         nearMiss: !!marked.nearMiss, summary: diag ? 'Not quite — ' + diag.label.toLowerCase() + '.' : (marked.result.summary || 'Not quite yet.')
       };
@@ -522,8 +792,9 @@
     const stage = session.stage;
     if (stage === 'teach') {
       const returning = !!session.goBackTeach;
-      session.reteachDone = true; session.goBackTeach = false;
-      session.stage = 'question';
+      const returnFinal = !!session.goBackFinal;
+      session.reteachDone = true; session.goBackTeach = false; session.goBackFinal = false;
+      session.stage = returning && returnFinal ? 'final' : 'question';
       if (!returning) { session.tries = 0; session.lastReminder = ''; }
       return { stage: session.stage };
     }
@@ -532,7 +803,7 @@
       const isFinal = stage === 'finalFeedback';
       if (!fb.correct && !fb.revealed && fb.goBackToTeach) {
         session.lastFeedback = null; session.retry = null; session.retryWrong = 0;
-        session.goBackTeach = true; session.stage = 'teach';
+        session.goBackTeach = true; session.goBackFinal = isFinal; session.stage = 'teach';
         session.lastReminder = fb.reteach || session.lastReminder || '';
         return { stage: session.stage };
       }
@@ -556,13 +827,30 @@
       if (fb.correct || fb.revealed) {
         session.lastFeedback = null; session.tries = 0; session.lastReminder = '';
         session.retry = null; session.retryWrong = 0;
-        if (isFinal) session.stage = 'done';
-        else if (session.stepIndex + 1 < lesson.steps.length) {
+        const stepsNow = effectiveSteps(lesson, session);
+        if (isFinal) {
+          const status = masteryStatus(session, lesson);
+          session.mastery = status;
+          if (status.met) {
+            session.stage = 'done';
+          } else {
+            // Not at mastery yet: give new questions on the missed points and keep going.
+            const ext = buildMasteryExtension(lesson, session);
+            const before = stepsNow.length;
+            session.extraSteps = (session.extraSteps || []).concat(ext.steps);
+            session.finalQuestion = ext.finalQuestion;
+            session.cycle = (session.cycle || 0) + 1;
+            session.stepIndex = before;
+            session.stage = 'teach';
+            session.lastReminder = 'You are not at mastery yet. Try new questions on the points you missed. You need at least 80% overall and the last 3 in a row right.';
+          }
+        } else if (session.stepIndex + 1 < stepsNow.length) {
           session.stepIndex += 1;
           if (fb.correct && fb.firstTry) { session.stage = 'question'; session.skippedSteps = (session.skippedSteps || 0) + 1; }
           else session.stage = 'teach';
+        } else {
+          session.stage = 'recap';
         }
-        else session.stage = 'recap';
       } else {
         session.stage = isFinal ? 'final' : 'question';
         session.lastFeedback = null;
@@ -577,18 +865,23 @@
   function summary(session, lesson, now, endReason) {
     const t = nowMs(now);
     const seconds = Math.max(0, Math.round((t - session.startedAt) / 1000));
-    const totalQuestions = lesson.steps.length + 1;
+    const stepsNow = effectiveSteps(lesson, session);
+    const totalQuestions = totalSteps(lesson, session);
+    const mastery = masteryStatus(session, lesson);
+    const learnedSteps = stepsNow.filter(function (st) { return !st.practice; });
+    const learnedTitles = (learnedSteps.length ? learnedSteps : stepsNow).map(function (st) { return st.title; });
     return {
       lessonId: lesson.id, title: lesson.title, subject: lesson.subject, level: lesson.level, track: lesson.track || '',
       startedAt: session.startedAt, endedAt: t, seconds: seconds,
       stage: session.stage, completed: session.stage === 'done' || endReason === 'completed',
       endReason: endReason === 'early' ? 'early' : endReason === 'completed' ? 'completed' : 'unlocked',
-      totalSteps: totalSteps(lesson), stepIndex: currentStepNumber(session, lesson),
+      totalSteps: totalSteps(lesson, session), stepIndex: currentStepNumber(session, lesson),
       totalQuestions: totalQuestions, questionsSeen: session.questionsSeen, questionsCompleted: session.questionsCompleted,
+      mastery: mastery, minQuestions: session.targetQuestions || targetQuestionsFor(lesson),
       firstTryCorrect: session.firstTryCorrect, reteachCount: session.reteachCount, diagnosisCount: session.diagnosisCount || 0,
       recoveredCount: (function () { const by = {}; let n = 0; (session.attempts || []).forEach(function (a) { const k = (a.stepIndex) + '|' + (a.final ? 'f' : 's'); if (!a.correct) by[k] = true; else if (by[k] && !a.retry) { n += 1; by[k] = false; } }); return n; })(),
       teachBack: session.teachBack || null,
-      learned: lesson.steps.map(function (s) { return s.title; }).concat(['Recap', 'Final check']),
+      learned: learnedTitles.concat(['Recap', 'Final check']).slice(0, 24),
       recapPoints: (lesson.recap && lesson.recap.points) || [],
       attempts: session.attempts.slice(), results: session.results.slice()
     };
@@ -627,6 +920,11 @@
       endReason: ['completed', 'time-up', 'unlocked'].includes(s.endReason) ? s.endReason : 'unlocked', completed: !!s.completed, totalSteps: Math.max(1, Math.round(Number(s.totalSteps) || 1)),
       totalQuestions: Math.max(1, Math.round(Number(s.totalQuestions) || 1)), questionsCompleted: Math.max(0, Math.round(Number(s.questionsCompleted) || 0)),
       firstTryCorrect: Math.max(0, Math.round(Number(s.firstTryCorrect) || 0)), reteachCount: Math.max(0, Math.round(Number(s.reteachCount) || 0)),
+      minQuestions: Math.max(MIN_NORMAL_QUESTIONS, Math.round(Number(s.minQuestions) || MIN_NORMAL_QUESTIONS)),
+      mastery: s.mastery && typeof s.mastery === 'object' ? {
+        total: Math.max(0, Math.round(Number(s.mastery.total) || 0)), correct: Math.max(0, Math.round(Number(s.mastery.correct) || 0)),
+        percent: Math.max(0, Math.min(100, Math.round(Number(s.mastery.percent) || 0))), last3Correct: !!s.mastery.last3Correct, met: !!s.mastery.met
+      } : { total: Math.max(0, Math.round(Number(s.questionsCompleted) || 0)), correct: Math.max(0, Math.round(Number(s.firstTryCorrect) || 0)), percent: 0, last3Correct: false, met: !!s.completed },
       recoveredCount: Math.max(0, Math.round(Number(s.recoveredCount) || 0)), diagnosisCount: Math.max(0, Math.round(Number(s.diagnosisCount) || 0)), teachBack: s.teachBack && typeof s.teachBack === 'object' ? { ok: !!s.teachBack.ok, summary: str(s.teachBack.summary, 400) } : null,
       learned: (Array.isArray(s.learned) ? s.learned : []).map(function (x) { return str(x, 160); }).filter(Boolean).slice(0, 12),
       recapPoints: (Array.isArray(s.recapPoints) ? s.recapPoints : []).map(function (x) { return str(x, 300); }).filter(Boolean).slice(0, 8),
@@ -639,6 +937,9 @@
     normLevel: normLevel, levelLabel: levelLabel, normalizeText: normalizeText, stripPunctTight: stripPunctTight, parseNumber: parseNumber,
     normalizeQuestion: normalizeQuestion, normalizeStep: normalizeStep, cleanLesson: cleanLesson, hashLesson: hashLesson,
     resolveTopic: resolveTopic, searchLessons: searchLessons, scoreLesson: scoreLesson, levelFromQuery: levelFromQuery, customLessonsFromState: customLessonsFromState, allAvailableLessons: allAvailableLessons,
+    MIN_NORMAL_QUESTIONS: MIN_NORMAL_QUESTIONS, MIN_DRILL_QUESTIONS: MIN_DRILL_QUESTIONS, MASTERY_OVERALL: MASTERY_OVERALL, MASTERY_STREAK: MASTERY_STREAK,
+    isDrillLesson: isDrillLesson, minQuestionsFor: minQuestionsFor, targetQuestionsFor: targetQuestionsFor, masteryStatus: masteryStatus,
+    effectiveSteps: effectiveSteps, finalQuestionFor: finalQuestionFor, lessonForSession: lessonForSession, progressInfo: progressInfo, questionHard: questionHard,
     totalSteps: totalSteps, currentStepNumber: currentStepNumber, stepLabelFor: stepLabelFor, currentQuestion: currentQuestion, currentStep: currentStep,
     createSession: createSession, markAnswer: markAnswer, submitAnswer: submitAnswer, advance: advance, summary: summary, cleanHistoryRecord: cleanHistoryRecord,
     displayAnswer: displayAnswer, diagnose: diagnose, teachBackCheck: teachBackCheck

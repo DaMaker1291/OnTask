@@ -1141,10 +1141,11 @@
           const lesson = pair.lesson, s = pair.active.lesson;
           const retry = s.retry && s.retry.question ? s.retry : null;
           const isFinal = retry ? !!retry.final : s.stage === 'final';
-          const q = retry ? retry.question : (isFinal ? lesson.finalCheck : (lesson.steps[s.stepIndex] || {}).question);
+          const stepsNow = Lesson.effectiveSteps(lesson, s);
+          const q = retry ? retry.question : (isFinal ? Lesson.finalQuestionFor(lesson, s) : (stepsNow[s.stepIndex] || {}).question);
           if (!q) throw new Error('There is no question open right now.');
           x.kind = 'lesson'; x.question = q; x.title = lesson.title; x.lessonId = lesson.id; x.subject = lesson.subject; x.track = lesson.track || '';
-          x.prompt = q.prompt || lesson.steps[s.stepIndex] ? (q.prompt || '') : ''; x.questionRef = lesson.id + ':' + (isFinal ? 'final' : 'step-' + (s.stepIndex + 1));
+          x.prompt = q.prompt || ''; x.questionRef = lesson.id + ':' + (isFinal ? 'final' : 'step-' + (s.stepIndex + 1));
         }
       }
       const marked = Whiteboard.markTyped(x);
@@ -1201,13 +1202,15 @@
       const lesson = pair.lesson, s = pair.active.lesson;
       const retry = s.retry && s.retry.question ? s.retry : null;
       const isFinal = retry ? !!retry.final : s.stage === 'final';
-      const rawQ = retry ? retry.question : (isFinal ? lesson.finalCheck : (lesson.steps[s.stepIndex] || {}).question);
+      const stepsNow = Lesson.effectiveSteps(lesson, s);
+      const prog = Lesson.progressInfo(s, lesson);
+      const rawQ = retry ? retry.question : (isFinal ? Lesson.finalQuestionFor(lesson, s) : (stepsNow[s.stepIndex] || {}).question);
       if (!rawQ) return null;
       const q = Lesson.normalizeQuestion(rawQ, lesson.title);
       return {
         kind: 'lesson', title: lesson.title, lessonId: lesson.id, subject: lesson.subject || '', track: lesson.track || '',
         questionRef: lesson.id + ':' + (isFinal ? 'final' : 'step-' + ((s.stepIndex || 0) + 1)),
-        stepLabel: isFinal ? 'Final check' : 'Step ' + ((s.stepIndex || 0) + 1) + ' of ' + ((lesson.steps || []).length + 1),
+        stepLabel: 'Question ' + prog.questionNumber + ' of ' + prog.totalQuestions + (isFinal ? ' · Final check' : '') + (prog.hard ? ' · harder' : ''),
         prompt: q.prompt || '', marks: q.type === 'written' ? Math.max(1, (q.keyPoints || []).length) : (q.unit ? 2 : 1), questionType: q.type,
         keyPoints: (q.keyPoints || []).map(function (k) { return { label: k.label || '', any: k.any || [], marks: 1 }; }),
         model: q.model || (q.type === 'written' ? '' : String(q.answer != null ? q.answer : '') + (q.unit ? ' ' + q.unit : '')),
@@ -1421,16 +1424,25 @@
       const pair = this._lessonForActive();
       const active = pair.active, lesson = pair.lesson;
       const s = active.lesson;
+      const prog = Lesson.progressInfo(s, lesson);
+      const firstStep = Lesson.effectiveSteps(lesson, s)[0];
       return {
         sessionId: active.id, mode: 'lesson', lessonId: lesson.id, title: lesson.title, subject: lesson.subject, level: lesson.level, levelLabel: Lesson.levelLabel(lesson.level),
         track: lesson.track || '', unit: lesson.unit || '', unitTitle: lesson.unitTitle || '', glossary: (lesson.glossary || []).slice(),
-        stage: s.stage, stageLabel: Lesson.stepLabelFor(s), stepNumber: Lesson.currentStepNumber(s, lesson), totalSteps: Lesson.totalSteps(lesson),
+        stage: s.stage, stageLabel: Lesson.stepLabelFor(s), stepNumber: prog.stepNumber, totalSteps: prog.totalSteps,
+        questionNumber: prog.questionNumber, questionTotal: prog.totalQuestions, hard: prog.hard,
+        expectedMin: prog.expectedMin, expectedLabel: prog.expectedLabel, mastery: prog.mastery,
+        minQuestions: lesson.minQuestions || Lesson.targetQuestionsFor(lesson), drill: !!lesson.drill,
         stepIndex: s.stepIndex, tries: s.tries, maxTries: Lesson.MAX_TRIES, lastFeedback: s.lastFeedback ? clone(s.lastFeedback) : null,
         reminder: s.lastReminder || '', levelNote: s.levelNote || '', lessonHash: lesson.contentHash || '',
         reteachFirst: !!(s.reteachFirst && !s.reteachDone && s.stage === 'teach'), reteachDone: !!s.reteachDone,
-        skippedSteps: s.skippedSteps || 0, reteachReminder: (s.reteachFirst && !s.reteachDone && lesson.steps[0] && lesson.steps[0].question && lesson.steps[0].question.reteach) || '',
+        skippedSteps: s.skippedSteps || 0, reteachReminder: (s.reteachFirst && !s.reteachDone && firstStep && firstStep.question && firstStep.question.reteach) || '',
         source: lesson.source || 'builtin', generator: lesson.generator || '', accuracyNote: lesson.accuracyNote || ''
       };
+    }
+    lessonPayloadForActive() {
+      const pair = this._lessonForActive();
+      return Lesson.lessonForSession(pair.lesson, pair.active.lesson);
     }
     submitLessonAnswer(raw, now) {
       const t = nowMs(now);

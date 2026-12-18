@@ -89,7 +89,7 @@ class OnTaskService {
       return { mock: true, lesson: null, view: mview, session: clone(active.mock), startedAt: active.startedAt };
     }
     let lesson = null;
-    try { lesson = this.engine.getLessonById(active.lessonId); } catch (e) {}
+    try { lesson = this.engine.lessonPayloadForActive(); } catch (e) { try { lesson = this.engine.getLessonById(active.lessonId); } catch (e2) {} }
     let view = null;
     try { view = this.engine.lessonView(this.now()); } catch (e) {}
     return { lesson: lesson ? clone(lesson) : null, view: view, session: clone(active.lesson), startedAt: active.startedAt };

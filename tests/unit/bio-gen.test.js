@@ -19,7 +19,7 @@ function fresh() {
 }
 function wrongAnswerFor(q) {
   q = Lesson.normalizeQuestion(q);
-  if (q.type === 'choice') return String((q.answer + 1) % q.options.length);
+  if (q.type === 'choice') return 'zzz wrong choice';
   if (q.type === 'numeric') { const a = Number.isFinite(q.answer) ? q.answer : 0; const tol = Number(q.tolerance) || 0; return String(a + Math.max(987654, tol * 10 + 1)); }
   if (q.type === 'typed') return 'zzz definitely wrong';
   return 'nothing relevant here';
@@ -61,7 +61,7 @@ test('each BIO family generates fresh marked lessons across seeds', () => {
       assert.match(l.title, /^BIO practice:/, f.key + ' title');
       assert.ok(l.keywords.includes('bio') && l.keywords.includes('olympiad'), f.key + ' keywords');
       assert.ok(l.glossary.length >= 2, f.key + ' glossary');
-      assert.ok(l.steps.length >= 2 && l.steps.length <= 4, f.key + ' steps');
+      assert.ok(l.steps.length >= 2 && l.steps.length + 1 >= l.minQuestions && l.minQuestions >= 12, f.key + ' full-session steps');
       assert.ok(l.recap.points.length >= 2, f.key + ' recap');
       for (const s of l.steps) {
         assert.ok(s.title && s.teach.length > 30 && s.example.length > 5, f.key + ' step content');
@@ -94,14 +94,15 @@ test('BIO generated lessons run end to end in the engine for every family', () =
     t += 1000;
     e.startLesson({ topic: route[f.key], level: 'A', generate: true }, t);
     let guard = 0;
-    while (e.state.activeSession && guard++ < 60) {
+    while (e.state.activeSession && guard++ < 300) {
       const active = e.state.activeSession;
       if (active.mode !== 'lesson') break;
       const s = active.lesson, l = e.getLessonById(active.lessonId);
       if (!l) break;
+      if (s.stage === 'done') break;
       if (s.stage === 'teach' || s.stage === 'recap') e.advanceLesson(t += 1000);
       else if (s.stage === 'question' || s.stage === 'final') {
-        const q = s.stage === 'final' ? l.finalCheck : l.steps[s.stepIndex].question;
+        const q = Lesson.currentQuestion(s, l);
         e.submitLessonAnswer(Lesson.displayAnswer(q), t += 1000);
       } else if (s.stage === 'feedback' || s.stage === 'finalFeedback') e.advanceLesson(t += 1000);
       else break;

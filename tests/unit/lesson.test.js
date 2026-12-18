@@ -21,7 +21,7 @@ function fresh() {
 }
 function wrongAnswerFor(q) {
   q = Lesson.normalizeQuestion(q);
-  if (q.type === 'choice') return String((q.answer + 1) % q.options.length);
+  if (q.type === 'choice') return 'zzz wrong choice';
   if (q.type === 'numeric') return String((Number.isFinite(q.answer) ? q.answer : 0) + 987654);
   if (q.type === 'typed') return 'zzz completely wrong';
   return 'idk';
@@ -31,11 +31,12 @@ function playLesson(e, lesson, startAt) {
   const tick = () => { times.t += 1000; return times.t; };
   e.startLesson({ lessonId: lesson.id }, tick());
   let guard = 0;
-  while (e.state.activeSession && e.state.activeSession.mode === 'lesson' && guard++ < 120) {
+  while (e.state.activeSession && e.state.activeSession.mode === 'lesson' && guard++ < 600) {
     const s = e.state.activeSession.lesson;
+    if (s.stage === 'done') break;
     if (s.stage === 'teach' || s.stage === 'recap') e.advanceLesson(tick());
     else if (s.stage === 'question' || s.stage === 'final') {
-      const q = s.stage === 'final' ? lesson.finalCheck : lesson.steps[s.stepIndex].question;
+      const q = Lesson.currentQuestion(s, e.getLessonById(lesson.id));
       e.submitLessonAnswer(Lesson.displayAnswer(q), tick());
     } else if (s.stage === 'feedback' || s.stage === 'finalFeedback') e.advanceLesson(tick());
     else break;
@@ -54,7 +55,9 @@ test('built-in bank has real lessons across at least 15 subjects and 7 subject g
     categories.add(l.category); subjects.add(l.subject);
     assert.ok(['KS3', 'GCSE', 'A'].includes(l.level), l.id + ' has invalid level ' + l.level);
     assert.ok(l.title && l.subject && l.summary && l.keywords.length, l.id + ' needs title, subject, summary and keywords');
-    assert.ok(l.steps.length >= 2 && l.steps.length <= 4, l.id + ' should have 2 to 4 teaching steps');
+    assert.ok(l.steps.length >= 2, l.id + ' should have at least 2 teaching steps');
+    assert.ok(l.minQuestions >= 12 && l.steps.length + 1 >= l.minQuestions, l.id + ' should be a full session');
+    assert.ok(l.estimatedMin >= 20 && l.estimatedMin <= 30, l.id + ' should expect 20 to 30 minutes');
     for (const s of l.steps) {
       assert.ok(s.title && s.teach.length > 30, l.id + ': step needs a title and real teaching text');
       assert.ok(s.example.length > 10, l.id + ': step needs a worked example');
@@ -248,7 +251,10 @@ test('lesson session has a step path, never times out, and resumes after the app
   e.startLesson({ topic: 'fractions', level: 'GCSE' }, NOW);
   let v = e.lessonView();
   assert.equal(v.stepNumber, 1);
-  assert.equal(v.totalSteps, e.getLessonById(v.lessonId).steps.length + 2);
+  assert.equal(v.totalSteps, e.getLessonById(v.lessonId).steps.length + 1);
+  assert.equal(v.totalSteps, e.getLessonById(v.lessonId).minQuestions);
+  assert.equal(v.questionNumber, 1);
+  assert.match(v.expectedLabel, /20–30/);
   assert.equal(v.stage, 'teach');
   e.advanceLesson(NOW + 1000);
   assert.equal(e.lessonView().stage, 'question');

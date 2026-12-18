@@ -1,0 +1,283 @@
+'use strict';
+/*
+ * Round 4 full-session lessons: minimum question counts, mixed types, harder
+ * tail, 20-30 minute expected time, mastery (80% overall and last 3 in a row),
+ * new questions on missed points, and the 60-lesson Spanish course.
+ */
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const Engine = require('../../src/core/engine');
+const Lesson = require('../../src/core/lesson');
+const Bank = require('../../src/core/lesson-bank');
+const LessonGen = require('../../src/core/lesson-gen');
+const SpanishCourse = require('../../src/core/lessons/spanish-course');
+
+const NOW = new Date(2026, 11, 17, 9, 0, 0).getTime();
+const MIN = 60000;
+
+function fresh() {
+  const e = new Engine(Engine.createInitialState(NOW), NOW);
+  e.completeSetup({ studentName: 'Shaurjesh', className: 'Year 11', teacherName: 'Ms Patel' }, NOW);
+  return e;
+}
+function wrongFor(q) {
+  if (q.type === 'choice') return 'zzz wrong choice';
+  if (q.type === 'numeric') { const a = Number(q.answer); return String((Number.isFinite(a) ? a : 0) + 987654); }
+  if (q.type === 'typed') return 'zzz completely wrong';
+  return 'idk';
+}
+function questionFor(s, l) {
+  return s.retry && s.retry.question ? s.retry.question : Lesson.currentQuestion(s, l);
+}
+function play(e, startInput, startAt, opts) {
+  const o = opts || {};
+  const times = { t: startAt || NOW };
+  const tick = () => { times.t += 1000; return times.t; };
+  const wrongKeys = new Set(o.wrongKeys || []);
+  const firstDone = new Set();
+  const seenExt = [];
+  if (!o.resume) e.startLesson(startInput, tick());
+  let guard = 0;
+  while (e.state.activeSession && e.state.activeSession.mode === 'lesson' && guard++ < 2500) {
+    const l = e.getLessonById(e.state.activeSession.lessonId);
+    const s = e.state.activeSession.lesson;
+    if (s.stage === 'done') break;
+    if (s.cycle > 0 && s.extraSteps && s.extraSteps.length) {
+      s.extraSteps.forEach(function (st) { if (!seenExt.some(function (x) { return x.prompt === st.question.prompt; })) seenExt.push(st.question); });
+      if (s.finalQuestion && !seenExt.some(function (x) { return x.prompt === s.finalQuestion.prompt; })) seenExt.push(s.finalQuestion);
+    }
+    if (o.stopAt && o.stopAt(e, l, s)) { return { active: s, lesson: l, stopped: true, seenExt: seenExt }; }
+    if (s.stage === 'teach' || s.stage === 'recap') { e.advanceLesson(tick()); continue; }
+    if (s.stage === 'question' || s.stage === 'final') {
+      const q = questionFor(s, l);
+      assert.ok(q, 'a question must exist in stage ' + s.stage);
+      const key = s.stage === 'final' ? 'f' + (s.cycle || 0) : 's' + s.stepIndex;
+      let answer;
+      if (!s.retry && s.tries === 0 && !firstDone.has(key)) {
+        firstDone.add(key);
+        answer = wrongKeys.has(key) ? wrongFor(q) : Lesson.displayAnswer(q);
+      } else {
+        answer = Lesson.displayAnswer(q);
+      }
+      e.submitLessonAnswer(answer, tick());
+      continue;
+    }
+    if (s.stage === 'feedback' || s.stage === 'finalFeedback') { e.advanceLesson(tick()); continue; }
+    throw new Error('Unexpected lesson stage: ' + s.stage);
+  }
+  const s = e.state.activeSession ? e.state.activeSession.lesson : null;
+  const rec = s && s.stage === 'done' ? e.finishLesson(tick()) : null;
+  return { active: s, record: rec, seenExt: seenExt, time: times.t };
+}
+
+test('every built-in, olympiad, GCSE and Spanish lesson is a full session with mixed types, a harder tail and 20 to 30 minutes expected', () => {
+  const all = Lesson.allAvailableLessons([]);
+  assert.ok(all.length >= 360, 'bank should include the 300 built-in lessons and the 60-lesson Spanish course, got ' + all.length);
+  const spanishCourse = all.filter(function (l) { return l.id.indexOf('spanish-course-') === 0; });
+  assert.ok(spanishCourse.length >= 50, 'Spanish course should have at least 50 lessons');
+  let normal = 0, drills = 0;
+  for (const l of all) {
+    const qs = l.steps.map(function (s) { return s.question; }).concat([l.finalCheck]);
+    const types = new Set(qs.map(function (q) { return q.type; }));
+    const min = l.minQuestions;
+    assert.ok(min >= 12, l.id + ' needs at least 12 questions');
+    assert.equal(qs.length, l.steps.length + 1, l.id + ' question count');
+    assert.ok(qs.length >= min, l.id + ' has ' + qs.length + ' questions but needs at least ' + min);
+    assert.ok(l.estimatedMin >= 20 && l.estimatedMin <= 30, l.id + ' expected time should be 20 to 30 min, got ' + l.estimatedMin);
+    assert.ok(types.size >= 2, l.id + ' should mix question types, got ' + [...types].join(','));
+    assert.ok(qs.slice(-3).every(function (q) { return q.hard === true; }), l.id + ' last 3 questions should be harder');
+    assert.ok(l.steps.every(function (s) { return s.title && s.teach && s.example; }), l.id + ' needs teaching and worked examples');
+    if (l.category === 'spanish' || l.category === 'french') {
+      assert.ok(min >= 20, l.id + ' is a vocabulary or grammar drill and needs 20 questions');
+    }
+    if (min >= 20) drills++; else normal++;
+    if (l.id.indexOf('spanish-course-') === 0) {
+      assert.equal(qs.length, 20, l.id + ' Spanish course lesson must have exactly 20 questions');
+      assert.equal(min, 20, l.id + ' Spanish course lesson minQuestions');
+      assert.ok(types.size >= 3, l.id + ' Spanish course lesson needs at least 3 question types');
+    }
+  }
+  assert.ok(normal >= 12 && drills >= 20, 'both normal lessons and drills are present');
+  // Generated lessons also get the full-session expansion.
+  for (const [topic, level, expectMin] of [['fractions', 'GCSE', 12], ['Spanish house and home vocabulary', 'GCSE', 20], ['photosynthesis', 'GCSE', 12], ['BMO1 number theory', 'A', 12]]) {
+    const raw = LessonGen.generateLesson(topic, level, { seed: 42, now: NOW });
+    const clean = Lesson.cleanLesson(raw, { source: 'generated' });
+    const qs = clean.steps.map(function (s) { return s.question; }).concat([clean.finalCheck]);
+    assert.ok(qs.length >= expectMin, topic + ' generated lesson should be a full session');
+    assert.ok(new Set(qs.map(function (q) { return q.type; })).size >= 2, topic + ' generated lesson should mix types');
+    assert.ok(qs.slice(-3).every(function (q) { return q.hard === true; }), topic + ' generated lesson needs a harder tail');
+    assert.ok(clean.estimatedMin >= 20 && clean.estimatedMin <= 30, topic + ' generated expected time');
+  }
+});
+
+test('no lesson can finish under the minimum question count (built-in, generated, olympiad, GCSE and Spanish course)', () => {
+  const e = fresh();
+  const olympiadId = Bank.allLessons().find(function (l) { return l.track === 'imo'; }).id;
+  const starts = [
+    { name: 'built-in GCSE maths', input: { lessonId: 'maths-fractions-gcse' }, min: 12 },
+    { name: 'built-in GCSE language drill', input: { lessonId: 'languages-spanish-preterite-gcse' }, min: 20 },
+    { name: 'built-in GCSE history', input: { lessonId: 'history-ww1-causes-gcse' }, min: 12 },
+    { name: 'olympiad lesson', input: { lessonId: olympiadId }, min: 12 },
+    { name: 'Spanish course lesson', input: { lessonId: 'spanish-course-a14-mosaic-sentence-building' }, min: 20 },
+    { name: 'generated lesson', input: { topic: 'marine biology food webs', level: 'GCSE', generate: true }, min: 12 },
+    { name: 'generated Spanish vocabulary drill', input: { topic: 'Spanish travel vocabulary', level: 'GCSE', generate: true }, min: 20 }
+  ];
+  let t = NOW;
+  for (const c of starts) {
+    // After three correct questions the lesson is never finished and cannot be ended as complete.
+    const early = play(e, c.input, t, { stopAt: function (eng, l, s) { return s.questionsCompleted >= 3; } });
+    t = early.time + 1000;
+    assert.ok(early.stopped, c.name + ' should still be running after 3 questions');
+    assert.notEqual(early.active.stage, 'done', c.name + ' must never finish after 3 questions');
+    assert.ok(early.active.questionLog.length < c.min, c.name + ' should have fewer than the minimum after 3 questions');
+    assert.throws(function () { e.finishLesson(t); }, /Finish the final check/, c.name + ' cannot be finished early');
+    // Continue the same session from where it stopped; it must not be possible to finish under the minimum.
+    const done = play(e, c.input, t + 1000, { resume: true });
+    t = done.time + 1000;
+    assert.ok(done.record && done.record.completed, c.name + ' should complete only through the full session');
+    assert.ok(done.record.totalQuestions >= c.min, c.name + ' total questions should be at least ' + c.min);
+    assert.ok(done.record.questionsCompleted >= c.min, c.name + ' completed questions should be at least ' + c.min);
+    assert.equal(done.record.mastery.met, true, c.name + ' should reach mastery');
+  }
+  // Structural proof for every lesson in the bank: the session queue can never be shorter than the minimum.
+  for (const raw of Bank.allLessons()) {
+    const l = Lesson.cleanLesson(raw, { source: 'builtin' });
+    const session = Lesson.createSession(l, NOW);
+    assert.equal(Lesson.totalSteps(l, session), l.steps.length + 1, l.id + ' total questions');
+    assert.ok(Lesson.totalSteps(l, session) >= l.minQuestions, l.id + ' projected total below minimum');
+  }
+  for (const raw of SpanishCourse) {
+    const l = Lesson.cleanLesson(raw, { source: 'builtin' });
+    const session = Lesson.createSession(l, NOW);
+    assert.equal(Lesson.totalSteps(l, session), 20, l.id + ' Spanish session total');
+  }
+});
+
+test('a lesson only ends at mastery (80% overall and the last 3 right); misses add new questions on missed points until mastery', () => {
+  // Three wrong out of 12 (75%) with the last 3 right: must not end; one cycle gives 12/15 = 80% exactly and ends.
+  let e = fresh();
+  const r1 = play(e, { lessonId: 'maths-fractions-gcse' }, NOW, { wrongKeys: ['s0', 's1', 's2'] });
+  assert.ok(r1.record, 'lesson should finish after mastery');
+  assert.equal(r1.seenExt.length, 3, 'one mastery cycle gives two new questions plus a new final check');
+  assert.ok(r1.seenExt.every(function (q) { return q.prompt && q.type; }), 'new questions are real marked questions');
+  assert.ok(r1.record.totalQuestions > 12, 'must go past the first 12 questions when below 80%');
+  assert.equal(r1.record.totalQuestions, 15, '3 new questions after the failed mastery check');
+  assert.equal(r1.record.questionsCompleted, 15);
+  assert.equal(r1.record.mastery.percent, 80, '12 of 15 is exactly 80%');
+  assert.equal(r1.record.mastery.last3Correct, true);
+  assert.equal(r1.record.mastery.met, true);
+  assert.equal(r1.record.completed, true);
+
+  // Final check wrong: 11/12 = 92% overall, but the last 3 are not all right, so it must keep going.
+  e = fresh();
+  const r2 = play(e, { lessonId: 'spanish-course-a07-regular-present-subjunctive-ar' }, NOW, { wrongKeys: ['f0'] });
+  assert.ok(r2.record, 'lesson should finish after mastery');
+  assert.ok(r2.record.totalQuestions > 20, 'last 3 in a row rule must extend the lesson even above 80%');
+  assert.equal(r2.record.totalQuestions, 23, 'base 20 plus 2 new questions and a new final check');
+  assert.equal(r2.record.mastery.correct, 22, '22 of 23 right');
+  assert.equal(r2.record.mastery.last3Correct, true);
+  assert.equal(r2.record.mastery.met, true);
+  assert.ok(r2.seenExt.length >= 3, 'new questions on the missed point are added');
+
+  // All right: finishes at the minimum count, no extension.
+  e = fresh();
+  const r3 = play(e, { lessonId: 'maths-fractions-gcse' }, NOW, {});
+  assert.ok(r3.record);
+  assert.equal(r3.record.totalQuestions, 12);
+  assert.equal(r3.record.firstTryCorrect, 12);
+  assert.equal(r3.record.mastery.percent, 100);
+  assert.equal(r3.record.mastery.last3Correct, true);
+  assert.equal(r3.record.mastery.met, true);
+  assert.equal(r3.seenExt.length, 0);
+
+  // Two wrong early (10/12 = 83%, last 3 right): mastery is reached at the minimum count.
+  e = fresh();
+  const r4 = play(e, { lessonId: 'maths-fractions-gcse' }, NOW, { wrongKeys: ['s0', 's1'] });
+  assert.ok(r4.record);
+  assert.equal(r4.record.totalQuestions, 12);
+  assert.equal(r4.record.mastery.percent, 83);
+  assert.equal(r4.record.mastery.met, true);
+});
+
+test('a wrong final answer creates new questions on that missed point, not just a repeat of the same paper', () => {
+  const e = fresh();
+  const l = e.getLessonById('spanish-course-a11-es-importante-que-volunteering');
+  const r = play(e, { lessonId: l.id }, NOW, { wrongKeys: ['f0'] });
+  const finalQ = l.finalCheck;
+  assert.ok(r.seenExt.length >= 3, 'extension questions exist');
+  assert.ok(r.seenExt.some(function (q) { return q.prompt !== finalQ.prompt || q.type !== finalQ.type; }), 'new question differs from the original final question');
+  assert.ok(r.seenExt.every(function (q) { return q.prompt && q.why && q.reteach; }), 'extension questions have feedback');
+  assert.ok(r.record.attempts.filter(function (a) { return a.type; }).length > 20, 'more than 20 attempts were made');
+});
+
+test('the Spanish course has at least 50 lessons from the school sheets, each with 20 questions to mastery', () => {
+  assert.ok(SpanishCourse.length >= 50, 'expected at least 50 Spanish lessons, got ' + SpanishCourse.length);
+  assert.equal(SpanishCourse.length, 60);
+  const ids = new Set();
+  for (const raw of SpanishCourse) {
+    assert.ok(raw.id && raw.id.indexOf('spanish-course-') === 0 && !ids.has(raw.id), 'unique Spanish course id: ' + raw.id);
+    ids.add(raw.id);
+    assert.equal(raw.subject, 'Spanish');
+    assert.equal(raw.category, 'spanish');
+    assert.equal(raw.level, 'GCSE');
+    assert.ok(raw.title && raw.topicKey && raw.keywords.length >= 3 && raw.summary, raw.id + ' needs title, topic, keywords and summary');
+    assert.ok(raw.minQuestions === 20 && raw.drill === true, raw.id + ' needs 20 questions to mastery');
+    assert.equal(raw.steps.length, 19, raw.id + ' should have 19 teaching steps');
+    assert.ok(raw.finalCheck && raw.finalCheck.prompt, raw.id + ' needs a final check');
+    assert.ok(raw.estimatedMin >= 20 && raw.estimatedMin <= 30, raw.id + ' expected time 20 to 30 minutes');
+    const qs = raw.steps.map(function (s) { return s.question; }).concat([raw.finalCheck]);
+    assert.equal(qs.length, 20, raw.id + ' total questions');
+    assert.ok(new Set(qs.map(function (q) { return q.type; })).size >= 3, raw.id + ' should mix at least 3 question types');
+    assert.ok(raw.steps.every(function (s) { return s.title && s.teach.length > 30 && s.example.length > 10; }), raw.id + ' needs teaching and examples');
+    assert.ok(qs.slice(-3).every(function (q) { return q.hard === true; }), raw.id + ' last 3 harder');
+    for (const q of qs) {
+      assert.ok(q.prompt && q.why && q.reteach, raw.id + ' question needs prompt, why and reteach');
+      const shown = Lesson.displayAnswer(Lesson.normalizeQuestion(q));
+      assert.equal(Lesson.markAnswer(q, shown).correct, true, raw.id + ' marks its own answer');
+      assert.equal(Lesson.markAnswer(q, wrongFor(Lesson.normalizeQuestion(q))).correct, false, raw.id + ' rejects a wrong answer');
+    }
+  }
+  const allText = JSON.stringify(SpanishCourse);
+  for (const phrase of ['participar', 'aprender', 'descubrir', 'stem-changing', 'opinions', 'subjunctive', 'contaminar', 'proteger', 'consumir', 'Es importante', 'Es necesario', 'Es esencial', 'Es terrible', 'proyectos voluntarios', 'descubran el mundo profesional', 'conozcan', 'hagan trabajo voluntario', 'para desarrollar el currículo', 'para acostumbrarse al mundo laboral', 'para conocer a amigos nuevos', 'Christmas Holiday Revision', 'listening', 'reading', '130', '150', 'festivals', 'traditions', 'last Christmas', 'festival in Spain', 'WOW phrases', 'house and home', 'daily routines', 'role models', 'family and friends', 'childhood', 'environmental issues', 'weather', 'travel', 'special occasions', 'hobbies', 'shopping', 'health', 'food and drink', 'future plans', 'time expressions']) {
+    assert.ok(allText.toLowerCase().indexOf(phrase.toLowerCase()) >= 0, 'Spanish course should cover: ' + phrase);
+  }
+  // Run a sample of course lessons end to end at exactly 20 questions to mastery.
+  const e = fresh();
+  let t = NOW;
+  for (const id of ['spanish-course-a01-present-ar-participar', 'spanish-course-a07-regular-present-subjunctive-ar', 'spanish-course-b04-writing-article-traditions-festivals', 'spanish-course-theme-house-home-1', 'spanish-course-theme-time-expressions-2']) {
+    const r = play(e, { lessonId: id }, t, {});
+    t = r.time + 1000;
+    assert.ok(r.record && r.record.completed, id + ' should complete');
+    assert.equal(r.record.questionsCompleted, 20, id + ' should complete 20 questions');
+    assert.equal(r.record.totalQuestions, 20, id + ' total questions');
+    assert.equal(r.record.firstTryCorrect, 20, id + ' all right first try');
+    assert.equal(r.record.mastery.met, true, id + ' mastery');
+    assert.equal(r.record.mastery.percent, 100, id + ' mastery percent');
+  }
+});
+
+test('lesson progress shows Question X of Y and the expected 20 to 30 minutes, including on later and whiteboard questions', () => {
+  const e = fresh();
+  e.startLesson({ lessonId: 'spanish-course-a14-mosaic-sentence-building' }, NOW);
+  let v = e.lessonView(NOW);
+  assert.equal(v.questionNumber, 1);
+  assert.equal(v.questionTotal, 20);
+  assert.equal(v.totalSteps, 20);
+  assert.equal(v.questionNumber, v.stepNumber);
+  assert.match(v.expectedLabel, /20–30 min expected/);
+  assert.ok(v.expectedMin >= 20 && v.expectedMin <= 30);
+  assert.equal(v.minQuestions, 20);
+  const meta1 = e.whiteboardQuestionMeta();
+  assert.match(meta1.stepLabel, /Question 1 of 20/);
+  e.advanceLesson(NOW + 1000);
+  const q1 = Lesson.currentQuestion(e.state.activeSession.lesson, e.getLessonById('spanish-course-a14-mosaic-sentence-building'));
+  e.submitLessonAnswer(Lesson.displayAnswer(q1), NOW + 2000);
+  e.advanceLesson(NOW + 3000);
+  v = e.lessonView(NOW + 3000);
+  assert.equal(v.stage, 'question', 'a right first-try answer skips ahead to the next question');
+  assert.equal(v.questionNumber, 2, 'progress moved to Question 2');
+  assert.equal(v.questionTotal, 20);
+  const meta2 = e.whiteboardQuestionMeta();
+  assert.match(meta2.stepLabel, /Question 2 of 20/);
+  assert.notEqual(meta2.questionRef, meta1.questionRef, 'whiteboard gets the current question metadata');
+});

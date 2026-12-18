@@ -1388,12 +1388,12 @@ button.plan-title:hover { color: var(--accent-strong); }
 .ll-head-copy { min-width: 0; }
 .ll-subject { font-size: 11.5px; text-transform: uppercase; letter-spacing: .15em; font-weight: 700; color: var(--accent-strong); margin: 0 0 4px; }
 .ll-title { font-family: var(--font-display); font-weight: 500; font-size: clamp(23px, 2.7vw, 34px); line-height: 1.1; letter-spacing: -0.02em; margin: 0; }
-.ll-step-count { display: flex; flex-direction: column; align-items: flex-end; text-align: right; flex-shrink: 0; }
+.ll-step-count { display: flex; flex-direction: column; align-items: flex-end; text-align: right; flex-shrink: 0; min-width: 0; max-width: 100%; }
 .ll-step-count strong { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .ll-step-count span { font-size: 12px; color: var(--muted); }
 .ll-path-wrap { margin: 14px 0 12px; }
-.ll-path { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
-.ll-step { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; border: 1.5px solid var(--line-strong); background: var(--surface); color: var(--muted); flex-shrink: 0; transition: transform .2s ease, background .2s ease, border-color .2s ease; }
+.ll-path { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-start; gap: 4px 5px; max-width: 100%; }
+.ll-step { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; border: 1.5px solid var(--line-strong); background: var(--surface); color: var(--muted); flex-shrink: 0; transition: transform .2s ease, background .2s ease, border-color .2s ease; }
 .ll-step.is-done { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .ll-step.is-current { border-color: var(--accent); color: var(--accent-strong); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 22%, transparent); transform: scale(1.08); }
 .ll-progress { height: 5px; border-radius: 999px; background: var(--surface-2); overflow: hidden; margin-top: 10px; }
@@ -1486,7 +1486,7 @@ button.plan-title:hover { color: var(--accent-strong); }
   .lesson-grid { grid-template-columns: 1fr; }
   .ll-wrap { padding: 12px 12px 18px; }
   .ll-head { margin-top: 12px; align-items: flex-start; }
-  .ll-step-count { align-items: flex-start; text-align: left; flex-direction: row; gap: 8px; align-items: baseline; }
+  .ll-step-count { align-items: flex-start; text-align: left; flex-direction: row; flex-wrap: wrap; gap: 2px 8px; align-items: baseline; max-width: 100%; }
   .ll-step { width: 26px; height: 26px; font-size: 11px; }
   .ll-card { border-radius: 20px; padding: 18px 16px; }
   .ll-heading { margin: 4px 0 10px; }

@@ -708,7 +708,8 @@ async function main() {
     if (!p || !p.lesson || !p.view) return null;
     const st = p.view.stage, sess = p.session || {};
     let q = null;
-    if (st === 'question' || st === 'final') q = st === 'final' ? p.lesson.finalCheck : (((p.lesson.steps || [])[sess.stepIndex] || {}).question || null);
+    if (sess.retry && sess.retry.question) q = sess.retry.question;
+    else if (st === 'question' || st === 'final') q = st === 'final' ? p.lesson.finalCheck : (((p.lesson.steps || [])[sess.stepIndex] || {}).question || null);
     return { stage: st, stepNumber: p.view.stepNumber, totalSteps: p.view.totalSteps, tries: p.view.tries, q: q ? { type: q.type, answer: LessonCore.displayAnswer(LessonCore.normalizeQuestion(q)), options: q.options || [], answerIndex: Number(q.answer) || 0 } : null };
   }
   async function answerLessonQuestion(pg, q, mode) {
@@ -752,7 +753,8 @@ async function main() {
       await fill(lPage, '#lesson-topic', 'GCSE chemistry moles');
       await click(lPage, 'form[data-form="startLesson"] button[type="submit"]');
       await lPage.waitForSelector('.lesson-lock', { timeout: 10000 });
-      await waitText(lPage, 'Step 1 of');
+      await waitText(lPage, 'Question 1 of');
+      await waitText(lPage, '20–30 min expected');
       await waitText(lPage, 'Worked example');
       assert.equal(await lPage.locator('.lesson-lock').count(), 1);
       assert.ok(await lPage.evaluate(() => document.body.classList.contains('lock-active')), 'whole app should be in lock mode');
@@ -806,7 +808,7 @@ async function main() {
       await finishLessonFlow(lPage);
       await lPage.waitForSelector('.ll-done');
       await waitText(lPage, 'You did it. Lesson complete.');
-      await waitText(lPage, 'Step ' + curQ.totalSteps + ' of ' + curQ.totalSteps);
+      await waitText(lPage, 'Question ' + curQ.totalSteps + ' of ' + curQ.totalSteps);
       await shot(lPage, '70-lesson-celebration');
       const doneSnap = await lPage.evaluate(async () => await window.ontask.getSnapshot());
       assert.equal(doneSnap.activeLesson.view.stage, 'done');
@@ -892,7 +894,7 @@ async function main() {
       await waitText(lPage, 'Class lesson');
       await click(lPage, '.lesson-card:has-text("Water cycle basics")');
       await lPage.waitForSelector('.lesson-lock', { timeout: 10000 });
-      await waitText(lPage, 'Step 1 of 3');
+      await waitText(lPage, 'Question 1 of 12');
       await click(lPage, '[data-action="lessonAdvance"]');
       await lPage.waitForSelector('.ll-answer-form');
       await fill(lPage, '#lesson-answer', 'water vapour');
@@ -994,7 +996,7 @@ async function main() {
       await waitText(bPage, 'Imported');
       await click(bPage, '.lesson-card:has-text("Imported Roman Roads")');
       await bPage.waitForSelector('.lesson-lock', { timeout: 10000 });
-      await waitText(bPage, 'Step 1 of');
+      await waitText(bPage, 'Question 1 of');
       await finishLessonFlow(bPage);
       await bPage.waitForSelector('.ll-done');
       await click(bPage, '[data-action="lessonFinish"]');
@@ -1080,7 +1082,7 @@ async function main() {
       await waitText(page, 'Lesson library');
       await waitText(page, '126 olympiad lessons');
       const libCards = await page.locator('.lesson-card').count();
-      assert.ok(libCards >= 150 && libCards < 220, 'general library should exclude the 126 olympiad lessons, got ' + libCards);
+      assert.equal(libCards, 234, 'general library should exclude the 126 olympiad lessons and include the 60-lesson Spanish course (174 + 60 = 234), got ' + libCards);
       await fill(page, '#lesson-topic', 'IMO modular arithmetic');
       await page.waitForSelector('.lesson-results .lesson-card', { timeout: 8000 });
       const resultBadges = await page.locator('.lesson-results .lesson-card-source.is-olympiad').allInnerTexts();
@@ -1482,7 +1484,7 @@ async function main() {
       assert.ok(active.activeLesson && active.activeLesson.lesson, 'lesson opened in Lesson Lock');
       assert.equal(active.activeLesson.lesson.id, block.resource.lessonId, 'opened the exact lesson named by the block');
       assert.equal(active.data.activeSession.mode, 'lesson');
-      await waitText(bPage, 'Step 1 of');
+      await waitText(bPage, 'Question 1 of');
       assert.deepEqual(bErrors, []);
     } finally { await bApp.close(); }
   });

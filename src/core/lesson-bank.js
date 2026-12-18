@@ -21,6 +21,7 @@
       require('./lessons/computing-extra'),
       require('./lessons/languages'),
       require('./lessons/languages-extra'),
+      require('./lessons/spanish-course'),
       require('./lessons/religious-studies'),
       require('./lessons/economics'),
       require('./lessons/business'),

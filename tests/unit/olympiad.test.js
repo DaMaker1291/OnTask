@@ -20,7 +20,7 @@ function fresh() {
 }
 function wrongAnswerFor(q) {
   q = Lesson.normalizeQuestion(q);
-  if (q.type === 'choice') return String((q.answer + 1) % q.options.length);
+  if (q.type === 'choice') return 'zzz wrong choice';
   if (q.type === 'numeric') { const a = Number.isFinite(q.answer) ? q.answer : 0; const tol = Number(q.tolerance) || 0; return String(Math.abs(a) > 1e6 ? a * 1.5 + 12345 : a + Math.max(987654, tol * 10 + 1)); }
   if (q.type === 'typed') return 'zzz completely wrong';
   return 'idk';
@@ -30,11 +30,12 @@ function playLesson(e, lesson, startAt) {
   const tick = () => { times.t += 1000; return times.t; };
   e.startLesson({ lessonId: lesson.id }, tick());
   let guard = 0;
-  while (e.state.activeSession && e.state.activeSession.mode === 'lesson' && guard++ < 120) {
+  while (e.state.activeSession && e.state.activeSession.mode === 'lesson' && guard++ < 500) {
     const s = e.state.activeSession.lesson;
+    if (s.stage === 'done') break;
     if (s.stage === 'teach' || s.stage === 'recap') e.advanceLesson(tick());
     else if (s.stage === 'question' || s.stage === 'final') {
-      const q = s.stage === 'final' ? lesson.finalCheck : lesson.steps[s.stepIndex].question;
+      const q = Lesson.currentQuestion(s, e.getLessonById(lesson.id));
       e.submitLessonAnswer(Lesson.displayAnswer(q), tick());
     } else if (s.stage === 'feedback' || s.stage === 'finalFeedback') e.advanceLesson(tick());
     else break;
@@ -84,7 +85,7 @@ test('olympiad bank has 126 lessons: 36 taught topics + 6 hard sets per track ac
         assert.equal(l.level, 'A', id + ' level');
         assert.ok(l.glossary.length >= 3, id + ' needs a glossary');
         assert.ok(l.summary && l.keywords.length, id + ' needs summary and keywords');
-        assert.ok(l.steps.length >= 2 && l.steps.length <= 4, id + ' step count');
+        assert.ok(l.steps.length >= 2 && l.steps.length + 1 >= l.minQuestions && l.minQuestions >= 12, id + ' full-session step count');
         for (const s of l.steps) {
           assert.ok(s.title && s.teach.length > 40 && s.example.length > 10, id + ' step content');
           assert.ok(s.question && s.question.prompt && s.question.why && s.question.reteach, id + ' question fields');
@@ -169,16 +170,18 @@ test('IMO and IChO generators produce valid marked lessons with units, tolerance
         assert.ok(l.accuracyNote && /Generated olympiad-style practice/.test(l.accuracyNote), f.key + ' accuracy note');
         assert.ok(l.steps.length >= 2, f.key + ' steps');
         assert.ok(l.finalCheck, f.key + ' final');
+        const originalQs = l.steps.filter(s => !s.practice).map(s => s.question).concat([l.finalCheck]);
         const qs = l.steps.map(s => s.question).concat([l.finalCheck]);
-        for (const q of qs) {
+        for (const q of originalQs) {
           assert.equal(q.type, 'numeric', f.key + ' should use numeric checks');
           assert.ok(Number.isFinite(q.answer), f.key + ' numeric answer');
           assert.ok(q.why && q.reteach && q.hint, f.key + ' needs why, reteach and hint');
           const shown = Lesson.displayAnswer(q);
           assert.equal(Lesson.markAnswer(q, shown).correct, true, f.key + ' seed ' + seed + ' marks ' + shown);
           assert.equal(Lesson.markAnswer(q, wrongAnswerFor(q)).correct, false, f.key + ' rejects wrong');
-          seen.add(String(q.answer));
+          if (q.type === 'numeric') seen.add(String(q.answer));
         }
+        for (const q of qs) assert.equal(Lesson.markAnswer(q, Lesson.displayAnswer(q)).correct, true, f.key + ' practice answers mark correctly');
         if (track === 'icho' && f.key !== 'buffer-ph') assert.ok(qs.some(q => q.unit && q.unit.length), f.key + ' needs a unit');
       }
       assert.ok(seen.size >= 2, f.key + ' should vary with the seed');
