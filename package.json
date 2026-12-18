@@ -25,5 +25,8 @@
     "electron": "45.8.0",
     "playwright-core": "1.66.0",
     "png2icons": "^2.0.1"
+  },
+  "dependencies": {
+    "tesseract.js": "7.0.0"
   }
 }

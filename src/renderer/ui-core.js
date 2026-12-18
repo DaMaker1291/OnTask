@@ -576,16 +576,23 @@ function lessonsView() {
     (cats.length ? cats.map(cat => '<div class="lesson-group"><div class="lesson-group-head"><h3 class="lesson-group-title">' + esc(lessonCategoryLabel(cat)) + '</h3><span class="lesson-group-count">' + groups[cat].length + (groups[cat].length === 1 ? ' lesson' : ' lessons') + '</span></div><div class="lesson-grid">' + groups[cat].map(l => lessonCardHtml(l)).join('') + '</div></div>').join('') : emptyState('No lessons yet.', 'Add a class lesson in Teacher view, or import a class pack with lessons.', '', 'book')) +
     '</section>';
   const historyHtml = history.length ? '<section class="card lesson-history-card"><div class="card-head"><div><p class="eyebrow">Your lessons</p><h2 class="section-title">Recent lessons</h2></div></div><ul class="lesson-history-list">' + history.slice(0, 10).map(r => { const isMock = r.kind === 'mock' && r.mock; const meta = isMock ? esc(r.track ? r.track.toUpperCase() : 'Mock') + ' mock paper · ' + esc(fmtDate(r.endedAt, { weekday: 'short', day: 'numeric', month: 'short' })) + ' · ' + r.mock.score + ' / ' + r.mock.maxMarks + ' (' + r.mock.percent + '%) · ' + esc(fmtMockTime(r.mock.timeTakenSeconds)) + (r.mock.timeUp ? ' · time up' : '') : esc(lessonLevelLabel(r.level)) + ' · ' + esc(fmtDate(r.endedAt, { weekday: 'short', day: 'numeric', month: 'short' })) + ' · ' + r.firstTryCorrect + ' of ' + r.totalQuestions + ' right first try · ' + esc(fmtLessonTime(r.seconds)); return '<li class="lesson-history-row"><div class="lesson-history-main"><p class="lesson-history-title">' + esc(r.title) + '</p><p class="lesson-history-meta">' + meta + '</p></div><span class="badge ' + (r.completed ? 'is-done' : 'is-wait') + '">' + (isMock ? 'Mock' : (r.completed ? 'Completed' : 'Left early')) + '</span>' + (isMock ? '<button type="button" class="btn btn-quiet btn-sm" data-action="openMockReport" data-attempt-id="' + attr(r.id) + '">Report</button>' : (lessons.some(l => l.id === r.lessonId) ? '<button type="button" class="btn btn-quiet btn-sm" data-action="startLessonById" data-lesson-id="' + attr(r.lessonId) + '">Again</button>' : '')) + '</li>'; }).join('') + '</ul></section>' : '';
+  function wbHistoryMethod(w) {
+    const r = w.recognition || {};
+    if (r.method === 'ocr') return 'Read offline by ' + (r.engine || 'Tesseract') + ' (confidence ' + Math.round(Number(r.confidence) || 0) + '%) and marked as recognised, with no edits. Check the recognised text against the ink.';
+    if (r.method === 'ocr-edited') return 'Read offline by ' + (r.engine || 'Tesseract') + ' (confidence ' + Math.round(Number(r.confidence) || 0) + '%). You fixed misread words before it was marked.';
+    return 'Marked from the typed fallback. Ink and text are kept.';
+  }
   const wbHistory = d.whiteboardHistory || [];
   const wbHistoryHtml = wbHistory.length ? '<section class="card lesson-history-card wb-history-card"><div class="card-head"><div><p class="eyebrow">Whiteboard</p><h2 class="section-title">Whiteboard answers</h2></div></div><ul class="wb-history-list">' + wbHistory.slice(0, 12).map(w => {
     const pts = (w.points || []).map(p => '<li class="' + (p.earned ? 'is-earned' : 'is-missed') + '">' + (p.earned ? icon('check', 13) : icon('x', 13)) + ' ' + esc(p.label) + '</li>').join('');
     return '<li class="wb-history-row"><details><summary><strong>' + esc(w.title || 'Whiteboard answer') + '</strong><span> · ' + (w.awarded || 0) + ' / ' + (w.total || 0) + ' · ' + esc(fmtDate(w.at, { weekday: 'short', day: 'numeric', month: 'short' })) + '</span></summary>' +
       (w.ink && w.ink.image ? '<img class="wb-history-img" alt="Whiteboard ink answer for ' + attr(w.title || 'question') + '" src="' + attr(w.ink.image) + '">' : '') +
-      '<p class="wb-history-answer">Typed answer: ' + esc(String(w.answer || '').slice(0, 500)) + '</p>' +
+      (w.recognisedText ? '<p class="wb-history-ocr"><strong>Recognised handwriting:</strong> ' + esc(String(w.recognisedText).slice(0, 500)) + '</p>' : '') +
+      '<p class="wb-history-answer">' + ((w.recognition && /^ocr/.test(w.recognition.method || '')) ? 'Marked text' : 'Answer') + ': ' + esc(String(w.answer || '').slice(0, 500)) + '</p>' +
       (pts ? '<ul class="wb-history-points">' + pts + '</ul>' : '') +
       (w.missingPoints && w.missingPoints.length ? '<p class="wb-history-missing"><strong>Missing points:</strong> ' + esc(w.missingPoints.join('; ')) + '</p>' : '') +
       '<p class="wb-history-feedback">' + esc(w.summary || '') + '</p>' +
-      '<p class="wb-history-method">Marked from the typed fallback. ' + esc((w.recognition && w.recognition.gap) || '') + '</p></details></li>';
+      '<p class="wb-history-method">' + esc(wbHistoryMethod(w)) + '</p></details></li>';
   }).join('') + '</ul></section>' : '';
   const side = '<aside class="lessons-side" aria-label="Lesson summary and history">' +
     (summaryRecord ? lessonSummaryCardHtml(summaryRecord, lessons) : '') +

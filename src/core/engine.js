@@ -1139,6 +1139,45 @@
       return { ok: true, marked: true, needsTyped: false, record: clone(record) };
     }
 
+    // ----- Whiteboard question metadata for Freebuff handoff (Round 2) -----
+    whiteboardQuestionMeta() {
+      const active = this.state.activeSession;
+      if (!active || active.mode !== 'lesson') return null;
+      if (active.kind === 'mock') {
+        const pair = this._mockForActive();
+        const paper = pair.paper, mock = pair.mock;
+        const idx = Math.max(0, Math.min(paper.questions.length - 1, Number(mock.currentIndex) || 0));
+        const q = paper.questions[idx];
+        return {
+          kind: 'mock', title: 'Mock paper: ' + paper.title, paperTitle: paper.title, paperId: paper.id,
+          track: paper.track, subject: paper.track === 'imo' ? 'Mathematics' : paper.track === 'icho' ? 'Chemistry' : 'Computer Science',
+          questionRef: paper.id + ':' + q.id, questionNumber: idx + 1, questionCount: paper.questions.length,
+          prompt: q.kind === 'written' ? q.prompt : q.question.prompt,
+          marks: q.marks || 1, questionType: q.kind === 'written' ? 'written' : ((q.question && q.question.type) || 'objective'),
+          keyPoints: (q.keyPoints || []).map(function (k) { return { label: k.label || '', any: k.any || [], marks: k.marks || 1 }; }),
+          model: q.model || q.expected || '', why: q.why || '', reteach: q.reteach || '',
+          unit: (q.question && q.question.unit) || '', answer: q.kind === 'written' ? '' : String(MockPapers.expectedAnswer(q) || '')
+        };
+      }
+      const pair = this._lessonForActive();
+      const lesson = pair.lesson, s = pair.active.lesson;
+      const retry = s.retry && s.retry.question ? s.retry : null;
+      const isFinal = retry ? !!retry.final : s.stage === 'final';
+      const rawQ = retry ? retry.question : (isFinal ? lesson.finalCheck : (lesson.steps[s.stepIndex] || {}).question);
+      if (!rawQ) return null;
+      const q = Lesson.normalizeQuestion(rawQ, lesson.title);
+      return {
+        kind: 'lesson', title: lesson.title, lessonId: lesson.id, subject: lesson.subject || '', track: lesson.track || '',
+        questionRef: lesson.id + ':' + (isFinal ? 'final' : 'step-' + ((s.stepIndex || 0) + 1)),
+        stepLabel: isFinal ? 'Final check' : 'Step ' + ((s.stepIndex || 0) + 1) + ' of ' + ((lesson.steps || []).length + 1),
+        prompt: q.prompt || '', marks: q.type === 'written' ? Math.max(1, (q.keyPoints || []).length) : (q.unit ? 2 : 1), questionType: q.type,
+        keyPoints: (q.keyPoints || []).map(function (k) { return { label: k.label || '', any: k.any || [], marks: 1 }; }),
+        model: q.model || (q.type === 'written' ? '' : String(q.answer != null ? q.answer : '') + (q.unit ? ' ' + q.unit : '')),
+        why: q.why || '', reteach: q.reteach || '', unit: q.unit || '',
+        answer: q.type === 'written' ? '' : Lesson.displayAnswer(q)
+      };
+    }
+
     // ----- Lessons (Lesson Lock) -----
     availableLessons() {
       return Lesson.allAvailableLessons(this.state.customLessons);

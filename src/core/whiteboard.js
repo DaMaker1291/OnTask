@@ -1,8 +1,9 @@
 /*
- * OnTask whiteboard answer marking (Round 10). Pure rules for honest marking:
- * ink is kept, but OnTask does not guess marks from handwriting. A typed
- * fallback is marked against the same mark scheme (key points, value and
- * unit, proof rubric). No network, no sound.
+ * OnTask whiteboard answer marking (Round 10, Round 2 whiteboard).
+ * Pure rules for honest marking. Handwriting is read offline by the bundled
+ * Tesseract reader in the main process; the student checks and can edit the
+ * recognised text before it is marked against the same mark scheme (key
+ * points, value and unit, proof rubric). No network, no sound.
  */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory(require('./lesson'), require('./mock-papers'));
@@ -10,9 +11,13 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function (Lesson, MockPapers) {
   'use strict';
 
-  const GAP = 'OnTask cannot read handwriting offline with enough accuracy in this build. It will not guess a mark from ink. Your whiteboard image is saved and attached to this answer. Type the answer you wrote to mark it now, or send the ink image to Freebuff and paste its checked answer here.';
-  function recognitionInfo() { return { available: false, reliable: false, label: 'Offline handwriting reading not available', gap: GAP, fallbacks: ['type', 'freebuff'] }; }
+  const OCR_ENGINE = 'tesseract.js 7.0.0 (LSTM) + eng.traineddata (tessdata_best)';
+  const OCR_NOTE = 'OnTask reads your handwriting offline with Tesseract. Handwriting can misread words, so check the recognised text and fix any misread words before marking. The ink image is kept with the marked answer.';
+  const GAP = 'OnTask did not get any text from the handwriting. It will not guess a mark from ink. Type the answer you wrote on the whiteboard, or send the ink image to Freebuff.';
   function clean(v, max) { return String(v == null ? '' : v).replace(/\r\n/g, '\n').trim().slice(0, max || 8000); }
+  function recognitionInfo() {
+    return { available: true, reliable: 'needs-check', automatic: true, label: 'Offline handwriting reader', engine: OCR_ENGINE, gap: OCR_NOTE, note: 'Handwriting reading can misread words. Check and fix the text before marking.', fallbacks: ['edit-ocr', 'type', 'freebuff'] };
+  }
 
   function pointsFromLesson(q, marked) {
     const hit = Array.isArray(marked.pointsHit) ? marked.pointsHit : [];
@@ -27,14 +32,24 @@
     const o = input || {};
     const text = clean(o.answerText, 8000);
     const ink = o.ink || null;
+    const rc = o.recognition && typeof o.recognition === 'object' ? o.recognition : null;
+    const rawText = clean(rc ? (rc.rawText != null ? rc.rawText : (rc.text != null ? rc.text : o.recognisedText)) : (o.recognisedText != null ? o.recognisedText : ''), 8000);
+    const edited = !!(rc && rc.edited) || (!!rc && rawText !== '' && rawText !== text);
+    const recognition = rc ? {
+      method: text ? (edited ? 'ocr-edited' : 'ocr') : 'ink-only',
+      automatic: true, engine: clean(rc.engine || OCR_ENGINE, 160), confidence: Math.max(0, Math.min(100, Number(rc.confidence) || 0)),
+      rawText: rawText, edited: edited, ms: Math.max(0, Math.round(Number(rc.ms) || 0)), gap: OCR_NOTE,
+      note: edited ? 'OCR text checked and edited by the student before marking.' : 'OCR text marked as recognised; the student can edit it before marking.'
+    } : { method: text ? 'typed-fallback' : 'ink-only', automatic: false, gap: GAP, rawText: '', edited: false };
     const base = {
-      answer: text, ink: ink ? { image: clean(ink.image, 1600000), strokes: Math.max(0, Math.round(Number(ink.strokes) || 0)), width: Math.max(0, Math.round(Number(ink.width) || 0)), height: Math.max(0, Math.round(Number(ink.height) || 0)), provided: true } : null,
-      recognition: { method: text ? 'typed-fallback' : 'ink-only', automatic: false, gap: GAP },
+      answer: text, recognisedText: rawText,
+      ink: ink ? { image: clean(ink.image, 1600000), strokes: Math.max(0, Math.round(Number(ink.strokes) || 0)), width: Math.max(0, Math.round(Number(ink.width) || 0)), height: Math.max(0, Math.round(Number(ink.height) || 0)), provided: true } : null,
+      recognition: recognition,
       prompt: clean(o.prompt, 2000), title: clean(o.title, 160) || 'Whiteboard answer', subject: clean(o.subject, 60), track: clean(o.track, 10),
       questionRef: clean(o.questionRef, 120), paperId: clean(o.paperId, 80), lessonId: clean(o.lessonId, 80), kind: o.kind === 'mock' ? 'mock' : 'lesson'
     };
     if (!text) {
-      return { ok: false, marked: false, needsTyped: true, gap: GAP, record: null, fallbacks: recognitionInfo().fallbacks, draft: base };
+      return { ok: false, marked: false, needsTyped: true, needsText: true, gap: rc ? GAP : GAP, record: null, fallbacks: recognitionInfo().fallbacks, draft: base };
     }
     if (o.kind === 'mock') {
       if (!o.mockQuestion || !MockPapers || !MockPapers.markQuestion) return { ok: false, marked: false, error: 'The mock question was not found.' };
@@ -91,5 +106,5 @@
     };
   }
 
-  return { markTyped: markTyped, recognitionInfo: recognitionInfo, GAP: GAP };
+  return { markTyped: markTyped, recognitionInfo: recognitionInfo, GAP: GAP, OCR_NOTE: OCR_NOTE, OCR_ENGINE: OCR_ENGINE };
 });

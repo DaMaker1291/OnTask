@@ -1,160 +1,198 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const zlib = require('node:zlib');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 const WB = require('../../src/core/whiteboard');
 const E = require('../../src/core/engine');
 const B = require('../../src/core/lesson-bank');
 const L = require('../../src/core/lesson');
 const M = require('../../src/core/mock-papers');
+const ocr = require('../../src/main/ocr');
+const inkHandoff = require('../../src/main/ink-handoff');
 const wbServer = require('../../src/main/whiteboard-server');
+const { CASES, bioQ, mathsQ, chemQ } = require('../helpers/handwriting-samples');
+const { wordAccuracy, meanAccuracy } = require('../helpers/ocr-metrics');
 
+const ROOT = path.resolve(__dirname, '..', '..');
+const FIX = path.join(ROOT, 'tests', 'fixtures', 'handwriting');
+const MANIFEST = JSON.parse(fs.readFileSync(path.join(FIX, 'manifest.json'), 'utf8'));
 const NOW = new Date(2026, 11, 18, 9, 0, 0).getTime();
 
-/* Render real ink strokes to a PNG data URL (no external libraries). */
-function crc32(buf) {
-  let c = ~0;
-  for (let i = 0; i < buf.length; i++) {
-    c ^= buf[i];
-    for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (0xedb88320 & -(c & 1));
-  }
-  return ~c >>> 0;
+function fixtureInk(id) {
+  const buf = fs.readFileSync(path.join(FIX, id + '.png'));
+  return { image: 'data:image/png;base64,' + buf.toString('base64'), strokes: 40, width: 1450, height: 600, buf: buf };
 }
-function chunk(type, data) {
-  const len = Buffer.alloc(4); len.writeUInt32BE(data.length, 0);
-  const td = Buffer.concat([Buffer.from(type, 'ascii'), data]);
-  const crc = Buffer.alloc(4); crc.writeUInt32BE(crc32(td), 0);
-  return Buffer.concat([len, td, crc]);
-}
-function strokesToPngDataUrl(strokes, w, h) {
-  w = w || 360; h = h || 200;
-  const px = Buffer.alloc(w * h * 3, 255);
-  const set = (x, y) => { x = Math.round(x); y = Math.round(y); for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) { const xx = x + dx, yy = y + dy; if (xx >= 0 && xx < w && yy >= 0 && yy < h) { const i = (yy * w + xx) * 3; px[i] = 20; px[i + 1] = 35; px[i + 2] = 30; } } };
-  strokes.forEach(st => { for (let i = 1; i < st.length; i++) { const [x0, y0] = st[i - 1], [x1, y1] = st[i]; const steps = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0))); for (let k = 0; k <= steps; k++) set(x0 + (x1 - x0) * k / steps, y0 + (y1 - y0) * k / steps); } });
-  const raw = Buffer.alloc((w * 3 + 1) * h);
-  for (let y = 0; y < h; y++) { raw[y * (w * 3 + 1)] = 0; px.copy(raw, y * (w * 3 + 1) + 1, y * w * 3, (y + 1) * w * 3); }
-  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 2;
-  const png = Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
-  return 'data:image/png;base64,' + png.toString('base64');
-}
-/* A mock handwriting sample: several wavy pen strokes like words on a line. */
-function inkSample(seed, lines) {
-  const strokes = [];
-  const rnd = (n) => ((Math.sin(seed * 999 + n * 77.7) + 1) / 2);
-  const rows = lines || 3;
-  for (let r = 0; r < rows; r++) {
-    for (let word = 0; word < 3; word++) {
-      const pts = [];
-      const x0 = 20 + word * 105 + rnd(r + word) * 10, y0 = 30 + r * 46;
-      for (let i = 0; i < 10; i++) pts.push([x0 + i * 7, y0 + Math.sin(i * 1.7 + seed + r + word) * 8 + (rnd(seed + i) - 0.5) * 8]);
-      strokes.push(pts);
-    }
-  }
-  return { image: strokesToPngDataUrl(strokes), strokes: strokes.length, width: 360, height: 200, raw: strokes };
-}
-
 const bioLesson = L.cleanLesson(B.getLesson('biology-gas-exchange-six-mark-gcse'), { source: 'builtin' });
-const bioQ = bioLesson.finalCheck;
-const mathsQ = { type: 'numeric', prompt: 'A force of 20 N acts on a 5 kg mass. Work out the acceleration. Include the unit.', answer: 4, unit: 'm/s²', tolerance: 0.01, why: 'a = F/m = 20/5 = 4 m/s².', reteach: 'Divide force by mass and give the unit.' };
-const chemQ = { type: 'written', prompt: 'Describe the test and result for chlorine gas. (2 marks)', minPoints: 2, keyPoints: [
-  { label: 'damp litmus paper is bleached white', any: ['bleach', 'white', 'litmus'] },
-  { label: 'chlorine is a pale green gas', any: ['green', 'pale green'] }
-], model: 'Chlorine bleaches damp litmus paper white. It is a pale green gas.', why: 'Chlorine is a pale green gas that bleaches damp litmus paper white.', reteach: 'Learn the test and the colour: damp litmus bleaches; the gas is pale green.' };
 const molesQ = { type: 'numeric', prompt: 'Calculate the number of moles in 8 g of oxygen gas (Mr = 32). Include the unit.', answer: 0.25, unit: 'mol', tolerance: 0.001, why: 'n = m / Mr = 8 / 32 = 0.25 mol.', reteach: 'moles = mass / Mr.' };
-
-const bioFull = 'Millions of alveoli give a large surface area. The alveolus wall is one cell thick so the diffusion distance is short. A dense capillary network surrounds each alveolus. Ventilation brings fresh air and removes stale air. This keeps a steep concentration gradient. Oxygen diffuses into the blood and carbon dioxide diffuses out.';
 const bioPartial = 'Alveoli have a large surface area and walls one cell thick, so oxygen diffuses into the blood. Ventilation keeps a steep concentration gradient.';
-const bioWrong = 'The lungs are in the thorax and the heart pumps blood around the body.';
-const bioTwo = 'Alveoli have a large surface area and walls one cell thick.';
-const chemFull = 'Chlorine bleaches damp litmus paper white. It is a pale green gas.';
-const chemPartial = 'Chlorine bleaches damp litmus paper.';
-const chemWrong = 'It pops with a lighted splint and relights a glowing splint.';
 
-const CASES = [
-  { id: 'bio-full-6-mark', subject: 'Biology', title: bioLesson.title, question: bioQ, text: bioFull, ink: inkSample(1), expect: { awarded: 6, total: 6, correct: true, missing: [] } },
-  { id: 'bio-partial-6-mark', subject: 'Biology', title: bioLesson.title, question: bioQ, text: bioPartial, ink: inkSample(2), expect: { awarded: 5, total: 6, correct: false, missingIncludes: 'capillary' } },
-  { id: 'bio-wrong', subject: 'Biology', title: bioLesson.title, question: bioQ, text: bioWrong, ink: inkSample(3), expect: { awarded: 0, total: 6, correct: false, missingCount: 6 } },
-  { id: 'bio-two-points', subject: 'Biology', title: bioLesson.title, question: bioQ, text: bioTwo, ink: inkSample(4), expect: { awarded: 2, total: 6, correct: false, missingCount: 4 } },
-  { id: 'maths-working-right', subject: 'Mathematics', title: 'Forces and acceleration working', question: mathsQ, text: 'a = F / m = 20 / 5 = 4 m/s²', ink: inkSample(5), expect: { awarded: 2, total: 2, correct: true, missing: [] } },
-  { id: 'maths-wrong-value', subject: 'Mathematics', title: 'Forces and acceleration working', question: mathsQ, text: '5 m/s²', ink: inkSample(6), expect: { awarded: 1, total: 2, correct: false, missingIncludes: 'Correct value' } },
-  { id: 'maths-missing-unit', subject: 'Mathematics', title: 'Forces and acceleration working', question: mathsQ, text: '4', ink: inkSample(7), expect: { awarded: 1, total: 2, correct: false, missingIncludes: 'Correct unit' } },
-  { id: 'maths-working-unit-caret', subject: 'Mathematics', title: 'Forces and acceleration working', question: mathsQ, text: 'a = 20 / 5 = 4.0 m/s^2', ink: inkSample(8), expect: { awarded: 2, total: 2, correct: true, missing: [] } },
-  { id: 'chem-right', subject: 'Chemistry', title: 'Chlorine test', question: chemQ, text: chemFull, ink: inkSample(9), expect: { awarded: 2, total: 2, correct: true, missing: [] } },
-  { id: 'chem-partial', subject: 'Chemistry', title: 'Chlorine test', question: chemQ, text: chemPartial, ink: inkSample(10), expect: { awarded: 1, total: 2, correct: false, missingIncludes: 'pale green' } },
-  { id: 'chem-wrong', subject: 'Chemistry', title: 'Chlorine test', question: chemQ, text: chemWrong, ink: inkSample(11), expect: { awarded: 0, total: 2, correct: false, missingCount: 2 } },
-  { id: 'chem-moles', subject: 'Chemistry', title: 'Moles calculation', question: molesQ, text: 'n = m / Mr = 8 / 32 = 0.25 mol', ink: inkSample(12), expect: { awarded: 2, total: 2, correct: true, missing: [] } }
-];
-
-test('whiteboard marking test set: 12 real ink images across 6-mark biology, maths working and short chemistry', () => {
-  assert.ok(CASES.length >= 10);
-  assert.ok(CASES.some(c => c.expect.total === 6 && c.subject === 'Biology'));
-  assert.ok(CASES.filter(c => c.subject === 'Biology').length >= 3);
-  assert.ok(CASES.filter(c => c.subject === 'Mathematics').length >= 3);
-  assert.ok(CASES.filter(c => c.subject === 'Chemistry').length >= 3);
-  CASES.forEach(c => {
-    assert.match(c.ink.image, /^data:image\/png;base64,/, c.id + ' has a real PNG ink image');
-    assert.ok(c.ink.image.length > 500, c.id + ' image has real ink pixels');
-    assert.ok(c.ink.raw.length >= 3 && c.ink.raw[0].length >= 5, c.id + ' is built from pen strokes');
-  });
+test('offline reader is bundled in vendor/ocr with Tesseract, LSTM core and English traineddata (nothing downloaded at run time)', () => {
+  const root = ocr.vendorRoot();
+  assert.ok(fs.existsSync(path.join(root, 'tessdata', 'eng.traineddata')), 'English traineddata is committed locally');
+  assert.ok(fs.statSync(path.join(root, 'tessdata', 'eng.traineddata')).size > 1000000, 'traineddata is the real file');
+  assert.ok(fs.existsSync(path.join(root, 'node_modules', 'tesseract.js', 'src', 'index.js')), 'tesseract.js is vendored');
+  assert.ok(fs.existsSync(path.join(root, 'node_modules', 'tesseract.js-core', 'tesseract-core-lstm.wasm')), 'LSTM wasm core is vendored');
+  assert.match(WB.recognitionInfo().engine, /tesseract\.js/);
+  assert.match(WB.recognitionInfo().engine, /tessdata_best|traineddata/);
+  assert.equal(WB.recognitionInfo().available, true);
+  assert.equal(WB.recognitionInfo().automatic, true);
+  assert.equal(WB.recognitionInfo().reliable, 'needs-check');
+  assert.match(fs.readFileSync(path.join(root, 'node_modules', 'tesseract.js', 'src', 'worker-script', 'node', 'getCore.js'), 'utf8'), /require\('tesseract\.js-core\/tesseract-core-lstm'\)/, 'portable LSTM core is selected');
+  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+  assert.ok(pkg.dependencies && pkg.dependencies['tesseract.js'], 'tesseract.js is a real app dependency');
 });
 
-test('whiteboard marks right and wrong handwritten answers point by point against the mark scheme, saves in History and never fakes a mark', () => {
+test('handwriting fixtures: at least 12 pen-stroke PNGs across neat print, joined-up, tilted, small and crossings-out styles for biology, 3-mark maths and chemistry', () => {
+  assert.ok(CASES.length >= 12, 'at least 12 samples');
+  assert.equal(CASES.length, 15);
+  assert.ok(CASES.length === MANIFEST.samples.length);
+  const styles = new Set(CASES.map(c => c.style));
+  ['neat', 'joined', 'tilted', 'small', 'crossings'].forEach(st => assert.ok(styles.has(st), 'has ' + st + ' style'));
+  assert.ok(CASES.filter(c => c.subject === 'Biology' && c.total === 6).length >= 4, '6-mark biology samples');
+  assert.ok(CASES.filter(c => c.subject === 'Mathematics' && c.total === 3).length >= 4, '3-mark maths working samples');
+  assert.ok(CASES.some(c => c.subject === 'Mathematics' && /[=/\^]/.test(c.text)), 'maths includes numbers and symbols');
+  assert.ok(CASES.filter(c => c.subject === 'Chemistry').length >= 4, 'short chemistry samples');
+  CASES.forEach(c => {
+    assert.ok(fs.existsSync(path.join(FIX, c.id + '.png')), c.id + ' fixture exists');
+    const ink = fixtureInk(c.id);
+    assert.equal(ink.buf.slice(0, 8).toString('hex'), '89504e470d0a1a0a', c.id + ' is a real PNG');
+    assert.ok(ink.buf.length > 1500, c.id + ' has real ink pixels');
+    const meta = MANIFEST.samples.find(s => s.id === c.id);
+    assert.equal(meta.style, c.style);
+    assert.equal(meta.total, c.total);
+    assert.ok(!meta.expected.includes('~~'), 'expected answer drops crossed-out words');
+  });
+  assert.match(MANIFEST.note, /not a computer font/i);
+});
+
+test('real OCR pipeline reads all 15 handwriting samples, marks through the mark scheme and never fakes a mark; edit box text reaches the mark-scheme mark', async () => {
   const st = E.migrate(E.createInitialState()); st.meta.onboardingComplete = true; st.meta.studentName = 'sb';
   const eng = new E(st, NOW);
-  CASES.forEach((c, idx) => {
-    const res = eng.markWhiteboard({ kind: 'lesson', question: c.question, title: c.title, subject: c.subject, answerText: c.text, ink: c.ink, prompt: c.question.prompt, questionRef: 'wb-test-' + c.id }, NOW + idx);
-    assert.equal(res.ok, true, c.id + ' marked');
-    assert.equal(res.marked, true, c.id + ' marked flag');
-    const r = res.record;
-    assert.equal(r.awarded, c.expect.awarded, c.id + ' awarded');
-    assert.equal(r.total, c.expect.total, c.id + ' total');
-    assert.equal(r.correct, c.expect.correct, c.id + ' correct');
-    if (c.expect.missing) assert.deepEqual(r.missingPoints, c.expect.missing, c.id + ' missing points');
-    if (c.expect.missingIncludes) assert.ok(r.missingPoints.some(m => new RegExp(c.expect.missingIncludes, 'i').test(m)), c.id + ' missing should include ' + c.expect.missingIncludes + ', got ' + r.missingPoints.join('; '));
-    if (c.expect.missingCount != null) assert.equal(r.missingPoints.length, c.expect.missingCount, c.id + ' missing count');
-    assert.ok(r.summary && r.answer === c.text, c.id + ' has summary and typed answer');
-    assert.equal(r.recognition.available === true, false, 'offline handwriting OCR is not claimed');
-    assert.equal(r.recognition.automatic, false);
-    assert.match(r.recognition.gap, /cannot read handwriting offline/i);
-    assert.equal(r.recognition.method, 'typed-fallback');
-    assert.ok(r.inked !== true && r.ink && r.ink.provided && r.ink.image.indexOf('data:image/png;base64,') === 0, c.id + ' keeps the ink image');
-    if (r.total === 6) {
-      assert.equal(r.points.length, 6, '6-mark biology answer has each mark-scheme point');
-      r.points.forEach(p => assert.equal(typeof p.earned, 'boolean'));
-      assert.equal(r.points.filter(p => p.earned).length, r.awarded);
-      if (r.awarded < 6) {
-        assert.ok(r.teachMissing && r.teachMissing.length > 0, 'teaches the missing points');
-        assert.ok(r.model && r.model.length > 20, 'model answer given for missing points');
-        assert.equal(r.retry, true, 'offers the question again');
-        assert.ok(r.reteach && r.reteach.length > 10);
-      }
+  const rows = []; let rawAwardedTotal = 0, correctedAwardedTotal = 0, expectedTotal = 0;
+  for (let i = 0; i < CASES.length; i++) {
+    const c = CASES[i];
+    const ink = fixtureInk(c.id);
+    const res = await ocr.recognize(ink.image);
+    assert.equal(res.ok, true, c.id + ' OCR ok: ' + (res.error || ''));
+    assert.match(res.engine, /tesseract\.js/);
+    assert.ok(res.confidence >= 0 && res.confidence <= 100, c.id + ' confidence in range');
+    assert.ok(res.ms >= 0);
+    const recognised = String(res.text || '');
+    const expected = MANIFEST.samples.find(s => s.id === c.id).expected;
+    const wa = wordAccuracy(expected, recognised);
+    const recognition = { rawText: recognised, engine: res.engine, confidence: res.confidence, ms: res.ms, edited: false };
+    const base = { kind: 'lesson', question: c.question, title: c.id, subject: c.subject, prompt: c.question.prompt, questionRef: 'ocr-' + c.id, ink: ink };
+    const rawMark = WB.markTyped(Object.assign({}, base, { answerText: recognised, recognition: recognition }));
+    assert.ok(rawMark.ok, c.id + ' raw OCR text is marked (never made up)');
+    assert.equal(rawMark.record.total, c.total);
+    assert.ok(rawMark.record.awarded >= 0 && rawMark.record.awarded <= c.total);
+    assert.equal(rawMark.record.recognisedText, recognised.trim());
+    assert.equal(rawMark.record.ink.image, ink.image, 'ink image is kept');
+    assert.equal(rawMark.record.recognition.automatic, true);
+    assert.equal(rawMark.record.recognition.edited, false);
+    assert.equal(rawMark.record.recognition.method, recognised.trim() ? 'ocr' : 'ink-only');
+    assert.match(rawMark.record.recognition.engine, /tesseract\.js/);
+    if (recognised.trim()) assert.equal(rawMark.record.answer, recognised.trim());
+    rawAwardedTotal += rawMark.record.awarded;
+
+    // Student checks the recognised text and fixes any misread words in the edit box.
+    const editedRecognition = Object.assign({}, recognition, { edited: recognised.trim() !== expected, text: expected });
+    const editedMark = WB.markTyped(Object.assign({}, base, { answerText: expected, recognition: editedRecognition }));
+    assert.equal(editedMark.record.total, c.total, c.id + ' total');
+    assert.equal(editedMark.record.awarded, c.target, c.id + ' edited text must reach the mark-scheme mark');
+    assert.equal(editedMark.record.correct, c.target === c.total && c.total > 0 && c.target >= (c.question.minPoints || 1), c.id + ' correct flag');
+    assert.deepEqual(editedMark.record.missingPoints, editedMark.record.points.filter(p => !p.earned).map(p => p.label), c.id + ' missing points match');
+    assert.equal(editedMark.record.recognition.method, editedRecognition.edited ? 'ocr-edited' : 'ocr');
+    assert.equal(editedMark.record.recognisedText, recognised.trim(), c.id + ' raw OCR text is saved too');
+    if (c.total === 6 && c.target < 6) {
+      assert.ok(editedMark.record.missingPoints.length > 0, c.id + ' names missing points');
+      assert.ok(editedMark.record.teachMissing && editedMark.record.model && editedMark.record.retry, c.id + ' teaches missing points and offers retry');
     }
-  });
-  const d = eng.derive(NOW + 20);
-  assert.equal(d.whiteboardHistory.length, CASES.length, 'every marked whiteboard answer is saved in History');
-  const histIds = d.whiteboardHistory.map(w => w.questionRef);
-  CASES.forEach(c => assert.ok(histIds.includes('wb-test-' + c.id), 'history has ' + c.id));
-  // Ink alone is never marked or guessed.
-  const before = d.whiteboardHistory.length;
-  const noTyped = eng.markWhiteboard({ kind: 'lesson', question: bioQ, title: bioLesson.title, ink: inkSample(20) }, NOW + 30);
-  assert.equal(noTyped.ok, false);
-  assert.equal(noTyped.marked, false);
-  assert.equal(noTyped.needsTyped, true);
-  assert.match(noTyped.gap, /cannot read handwriting offline/i);
-  assert.equal(eng.derive(NOW + 31).whiteboardHistory.length, before, 'an unreadable ink-only answer adds no fake mark to History');
+    // Save both raw and edited marked answers through the real engine History.
+    const savedRaw = eng.markWhiteboard(Object.assign({}, base, { answerText: recognised, recognition: recognition, ink: { image: ink.image, strokes: ink.strokes, width: ink.width, height: ink.height } }), NOW + i * 2);
+    assert.equal(savedRaw.record.recognisedText, recognised.trim());
+    const savedEdited = eng.markWhiteboard(Object.assign({}, base, { answerText: expected, recognition: editedRecognition, ink: { image: ink.image, strokes: ink.strokes, width: ink.width, height: ink.height } }), NOW + i * 2 + 1);
+    assert.equal(savedEdited.record.recognisedText, recognised.trim());
+    assert.equal(savedEdited.record.awarded, c.target);
+    assert.ok(savedEdited.record.summary, 'feedback saved');
+    assert.ok(savedEdited.record.ink && savedEdited.record.ink.image.startsWith('data:image/png;base64,'), 'saved ink PNG');
+    correctedAwardedTotal += editedMark.record.awarded; expectedTotal += c.target;
+    rows.push({ id: c.id, style: c.style, subject: c.subject, rawMark: rawMark.record.awarded, editedMark: editedMark.record.awarded, total: c.total, target: c.target, wordAccuracyPct: Math.round(wa.accuracy * 1000) / 10, confidence: Math.round(res.confidence), recognised: recognised.replace(/\s+/g, ' ').trim() });
+  }
+  const mean = meanAccuracy(rows.map(r => r.wordAccuracyPct));
+  // Printed table is the honest test report (kept in README as well).
+  console.log('\n[handwriting OCR report] (synthetic pen-stroke samples; raw OCR text vs edited text)');
+  rows.forEach(r => console.log('  ' + r.id.padEnd(26) + r.style.padEnd(10) + ' word-accuracy ' + String(r.wordAccuracyPct).padStart(5) + '%  raw ' + r.rawMark + '/' + r.total + '  edited ' + r.editedMark + '/' + r.total + '  mark-scheme ' + r.target + '/' + r.total));
+  console.log('  mean word accuracy: ' + mean.toFixed(1) + '% | raw OCR total: ' + rawAwardedTotal + '/' + expectedTotal + ' | after edit box: ' + correctedAwardedTotal + '/' + expectedTotal);
+  assert.equal(correctedAwardedTotal, expectedTotal, 'after fixing misread words every sample gets its mark-scheme mark');
+  assert.ok(mean > 60, 'real reader has useful word accuracy, mean=' + mean.toFixed(1));
+  assert.ok(rows.some(r => r.rawMark < r.target), 'raw OCR can underscore: the edit box is needed before marking');
+  assert.ok(rows.filter(r => r.style === 'joined' || r.style === 'crossings').every(r => r.wordAccuracyPct < 90), 'joined and crossed-out styles are honestly imperfect');
+  const hist = eng.derive(NOW + 100).whiteboardHistory;
+  assert.equal(hist.length, CASES.length * 2, 'ink, recognised text, mark and feedback saved for every marked answer');
+  assert.ok(hist.every(w => w.ink && w.ink.image && w.recognisedText !== undefined && w.summary !== undefined && w.recognition.engine), 'History record has ink, recognised text, mark and feedback');
 });
 
-test('whiteboard supports proof rubric rows via the mock paper mark scheme', () => {
+test('whiteboard marks typed fallback, numeric value and unit, and proof rubric rows; ink alone never gets a fake mark', () => {
+  const right = WB.markTyped({ kind: 'lesson', question: bioQ, answerText: 'Alveoli have a large surface area and walls one cell thick. A dense capillary network surrounds them. Ventilation brings fresh air. This keeps a steep concentration gradient. Oxygen diffuses into the blood and carbon dioxide diffuses out.', ink: fixtureInk('bio-neat-full') });
+  assert.equal(right.ok, true); assert.equal(right.record.awarded, 6); assert.equal(right.record.total, 6); assert.equal(right.record.recognition.method, 'typed-fallback');
+  const partial = WB.markTyped({ kind: 'lesson', question: bioQ, answerText: bioPartial, ink: fixtureInk('bio-neat-full') });
+  assert.equal(partial.record.awarded, 5); assert.ok(partial.record.missingPoints.some(m => /capillary/i.test(m))); assert.ok(partial.record.teachMissing && partial.record.model && partial.record.retry);
+  const wrong = WB.markTyped({ kind: 'lesson', question: bioQ, answerText: 'The lungs are in the thorax and the heart pumps blood.', ink: fixtureInk('bio-neat-full') });
+  assert.equal(wrong.record.awarded, 0); assert.equal(wrong.record.total, 6);
+  const molesRight = WB.markTyped({ kind: 'lesson', question: molesQ, answerText: 'n = 8 / 32 = 0.25 mol', ink: fixtureInk('chem-neat-right') });
+  assert.equal(molesRight.record.awarded, 2); assert.equal(molesRight.record.total, 2);
+  const molesWrongUnit = WB.markTyped({ kind: 'lesson', question: molesQ, answerText: '0.25 g', ink: fixtureInk('chem-neat-right') });
+  assert.equal(molesWrongUnit.record.awarded, 1); assert.ok(molesWrongUnit.record.missingPoints.some(m => /unit/i.test(m)));
+  const molesWrongValue = WB.markTyped({ kind: 'lesson', question: molesQ, answerText: '0.5 mol', ink: fixtureInk('chem-neat-right') });
+  assert.equal(molesWrongValue.record.awarded, 1);
+  // Numeric with OCR recognition keeps the OCR metadata.
+  const numericOcr = WB.markTyped({ kind: 'lesson', question: molesQ, answerText: '0.25 mol', ink: fixtureInk('chem-neat-right'), recognition: { rawText: '0.25 mol', engine: 'tesseract.js', confidence: 80, edited: false } });
+  assert.equal(numericOcr.record.recognition.method, 'ocr'); assert.equal(numericOcr.record.awarded, 2);
+  // Ink only (reader returned no text): never a fake mark, History unchanged.
+  const st = E.migrate(E.createInitialState()); st.meta.onboardingComplete = true; st.meta.studentName = 'sb';
+  const eng = new E(st, NOW);
+  const noText = eng.markWhiteboard({ kind: 'lesson', question: bioQ, title: bioLesson.title, ink: fixtureInk('bio-neat-full') }, NOW);
+  assert.equal(noText.ok, false); assert.equal(noText.marked, false); assert.equal(noText.needsTyped, true);
+  assert.match(noText.gap, /will not guess a mark from ink/i);
+  assert.equal(eng.derive(NOW + 1).whiteboardHistory.length, 0, 'unreadable ink adds no fake mark to History');
+  // Proof: rubric rows through the mock paper mark scheme.
   const paper = M.getPaper('imo-mock-1');
   const q = paper.questions.find(x => x.kind === 'written');
   assert.ok(q, 'IMO mock has a proof question');
-  const res = WB.markTyped({ kind: 'mock', mockQuestion: q, title: 'Mock paper: ' + paper.title, paperId: paper.id, track: 'imo', subject: 'Mathematics', answerText: 'n^2 + n = n(n + 1). One of n and n + 1 is even, so the product is even.', ink: inkSample(30), prompt: q.prompt });
-  assert.equal(res.ok, true);
-  assert.equal(res.marked, true);
-  assert.ok(res.record.points.length >= 2, 'proof is checked row by row against the rubric');
-  res.record.points.forEach(p => assert.equal(typeof p.earned, 'boolean'));
-  assert.ok(res.record.awarded >= 1);
-  assert.ok(res.record.total === q.marks || res.record.total > 0);
+  const proof = WB.markTyped({ kind: 'mock', mockQuestion: q, title: 'Mock paper: ' + paper.title, paperId: paper.id, track: 'imo', subject: 'Mathematics', answerText: 'n^2 + n = n(n + 1). One of n and n + 1 is even, so the product is even.', ink: fixtureInk('maths-neat-right'), prompt: q.prompt, recognition: { rawText: 'n^2 + n = n(n + 1). One of n and n + 1 is even, so the product is even.', engine: 'tesseract.js', confidence: 70, edited: false } });
+  assert.equal(proof.ok, true); assert.equal(proof.record.recognition.method, 'ocr');
+  assert.ok(proof.record.points.length >= 2, 'proof is checked row by row against the rubric');
+  proof.record.points.forEach(p => assert.equal(typeof p.earned, 'boolean'));
+  assert.ok(proof.record.awarded >= 1);
+  assert.ok(proof.record.total === q.marks || proof.record.total > 0);
+});
+
+test('Freebuff handoff saves ink.png, question.md with question and mark scheme, and prompt.txt in one folder', () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ontask-handoff-'));
+  try {
+    const ink = fixtureInk('bio-neat-full');
+    const meta = { kind: 'lesson', title: bioLesson.title, subject: 'Biology', questionRef: 'biology-gas-exchange-six-mark-gcse:final', stepLabel: 'Final check', prompt: bioQ.prompt, marks: 6, questionType: 'written', keyPoints: bioQ.keyPoints, model: bioQ.model, why: bioQ.why, reteach: bioQ.reteach };
+    const saved = inkHandoff.save({ baseDir: tmp, image: ink.image, meta: meta, recognisedText: 'Alveoli have a large surface area' });
+    assert.ok(fs.existsSync(saved.folder), 'folder exists');
+    assert.equal(path.dirname(saved.imagePath), saved.folder);
+    assert.equal(path.dirname(saved.questionPath), saved.folder);
+    assert.equal(path.dirname(saved.promptPath), saved.folder);
+    assert.ok(fs.readFileSync(saved.imagePath).equals(ink.buf), 'ink PNG saved byte for byte');
+    const qText = fs.readFileSync(saved.questionPath, 'utf8');
+    assert.match(qText, /Describe how the structure of the alveoli/);
+    assert.match(qText, /Mark scheme/);
+    assert.match(qText, /large surface area/);
+    assert.match(qText, /capillary network/);
+    assert.match(qText, /Model answer:/);
+    assert.match(qText, /OnTask OCR draft/);
+    const prompt = fs.readFileSync(saved.promptPath, 'utf8');
+    assert.match(prompt, /read my handwritten whiteboard answer and mark it point by point/i);
+    assert.ok(prompt.includes(saved.folder) && prompt.includes(saved.imagePath) && prompt.includes(saved.questionPath), 'prompt names the folder and both files');
+    assert.equal(saved.prompt, prompt);
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
 
 test('local whiteboard server serves the pen page and accepts only token-tagged ink submissions', async () => {
@@ -163,14 +201,14 @@ test('local whiteboard server serves the pen page and accepts only token-tagged 
   try {
     assert.match(srv.url, /^http:\/\/127\.0\.0\.1:\d+\/whiteboard\?token=/);
     const html = await (await fetch(srv.url)).text();
-    ['Pen', 'Eraser', 'Undo', 'Clear', 'Done', 'pointerdown', '/api/submit'].forEach(word => assert.ok(html.includes(word), 'whiteboard page includes ' + word));
+    ['Pen', 'Eraser', 'Undo', 'Clear', 'Done', 'pointerdown', '/api/submit', 'Tesseract'].forEach(word => assert.ok(html.includes(word), 'whiteboard page includes ' + word));
     const bad = await fetch(srv.url.replace(/token=.*/, 'token=wrong'));
     assert.equal(bad.status, 403);
-    const ink = inkSample(40);
+    const ink = fixtureInk('chem-neat-right');
     const ok = await (await fetch('http://127.0.0.1:' + srv.port + '/api/submit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: srv.token, session: 's1', image: ink.image, strokes: ink.strokes, width: ink.width, height: ink.height }) })).json();
     assert.equal(ok.ok, true);
     assert.ok(got && got.session === 's1' && got.image.startsWith('data:image/png;base64,') && got.strokes === ink.strokes);
     const badPost = await fetch('http://127.0.0.1:' + srv.port + '/api/submit', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: 'nope', image: 'x' }) });
     assert.equal(badPost.status, 403);
-  } finally { await srv.close(); }
+  } finally { await srv.close(); await ocr.closeShared(); }
 });

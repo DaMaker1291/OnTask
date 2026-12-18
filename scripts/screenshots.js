@@ -133,7 +133,8 @@ const GROUPS = [
     ['93-planner', 'Trial Revision Planner: Today card, exam and competition countdowns, weights, checklist and day plan'],
     ['94-planner-320', 'Trial Revision Planner at 320 px: big Start buttons, no horizontal overflow'],
     ['95-planner-timetable', 'Week A / Week B timetable editor with real school lessons and saved edit'],
-    ['96-whiteboard-marked', 'Whiteboard answer: ink saved, honest offline handwriting gap, typed fallback marked point by point with missing points taught'],
+    ['98-whiteboard-ocr', 'Whiteboard answer: ink saved, offline Tesseract recognised handwriting shown clearly with edit box to fix misread words and Freebuff handoff button'],
+    ['96-whiteboard-marked', 'Whiteboard answer: OCR text edited and marked point by point with missing points taught and ink kept'],
     ['97-whiteboard-320', 'Marked whiteboard answer at 320 px, no horizontal overflow']
   ]]
 ];

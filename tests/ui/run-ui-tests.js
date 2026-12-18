@@ -9,6 +9,7 @@ const fs = require('fs');
 const os = require('os');
 const assert = require('assert');
 const { _electron: electron } = require('playwright-core');
+const { layout } = require('../helpers/handwriting');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const SHOTS = path.join(ROOT, 'out', 'screenshots');
@@ -24,7 +25,7 @@ async function launch(opts) {
   const app = await electron.launch({
     executablePath: path.join(ROOT, 'node_modules', 'electron', 'dist', 'electron'),
     args: ['--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage', '--user-data-dir=' + path.join(dataDir, 'profile'), ROOT],
-    env: { ...process.env, ELECTRON_DISABLE_SANDBOX: '1', ONTASK_TEST_MODE: '1', ONTASK_DATA_DIR: dataDir, ...(o.seed ? { ONTASK_SEED: 'demo' } : {}) },
+    env: { ...process.env, ELECTRON_DISABLE_SANDBOX: '1', ONTASK_TEST_MODE: '1', ONTASK_DATA_DIR: dataDir, ...(o.seed ? { ONTASK_SEED: 'demo' } : {}), ...(o.env || {}) },
     timeout: 30000
   });
   const page = await app.firstWindow();
@@ -73,6 +74,7 @@ async function waitText(page, needle, timeout) {
 }
 
 async function test(name, fn) {
+  if (process.env.ONTASK_UI_ONLY && !name.includes(process.env.ONTASK_UI_ONLY)) return;
   current = { name, ok: false, error: null };
   const started = Date.now();
   try {
@@ -1471,8 +1473,9 @@ async function main() {
     } finally { await bApp.close(); }
   });
 
-  await test('whiteboard: draw ink on the local page, type the fallback, mark point by point, teach missing points and save History', async () => {
-    const { app: wApp, page: wPage, errors: wErrors } = await launch({ seed: true });
+  await test('whiteboard: draw ink on the local page, recognise handwriting, edit misread words, send ink to Freebuff, mark point by point and save History', async () => {
+    const handoffDir = tmpDir('ontask-handoff-');
+    const { app: wApp, page: wPage, errors: wErrors } = await launch({ seed: true, env: { ONTASK_HANDOFF_DIR: handoffDir } });
     try {
       await waitText(wPage, 'An Inspector Calls');
       await wPage.evaluate(() => window.ontask.startLesson({ topic: 'biology gas exchange six mark', level: 'GCSE' }));
@@ -1494,7 +1497,8 @@ async function main() {
       await wPage.waitForSelector('.wb-overlay');
       await wPage.waitForSelector('#whiteboard-frame');
       await waitText(wPage, 'Use a pen on the Surface over Wi-Fi');
-      await waitText(wPage, 'Offline handwriting reading is not available');
+      await waitText(wPage, 'Write with a pen, mouse or trackpad on the whiteboard');
+      await waitText(wPage, 'OnTask will read your handwriting on this Mac');
       assert.match(await wPage.locator('.wb-url').innerText(), /^http:\/\/\d+\.\d+\.\d+\.\d+:\d+\/whiteboard\?token=|^http:\/\/127\.0\.0\.1/, 'local Wi-Fi whiteboard URL shown');
       const frame = wPage.frameLocator('#whiteboard-frame');
       const canvas = frame.locator('#board');
@@ -1503,14 +1507,49 @@ async function main() {
       await wPage.waitForTimeout(400);
       const box = await canvas.boundingBox();
       assert.ok(box && box.width > 200 && box.height > 200, 'whiteboard canvas is visible: ' + JSON.stringify(box));
-      await wPage.mouse.move(box.x + 35, box.y + 40); await wPage.mouse.down(); await wPage.mouse.move(box.x + 160, box.y + 70, { steps: 8 }); await wPage.mouse.up();
-      await wPage.mouse.move(box.x + 45, box.y + 100); await wPage.mouse.down(); await wPage.mouse.move(box.x + 190, box.y + 125, { steps: 8 }); await wPage.mouse.up();
+      // Draw the real pen-stroke words "one cell thick" with mouse strokes on the whiteboard canvas.
+      const lay = layout('one cell thick', { scale: 1.0, maxWidth: Math.max(300, Math.floor(box.width - 20)), marginX: 24, marginY: 60, pen: 4.5 });
+      let drew = 0;
+      for (const group of lay.place) {
+        for (const st of group.strokes) {
+          if (!st.length) continue;
+          await wPage.mouse.move(box.x + st[0][0], box.y + st[0][1]);
+          await wPage.mouse.down();
+          for (let i = 1; i < st.length; i++) await wPage.mouse.move(box.x + st[i][0], box.y + st[i][1], { steps: 1 });
+          await wPage.mouse.up();
+          drew++;
+        }
+      }
+      assert.ok(drew >= 15, 'drew pen strokes on the whiteboard: ' + drew);
       await frame.locator('#done').click();
       await waitText(wPage, 'Ink saved from the whiteboard', 10000);
       await wPage.waitForSelector('.wb-ink-img');
       assert.match(await wPage.locator('.wb-ink-img').getAttribute('src'), /^data:image\/png;base64,/, 'ink PNG preview saved');
-      await waitText(wPage, 'Offline handwriting reading is not available');
-      assert.equal(await wPage.locator('.wb-result').count(), 0, 'no mark is faked from ink alone');
+      await wPage.waitForSelector('.wb-ocr[data-wb-ocr-status="done"]', { timeout: 30000 });
+      const ocrShown = await wPage.locator('[data-wb-ocr-text]').innerText();
+      assert.ok(ocrShown.length > 0, 'recognised handwriting text is shown on screen');
+      assert.match(ocrShown, /one cell thick/i, 'recognition comes from the ink strokes: ' + JSON.stringify(ocrShown));
+      await waitText(wPage, 'Recognised text — fix any misread words');
+      await wPage.waitForSelector('#wb-typed');
+      const prefilled = await wPage.locator('#wb-typed').inputValue();
+      assert.equal(prefilled.trim(), ocrShown === 'No words were recognised. Write the words you wrote in the box below, or send the ink to Freebuff.' ? '' : ocrShown.trim(), 'edit box is prefilled with the recognised text');
+      assert.equal(await wPage.locator('.wb-result').count(), 0, 'no mark is made before the student checks the recognised text');
+      await shot(wPage, '98-whiteboard-ocr');
+      // Second path: save ink PNG + question + mark scheme in one folder and open Freebuff with the prompt.
+      await click(wPage, '[data-action="whiteboardFreebuff"]');
+      await wPage.waitForSelector('[data-wb-freebuff-saved]', { timeout: 10000 });
+      const folder = (await wPage.locator('.wb-freebuff-path').innerText()).trim();
+      assert.ok(folder.startsWith(handoffDir), 'handoff folder path shown: ' + folder);
+      const files = fs.readdirSync(folder).sort();
+      assert.deepEqual(files, ['ink.png', 'prompt.txt', 'question.md'], 'handoff folder has ink, question and prompt');
+      assert.equal(fs.readFileSync(path.join(folder, 'ink.png')).slice(0, 8).toString('hex'), '89504e470d0a1a0a', 'saved ink is a real PNG');
+      const qMd = fs.readFileSync(path.join(folder, 'question.md'), 'utf8');
+      assert.match(qMd, /Describe how the structure of the alveoli/);
+      assert.match(qMd, /Mark scheme/);
+      assert.match(qMd, /capillary network/);
+      await waitText(wPage, 'Freebuff handoff folder saved');
+      await wPage.waitForSelector('#wb-typed');
+      // Fix misread words in the edit box and mark that text.
       await fill(wPage, '#wb-typed', 'Alveoli have a large surface area and walls one cell thick, so oxygen diffuses into the blood. Ventilation keeps a steep concentration gradient.');
       await click(wPage, '#whiteboard-dynamic button[type="submit"]');
       await wPage.waitForSelector('.wb-result', { timeout: 10000 });
@@ -1520,13 +1559,18 @@ async function main() {
       await waitText(wPage, 'Missing mark-scheme points');
       await waitText(wPage, 'capillary');
       await waitText(wPage, 'Teach the missing points');
+      await waitText(wPage, 'after you fixed misread words');
       await wPage.waitForSelector('[data-action="whiteboardRetry"]');
       await shot(wPage, '96-whiteboard-marked');
       const wbSnap = await wPage.evaluate(async () => await window.ontask.getSnapshot());
       const rec = wbSnap.derived.whiteboardHistory[0];
       assert.ok(rec && rec.awarded === 5 && rec.total === 6 && rec.ink && rec.ink.image.startsWith('data:image/png;base64,'), 'marked whiteboard answer saved in History with ink');
-      assert.equal(rec.recognition.automatic, false);
-      assert.equal(rec.recognition.method, 'typed-fallback');
+      assert.equal(rec.recognition.automatic, true);
+      assert.equal(rec.recognition.method, 'ocr-edited');
+      assert.match(rec.recognition.engine, /tesseract\.js/);
+      assert.ok(rec.recognisedText && rec.recognisedText.trim().length > 0, 'raw recognised text saved: ' + JSON.stringify(rec.recognisedText));
+      assert.match(rec.answer, /Alveoli have a large surface area/);
+      assert.notEqual(rec.answer.trim(), rec.recognisedText.trim(), 'edited text differs from the raw OCR text');
       await resize(wApp, 320, 700);
       await wPage.waitForTimeout(300);
       await noHorizontalOverflow(wPage, '320/whiteboard');
@@ -1548,6 +1592,8 @@ async function main() {
       const histText = await wPage.locator('.wb-history-card .wb-history-row').first().innerText();
       assert.match(histText, /5 \/ 6/, 'History shows the marked whiteboard score');
       assert.match(histText, /capillary/i, 'History keeps the missing point');
+      assert.match(histText, /Recognised handwriting/i, 'History saves the raw recognised text');
+      assert.match(histText, /tesseract\.js/i, 'History shows the offline OCR engine');
       assert.deepEqual(wErrors, []);
     } finally { await wApp.close(); }
   });

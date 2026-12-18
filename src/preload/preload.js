@@ -48,6 +48,16 @@ api.copyInk = async (payload) => {
   if (!res || !res.ok) throw new Error((res && res.error) || 'Could not copy the ink.');
   return res.value;
 };
+api.readWhiteboard = async (image) => {
+  const res = await ipcRenderer.invoke('ontask:call', 'readWhiteboard', [{ image: String(image || '') }]);
+  if (!res || !res.ok) throw new Error((res && res.error) || 'Could not read the handwriting.');
+  return res.value;
+};
+api.sendInkFreebuff = async (payload) => {
+  const res = await ipcRenderer.invoke('ontask:call', 'sendInkFreebuff', [payload || {}]);
+  if (!res || !res.ok) throw new Error((res && res.error) || 'Could not save the ink for Freebuff.');
+  return res.value;
+};
 
 if (process.argv.includes('--ontask-test')) {
   const testMethods = ['advance', 'setFront', 'getFront', 'adapterLog', 'exportPackTo', 'importPackFrom', 'importLessonFrom', 'setTeacherUnlocked', 'getDerived', 'readClipboard'];

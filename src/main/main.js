@@ -23,6 +23,8 @@ const guard = require('./guard');
 const { shouldBlockShortcut } = require('./shortcuts');
 const { buildSeed } = require('../core/seed');
 const whiteboardServer = require('./whiteboard-server');
+const ocr = require('./ocr');
+const inkHandoff = require('./ink-handoff');
 
 let win = null;
 let tray = null;
@@ -257,6 +259,28 @@ function registerIpc() {
         if (!wbServer) throw new Error('The local whiteboard is not ready yet.');
         return { ok: true, value: { url: wbServer.url, lanUrls: wbServer.lanUrls, urls: wbServer.urls } };
       }
+      if (method === 'readWhiteboard') {
+        const payload = a[0] || {};
+        const result = await ocr.recognize(payload.image);
+        return { ok: true, value: result };
+      }
+      if (method === 'sendInkFreebuff') {
+        const payload = a[0] || {};
+        let meta = null;
+        try { meta = service ? service.engine.whiteboardQuestionMeta() : null; } catch (e) { meta = null; }
+        if (!meta && payload.meta) meta = payload.meta;
+        if (!meta) meta = { title: payload.title || 'OnTask question', prompt: payload.prompt || '', kind: payload.kind || 'lesson', questionRef: payload.questionRef || '', marks: 1 };
+        let baseDir = process.env.ONTASK_HANDOFF_DIR || '';
+        if (!baseDir) {
+          let docs = '';
+          try { docs = app.getPath('documents'); } catch (e) { docs = ''; }
+          if (!docs) docs = app.getPath('userData');
+          baseDir = path.join(docs, 'OnTask Freebuff Handoffs');
+        }
+        const saved = inkHandoff.save({ baseDir: baseDir, image: payload.image, meta: meta, recognisedText: payload.recognisedText || '', ocrEngine: payload.ocrEngine || ocr.ENGINE });
+        clipboard.writeText(saved.prompt);
+        return { ok: true, value: Object.assign({ copied: true }, saved) };
+      }
       if (method === 'copyInk') {
         const payload = a[0] || {};
         const img = payload.image && /^data:image\//.test(String(payload.image)) ? nativeImage.createFromDataURL(String(payload.image)) : null;
@@ -420,5 +444,6 @@ app.on('window-all-closed', () => {
 app.on('will-quit', () => {
   if (service) service._stopTimer();
   if (wbServer) { try { wbServer.close(); } catch (e) {} wbServer = null; }
+  try { ocr.closeShared(); } catch (e) {}
   destroyTray();
 });

@@ -55,14 +55,16 @@ function openOnMacText(arch, signed) {
     '- Every block opens its exact OnTask lesson, generated lesson or mock paper. Missed blocks move to a free slot within 3 days.',
     '- All times are local. No sound. Works offline. The next block and countdowns also show inside Lesson Lock.',
     '',
-    'Whiteboard answers (write with a pen on the Surface)',
+    'Whiteboard answers and offline handwriting reading (Round 2 whiteboard)',
     '- On any lesson question or mock paper question press "Write your answer". OnTask starts a local whiteboard server on this Mac (no Vercel, no internet).',
-    '- On the Surface (same Wi-Fi), open the Wi-Fi address shown in the whiteboard panel (http://<Mac-IP>:<port>/whiteboard?token=...). If macOS asks, allow incoming connections for OnTask (node/Electron) on your private network.',
-    '- Pen, eraser, undo, clear and Done work with a Surface pen, mouse or trackpad. The ink PNG comes back to OnTask and is kept with the answer.',
-    '- HONEST LIMIT: offline handwriting reading is not accurate enough in this build, so OnTask does NOT guess marks from ink. After pressing Done, OnTask shows this gap plainly. Type the answer you wrote to mark it point by point against the mark scheme, or send the ink image to Freebuff (clipboard + Freebuff opens under the lock).',
-    '- On Done with a typed answer: 6-mark biology awards each mark-scheme point, lists missing points, teaches them, and offers the question again. Numeric answers check value and unit. Proofs check rubric rows. Every marked whiteboard answer is saved in Lessons > Whiteboard answers.',
+    '- On the Surface (same Wi-Fi), open the Wi-Fi address shown in the whiteboard panel (http://<Mac-IP>:<port>/whiteboard?token=...). If macOS asks, allow incoming connections for OnTask on your private network.',
+    '- Pen, eraser, undo, clear and Done work with a Surface pen, mouse or trackpad. Press Done and the ink PNG goes to the bundled offline reader (tesseract.js 7.0.0 LSTM + eng.traineddata tessdata_best in vendor/ocr). Nothing downloads at run time.',
+    '- OnTask shows the recognised text clearly, in a "Recognised text - fix any misread words" edit box. Check it against your ink, fix anything misread, then press "Mark this answer". OnTask will not mark from ink without text and never invents a mark.',
+    '- Marking uses the same mark scheme as typed answers: 6-mark biology awards each point, names missing points, teaches them and offers the question again; numeric answers check value and unit; proofs check rubric rows. Ink, recognised text, edited text, mark and feedback are saved in Lessons > Whiteboard answers.',
+    '- Second path: "Send ink image to Freebuff" saves ink.png, question.md (question and mark scheme) and prompt.txt in one folder under Documents/OnTask Freebuff Handoffs, shows the folder path, copies a prompt and opens Freebuff so it can read the image and mark it.',
+    '- HONEST LIMIT: handwriting reading is not perfect. In the test set (15 synthetic pen-stroke samples, not real human handwriting) mean word accuracy was 81.9%; neat print was mostly 98-100%, but joined-up, crossings-out and maths symbols were lower (41.7-81.3%), so raw OCR marks were 34/45 against 45/45 after fixing words in the edit box. Real Surface handwriting on a Mac was not tested here.',
     '',
-    'Limits: OnTask is a strong focus blocker, not a security boundary. Handwriting OCR is not included. Local whiteboard uses a per-session token and only accepts ink on the local network; close the whiteboard when finished.',
+    'Limits: OnTask is a strong focus blocker, not a security boundary. Offline OCR needs the edit box check, especially for joined-up writing, crossings-out and maths symbols. Local whiteboard uses a per-session token and plain HTTP on the local network only; close the whiteboard when finished.',
     ''
   ].join('\n');
 }
@@ -77,7 +79,7 @@ async function build(target) {
     console.log('[pack] ' + platform + ' ' + arch + ' (Electron ' + ELECTRON_VERSION + ')');
     const appPaths = await packager({
       dir: ROOT, out: outRoot, name: 'OnTask', platform: platform, arch: arch,
-      electronVersion: ELECTRON_VERSION, overwrite: true, asar: true, prune: false, quiet: true,
+      electronVersion: ELECTRON_VERSION, overwrite: true, asar: { unpackDir: 'vendor/ocr' }, prune: false, quiet: true,
       icon: platform === 'darwin' ? path.join(ROOT, 'assets', 'icon.icns') : path.join(ROOT, 'assets', 'icon.png'),
       appBundleId: 'com.ontask.app', appCategoryType: 'public.app-category.education',
       extendInfo: {

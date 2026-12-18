@@ -611,31 +611,103 @@ function freebuffHandoffHtml(payload, where) {
   const status = h ? '<div class="ll-freebuff-status" data-freebuff-status="' + attr(where) + '" role="status">' + esc(h.opened ? 'Ready message copied and Freebuff opened. Paste it there.' : 'Ready message copied for Freebuff. Open Freebuff and paste it.') + '</div>' : '<div class="ll-freebuff-status" data-freebuff-status="' + attr(where) + '" role="status" hidden></div>';
   return '<div class="ll-freebuff' + (where === 'mock' ? ' mock-freebuff' : '') + '"><button type="button" class="btn btn-secondary btn-sm ll-freebuff-btn' + (where === 'mock' ? ' mock-freebuff-btn' : '') + '" data-action="askFreebuff" data-bundle-id="com.freebuff.app">' + icon('spark', 14) + 'Ask Freebuff (lock stays on)</button><p class="ll-freebuff-note">Copies a ready message with this ' + (where === 'mock' ? 'paper and question' : 'lesson title, step and question') + ', then opens Freebuff. Freebuff stays allowed during the lock.</p>' + status + '</div>';
 }
-/* ---------- whiteboard answer modal (Round 10) ---------- */
-function whiteboardGapText() { return (window.OnTaskWhiteboard && window.OnTaskWhiteboard.GAP) || 'OnTask cannot read handwriting offline with enough accuracy in this build. It will not guess a mark from ink. Type the answer you wrote to mark it.'; }
+/* ---------- whiteboard answer modal (Round 10 + Round 2 OCR) ---------- */
+let whiteboardOcrSeq = 0;
+function whiteboardNote() { return (window.OnTaskWhiteboard && window.OnTaskWhiteboard.OCR_NOTE) || 'OnTask reads your handwriting offline with Tesseract. Handwriting can misread words, so check the recognised text and fix any misread words before marking. The ink image is kept with the marked answer.'; }
+function whiteboardGapText() { return (window.OnTaskWhiteboard && window.OnTaskWhiteboard.GAP) || 'OnTask did not get any text from the handwriting. It will not guess a mark from ink. Type the answer you wrote on the whiteboard, or send the ink image to Freebuff.'; }
+function whiteboardMethodLine(rec) {
+  const r = rec.recognition || {};
+  if (r.method === 'ocr') return 'Marked from the recognised handwriting text (OCR, no edits). Ink attached. Check any misread words in the recognised text below.';
+  if (r.method === 'ocr-edited') return 'Marked from the recognised text after you fixed misread words. Ink attached.';
+  return 'Marked from the typed fallback; check each point against your handwriting. Ink attached.';
+}
+function whiteboardOcrBlockHtml(wb) {
+  const o = wb.ocr;
+  if (!wb.ink) return '';
+  if (!o || o.status === 'reading') {
+    return '<div class="wb-ocr wb-ocr-reading" data-wb-ocr-status="reading" role="status"><p class="eyebrow">' + icon('book', 14) + ' Reading handwriting…</p><p>The offline reader is reading your ink on this Mac. No internet is used.</p></div>';
+  }
+  if (o.status === 'error') {
+    return '<div class="wb-ocr wb-ocr-error" data-wb-ocr-status="error" role="note"><p class="eyebrow">' + icon('x', 14) + ' Could not read the handwriting</p><p>' + esc(o.error || 'The reader could not read this image.') + '</p><p class="form-hint">' + esc(whiteboardGapText()) + '</p></div>';
+  }
+  const text = String(o.text || '');
+  const has = !!text.trim();
+  return '<div class="wb-ocr" data-wb-ocr-status="done"><p class="eyebrow">' + icon('check', 14) + ' Recognised handwriting</p>' +
+    '<div class="wb-ocr-text' + (has ? '' : ' is-empty') + '" data-wb-ocr-text>' + (has ? esc(text) : 'No words were recognised. Write the words you wrote in the box below, or send the ink to Freebuff.') + '</div>' +
+    '<p class="form-hint">Reader: ' + esc(o.engine || 'tesseract.js offline') + ' · confidence ' + Math.round(Number(o.confidence) || 0) + '%. Handwriting can be misread: check every word and number in the box below and fix any misread words before marking.</p></div>';
+}
 function whiteboardDynamicHtml() {
   const wb = UI.whiteboard; if (!wb || !wb.open) return '';
   const rec = wb.result && wb.result.record;
+  const o = wb.ocr;
   let status = '';
   if (wb.ink && wb.ink.image) {
     status = '<div class="wb-ink-saved"><p class="eyebrow">' + icon('check', 14) + ' Ink saved from the whiteboard</p><img class="wb-ink-img" alt="Your handwritten whiteboard answer" src="' + attr(wb.ink.image) + '"><p class="form-hint">' + (wb.ink.strokes || 0) + ' ink stroke' + ((wb.ink.strokes || 0) === 1 ? '' : 's') + ' captured. This image is kept with your marked answer.</p></div>';
   } else {
-    status = '<p class="wb-wait">' + icon('book', 14) + ' Write with a pen, mouse or trackpad on the whiteboard, then press <strong>Done</strong>. When Done saves the ink, it appears here for typing or sending to Freebuff.</p>';
+    status = '<p class="wb-wait">' + icon('book', 14) + ' Write with a pen, mouse or trackpad on the whiteboard, then press <strong>Done</strong>. OnTask will read your handwriting on this Mac, and you can check or fix the text before marking.</p>';
   }
-  const gap = '<div class="wb-gap" role="note"><strong>' + icon('lock', 14) + ' Offline handwriting reading is not available.</strong><p>' + esc(whiteboardGapText()) + '</p></div>';
-  const fallback = '<form class="wb-fallback" data-form="whiteboardMark" novalidate><div class="field"><label for="wb-typed">Type the answer you wrote</label><textarea class="textarea" id="wb-typed" name="answer" rows="5" maxlength="6000" placeholder="Type what you wrote on the whiteboard. OnTask marks this typed answer against the mark scheme, point by point." data-input="whiteboardTyped">' + esc(wb.typed || '') + '</textarea><p class="form-hint">This is the working fallback. OnTask never guesses a mark from ink. You can also send the ink image to Freebuff.</p></div><p class="form-error" role="alert" hidden></p><div class="wb-fallback-actions"><button type="submit" class="btn btn-primary btn-lg">' + icon('check', 18) + ' Mark typed answer</button><button type="button" class="btn btn-secondary btn-lg wb-freebuff-btn" data-action="whiteboardFreebuff"' + (wb.ink && wb.ink.image ? '' : ' disabled') + '>' + icon('spark', 16) + ' Send ink image to Freebuff</button></div>' + (wb.freebuff ? '<p class="wb-freebuff-status" role="status">' + esc(wb.freebuff) + '</p>' : '') + '</form>';
+  const ocrBlock = whiteboardOcrBlockHtml(wb);
   let result = '';
   if (rec) {
     const pts = (rec.points || []).map(p => '<li class="' + (p.earned ? 'is-earned' : 'is-missed') + '">' + (p.earned ? icon('check', 14) : icon('x', 14)) + '<span>' + esc(p.label) + '</span><span class="wb-point-mark">' + (p.earned ? 'earned' : 'missing') + (p.marks ? ' · ' + p.marks : '') + '</span></li>').join('');
     const missing = (rec.missingPoints && rec.missingPoints.length) ? '<div class="wb-missing"><h4>Missing mark-scheme points</h4><ul>' + rec.missingPoints.map(m => '<li>' + esc(m) + '</li>').join('') + '</ul></div>' : '';
     const teach = (rec.missingPoints && rec.missingPoints.length) ? '<div class="wb-teach"><p class="eyebrow">' + icon('book', 14) + ' Teach the missing points</p><ul>' + rec.missingPoints.map(m => '<li><strong>' + esc(m) + '</strong><span>Include this point clearly in a full-mark answer.</span></li>').join('') + '</ul>' + (rec.model ? '<p class="wb-model"><strong>Model answer:</strong> ' + nl2br(rec.model) + '</p>' : '') + (rec.reteach ? '<p class="wb-reteach">' + nl2br(rec.reteach) + '</p>' : '') + '<button type="button" class="btn btn-primary btn-lg" data-action="whiteboardRetry">' + icon('rotate', 17) + ' Try this question again</button></div>' : '<p class="wb-full-marks">' + icon('spark', 15) + ' Every mark-scheme point earned.</p>';
-    result = '<div class="wb-result" data-wb-result><div class="wb-result-head"><p class="eyebrow">' + icon('check', 15) + ' Marked against the mark scheme</p><h3 class="wb-result-score">' + (rec.awarded || 0) + ' / ' + (rec.total || 0) + ' marks</h3><p class="wb-result-sum">' + esc(rec.summary || '') + '</p></div>' + (pts ? '<ul class="wb-points">' + pts + '</ul>' : '') + missing + (rec.why ? '<p class="wb-feedback">' + nl2br(rec.why) + '</p>' : '') + teach + '<div class="wb-result-actions"><button type="button" class="btn btn-secondary" data-action="whiteboardClose">Close whiteboard</button></div><p class="wb-result-method">' + (rec.ink && rec.ink.provided ? 'Ink attached. ' : '') + 'Marked from the typed fallback; offline handwriting reading is not available in this build.</p></div>';
+    result = '<div class="wb-result" data-wb-result><div class="wb-result-head"><p class="eyebrow">' + icon('check', 15) + ' Marked against the mark scheme</p><h3 class="wb-result-score">' + (rec.awarded || 0) + ' / ' + (rec.total || 0) + ' marks</h3><p class="wb-result-sum">' + esc(rec.summary || '') + '</p></div>' + (pts ? '<ul class="wb-points">' + pts + '</ul>' : '') + missing + (rec.why ? '<p class="wb-feedback">' + nl2br(rec.why) + '</p>' : '') + teach + '<div class="wb-result-actions"><button type="button" class="btn btn-secondary" data-action="whiteboardClose">Close whiteboard</button></div><p class="wb-result-method">' + esc(whiteboardMethodLine(rec)) + '</p></div>';
   }
-  return status + gap + result + fallback;
+  let form = '';
+  if (wb.ink && wb.ink.image && o && (o.status === 'done' || o.status === 'error') && !rec) {
+    const raw = o.status === 'done' ? String(o.text || '') : '';
+    const label = o.status === 'done' && raw.trim() ? 'Recognised text — fix any misread words' : 'Type the answer you wrote';
+    const hint = o.status === 'done' && raw.trim()
+      ? 'Check this against your handwriting. Edit anything the reader misread, then mark. OnTask marks the text in this box, point by point.'
+      : 'OnTask did not get reliable text from the ink. Type what you wrote so OnTask can mark it, or send the ink to Freebuff.';
+    form = '<form class="wb-fallback" data-form="whiteboardMark" novalidate><div class="field"><label for="wb-typed">' + label + '</label><textarea class="textarea" id="wb-typed" name="answer" rows="5" maxlength="6000" placeholder="Check the recognised words or type what you wrote on the whiteboard." data-input="whiteboardTyped">' + esc(wb.typed || '') + '</textarea><p class="form-hint">' + hint + '</p></div><p class="form-error" role="alert" hidden></p><div class="wb-fallback-actions"><button type="submit" class="btn btn-primary btn-lg">' + icon('check', 18) + ' Mark this answer</button><button type="button" class="btn btn-secondary btn-lg wb-freebuff-btn" data-action="whiteboardFreebuff">' + icon('spark', 16) + ' Send ink image to Freebuff</button></div>' + (wb.freebuff ? '<p class="wb-freebuff-status" role="status">' + esc(wb.freebuff) + '</p>' : '') + '</form>';
+  } else if (wb.ink && wb.ink.image && (!o || o.status === 'reading')) {
+    form = '<div class="wb-fallback wb-form-wait"><p class="form-hint">The edit box will appear here after the reader finishes. You can still send the ink to Freebuff once the ink is saved.</p></div>';
+  } else if (rec) {
+    form = wb.freebuff ? '<p class="wb-freebuff-status" role="status">' + esc(wb.freebuff) + '</p>' : '';
+  }
+  return status + ocrBlock + result + form;
+}
+function whiteboardFreebuffHtml() {
+  const wb = UI.whiteboard; if (!wb || !wb.open) return '';
+  if (!wb.freebuffInfo) return wb.freebuff ? '<p class="wb-freebuff-status" role="status">' + esc(wb.freebuff) + '</p>' : '';
+  const f = wb.freebuffInfo;
+  return '<div class="wb-freebuff-saved" data-wb-freebuff-saved><p class="eyebrow">' + icon('spark', 14) + ' Freebuff handoff folder saved</p>' +
+    '<p class="wb-freebuff-files"><code>ink.png</code> + <code>question.md</code> (question and mark scheme) + <code>prompt.txt</code> are in:</p>' +
+    '<p><code class="wb-freebuff-path">' + esc(f.folder || '') + '</code></p>' +
+    '<p class="form-hint">' + esc(f.opened ? 'The prompt with this folder path was copied and Freebuff was opened. Paste the prompt into Freebuff so it can read ink.png and mark it point by point.' : 'The prompt with this folder path was copied. Open Freebuff and paste the prompt so it can read ink.png and mark it point by point.') + '</p></div>';
+}
+function runWhiteboardOcr(wb, ink) {
+  const seq = ++whiteboardOcrSeq;
+  wb.ocr = { status: 'reading' };
+  renderWhiteboardDynamic();
+  api.readWhiteboard(ink.image).then((res) => {
+    const cur = UI.whiteboard;
+    if (!cur || !cur.open || cur !== wb || seq !== whiteboardOcrSeq) return;
+    if (res && res.ok) {
+      cur.ocr = { status: 'done', text: String(res.text || ''), confidence: Number(res.confidence) || 0, engine: res.engine || '', ms: Number(res.ms) || 0 };
+      cur.typed = cur.ocr.text;
+      cur.ocrEdited = false;
+    } else {
+      cur.ocr = { status: 'error', error: (res && (res.error || res.gap)) || 'The handwriting reader could not read this image.' };
+      cur.typed = '';
+    }
+    renderWhiteboardDynamic();
+    const ta = document.getElementById('wb-typed'); if (ta) { try { ta.focus(); } catch (e) {} }
+  }).catch((e) => {
+    const cur = UI.whiteboard;
+    if (!cur || cur !== wb || seq !== whiteboardOcrSeq) return;
+    cur.ocr = { status: 'error', error: errText(e) || 'The handwriting reader could not read this image.' };
+    cur.typed = '';
+    renderWhiteboardDynamic();
+  });
 }
 function renderWhiteboardDynamic() {
   const box = document.getElementById('whiteboard-dynamic');
   if (box) box.innerHTML = whiteboardDynamicHtml();
+  const fb = document.getElementById('whiteboard-freebuff');
+  if (fb) fb.innerHTML = whiteboardFreebuffHtml();
 }
 function refreshWhiteboard() {
   if (!S.snap) return;
@@ -649,7 +721,7 @@ function whiteboardPanelHtml() {
     '<header class="wb-head"><div><p class="eyebrow">' + icon('spark', 14) + ' Whiteboard answer</p><h2 class="wb-title">Write your answer</h2><p class="wb-prompt">' + esc((wb.title ? wb.title + ' · ' : '') + (wb.prompt || '')) + '</p></div><button type="button" class="btn btn-secondary wb-close-btn" data-action="whiteboardClose" aria-label="Close whiteboard">' + icon('x', 16) + ' Close</button></header>' +
     '<div class="wb-body"><div class="wb-board-col"><div class="wb-wifi" role="note">' + icon('week', 14) + '<div><strong>Use a pen on the Surface over Wi-Fi.</strong><span>On the Mac this page is also shown below. On the Surface open: </span><code class="wb-url">' + esc(lan || 'same Wi-Fi address is not available; use the whiteboard below') + '</code><span>Serve locally from this Mac. No Vercel or internet needed.</span></div></div>' +
     '<iframe id="whiteboard-frame" class="wb-frame" src="' + attr(wb.frameUrl) + '" title="OnTask local whiteboard — pen, eraser, undo, clear, done"></iframe></div>' +
-    '<div class="wb-side" id="whiteboard-dynamic">' + whiteboardDynamicHtml() + '</div></div></div></div>';
+    '<div class="wb-side"><div id="whiteboard-dynamic">' + whiteboardDynamicHtml() + '</div><div id="whiteboard-freebuff">' + whiteboardFreebuffHtml() + '</div></div></div></div>';
 }
 
 function lockPlannerStripHtml() {
@@ -1007,24 +1079,32 @@ const actions = {
       const session = 's' + Date.now() + Math.floor(Math.random() * 1e6);
       const prompt = ((q.title || 'Question') + ': ' + (q.prompt || '')).slice(0, 160);
       const frameUrl = info.url + '&session=' + encodeURIComponent(session) + '&prompt=' + encodeURIComponent(prompt);
-      UI.whiteboard = { open: true, frameUrl: frameUrl, lanUrls: info.lanUrls || [], session: session, prompt: q.prompt || '', title: q.title || '', ink: null, result: null, typed: '', freebuff: '' };
+      UI.whiteboard = { open: true, frameUrl: frameUrl, lanUrls: info.lanUrls || [], session: session, prompt: q.prompt || '', title: q.title || '', ink: null, ocr: null, result: null, typed: '', ocrEdited: false, freebuff: '', freebuffInfo: null };
       refreshWhiteboard();
     } catch (e) { if (btn) busyButton(btn, false); toast(errText(e), 'error'); }
   },
-  whiteboardClose() { UI.whiteboard = null; refreshWhiteboard(); },
+  whiteboardClose() { whiteboardOcrSeq++; UI.whiteboard = null; refreshWhiteboard(); },
   whiteboardRetry() {
-    UI.whiteboard = null; refreshWhiteboard();
+    whiteboardOcrSeq++; UI.whiteboard = null; refreshWhiteboard();
     setTimeout(() => { const el = document.getElementById('lesson-answer') || document.getElementById('mock-answer'); if (el) { try { el.focus(); } catch (e) {} } }, 80);
   },
   async whiteboardFreebuff(btn) {
     const wb = UI.whiteboard; if (!wb || !wb.ink || !wb.ink.image) { toast('Press Done on the whiteboard first.', 'error'); return; }
     const q = lessonAskQuestion(S.snap.activeLesson);
-    const text = ['Hi Freebuff, please read my handwritten whiteboard answer and mark it point by point.', 'Lesson or paper: ' + (q.title || 'OnTask question'), 'Step or question: ' + (q.stepLabel || ''), '', 'Question: ' + (q.prompt || ''), '', 'The ink image is attached.'].join('\n');
+    if (btn) busyButton(btn, true, 'Saving ink for Freebuff…');
     try {
-      await api.copyInk({ image: wb.ink.image, text: text });
+      const saved = await api.sendInkFreebuff({
+        image: wb.ink.image,
+        recognisedText: (wb.ocr && wb.ocr.status === 'done' && wb.ocr.text) || wb.typed || '',
+        ocrEngine: (wb.ocr && wb.ocr.engine) || '',
+        title: q.title || '', prompt: q.prompt || '', stepLabel: q.stepLabel || ''
+      });
       let opened = false;
       try { const res = await api.openAllowedApp('com.freebuff.app'); opened = !(res && (res.blocked === true || res.ok === false)); } catch (e) { opened = false; }
-      wb.freebuff = opened ? 'Ink image and message copied and Freebuff opened. Paste, then ask Freebuff to mark it against the question.' : 'Ink image and message copied. Open Freebuff and paste it there.';
+      wb.freebuffInfo = Object.assign({}, saved, { opened: opened });
+      wb.freebuff = opened
+        ? 'Ink PNG, question and mark scheme saved. Prompt copied and Freebuff opened: paste it there.'
+        : 'Ink PNG, question and mark scheme saved. Prompt copied: open Freebuff and paste it there.';
       renderWhiteboardDynamic();
     } catch (e) { if (btn) busyButton(btn, false); toast(errText(e), 'error'); }
   },
@@ -1528,13 +1608,18 @@ const forms = {
     clearFormError(form);
     const wb = UI.whiteboard; if (!wb || !wb.open) return;
     const text = formVal(form, 'answer');
-    if (!String(text).trim()) { setFormError(form, 'Type the answer you wrote first. OnTask will not guess a mark from ink.'); return; }
+    if (!String(text).trim()) { setFormError(form, 'Type or fix the answer text first. OnTask will not guess a mark from ink.'); return; }
     wb.typed = String(text);
+    const raw = wb.ocr && wb.ocr.status === 'done' ? String(wb.ocr.text || '') : '';
+    const recognition = raw.trim() ? {
+      rawText: raw, engine: wb.ocr.engine || '', confidence: wb.ocr.confidence || 0, ms: wb.ocr.ms || 0,
+      edited: String(text).trim() !== raw.trim()
+    } : null;
     const btn = form.querySelector('button[type="submit"]');
     if (btn) busyButton(btn, true, 'Marking…');
     try {
       const ink = wb.ink && wb.ink.image ? { image: wb.ink.image, strokes: wb.ink.strokes, width: wb.ink.width, height: wb.ink.height } : null;
-      const res = await api.markWhiteboard({ answerText: String(text), ink: ink });
+      const res = await api.markWhiteboard({ answerText: String(text), ink: ink, recognition: recognition });
       if (!res || !res.ok || !res.marked) { if (btn) busyButton(btn, false); setFormError(form, (res && (res.gap || res.error)) || 'Could not mark that answer.'); return; }
       wb.result = res;
       await syncSnapshot();
@@ -1726,7 +1811,7 @@ const inputs = {
     if (box) box.innerHTML = lessonSearchHtml(el.value, UI.lessonLevel);
   },
   lessonAskDraft(el) { UI.lessonAskDraft = el.value; },
-  whiteboardTyped(el) { if (UI.whiteboard) UI.whiteboard.typed = el.value; },
+  whiteboardTyped(el) { if (UI.whiteboard) { UI.whiteboard.typed = el.value; UI.whiteboard.ocrEdited = !!(UI.whiteboard.ocr && UI.whiteboard.ocr.status === 'done' && String(el.value).trim() !== String(UI.whiteboard.ocr.text || '').trim()); } },
   workText(el) { const id = el.dataset.taskId; if (!id) return; UI.workDraft[id] = el.value; persistDrafts(); },
   customMinutes(el) { const radio = el.closest('.duration-custom') && el.closest('.duration-custom').querySelector('input[type="radio"]'); if (radio) radio.checked = true; },
   duePreview(el) {
@@ -1877,10 +1962,9 @@ async function boot() {
     try {
       const wb = UI.whiteboard; if (!wb || !wb.open || !payload) return;
       if (payload.session && wb.session && payload.session !== wb.session) return;
-      wb.ink = { image: payload.image, strokes: payload.strokes, width: payload.width, height: payload.height };
-      wb.result = null; wb.freebuff = '';
-      renderWhiteboardDynamic();
-      const ta = document.getElementById('wb-typed'); if (ta) { try { ta.focus(); } catch (e) {} }
+      const ink = { image: payload.image, strokes: payload.strokes, width: payload.width, height: payload.height };
+      wb.ink = ink; wb.result = null; wb.freebuff = ''; wb.freebuffInfo = null; wb.typed = ''; wb.ocr = { status: 'reading' };
+      runWhiteboardOcr(wb, ink);
     } catch (e) { console.error(e); }
   });
   try {

@@ -30,14 +30,14 @@ canvas{width:100%;height:100%;background:#fff;border:1px solid #b9cdc5;border-ra
 <button id="done" class="done" type="button">Done</button>
 </div>
 <div class="wrap"><canvas id="board"></canvas></div>
-<div class="status" id="status"><strong>Offline note:</strong> OnTask keeps this ink image. It will ask you to type the answer (or send the ink to Freebuff) before it marks anything.</div>
+<div class="status" id="status"><strong>Offline reader:</strong> When you press Done, OnTask reads your handwriting on this Mac with Tesseract. It will show the recognised text so you can fix any misread words before marking.</div>
 <script>
 (function(){
  const p=new URLSearchParams(location.search); const token=p.get('token')||''; const session=p.get('session')||''; const prompt=p.get('prompt')||'';
  if(prompt) document.getElementById('sub').textContent=prompt.slice(0,120);
  const c=document.getElementById('board'), ctx=c.getContext('2d'); let strokes=[], cur=null, tool='pen', dpr=1;
  function resize(){ dpr=window.devicePixelRatio||1; const r=c.getBoundingClientRect(); const img=c.width?ctx.getImageData(0,0,c.width,c.height):null; c.width=Math.max(300,Math.round(r.width*dpr)); c.height=Math.max(300,Math.round(r.height*dpr)); ctx.setTransform(dpr,0,0,dpr,0,0); ctx.lineCap='round'; ctx.lineJoin='round'; ctx.fillStyle='#fff'; ctx.fillRect(0,0,r.width,r.height); if(img){ /* keep it simple: strokes redraw on resize */ } redraw(); }
- function redraw(){ const r=c.getBoundingClientRect(); ctx.save(); ctx.setTransform(dpr,0,0,dpr,0,0); ctx.fillStyle='#fff'; ctx.fillRect(0,0,r.width,r.height); ctx.lineCap='round'; ctx.lineJoin='round'; strokes.forEach(function(s){ ctx.beginPath(); ctx.strokeStyle=s.tool==='eraser'?'#ffffff':'#102a24'; ctx.lineWidth=s.tool==='eraser'?18:3; s.pts.forEach(function(pt,i){ if(i===0) ctx.moveTo(pt[0],pt[1]); else ctx.lineTo(pt[0],pt[1]); }); ctx.stroke(); }); ctx.restore(); }
+ function redraw(){ const r=c.getBoundingClientRect(); ctx.save(); ctx.setTransform(dpr,0,0,dpr,0,0); ctx.fillStyle='#fff'; ctx.fillRect(0,0,r.width,r.height); ctx.lineCap='round'; ctx.lineJoin='round'; strokes.forEach(function(s){ ctx.beginPath(); ctx.strokeStyle=s.tool==='eraser'?'#ffffff':'#102a24'; ctx.lineWidth=s.tool==='eraser'?22:4.5; s.pts.forEach(function(pt,i){ if(i===0) ctx.moveTo(pt[0],pt[1]); else ctx.lineTo(pt[0],pt[1]); }); ctx.stroke(); }); ctx.restore(); }
  function pos(e){ const r=c.getBoundingClientRect(); return [Math.round((e.clientX-r.left)*100)/100, Math.round((e.clientY-r.top)*100)/100]; }
  c.addEventListener('pointerdown',function(e){ c.setPointerCapture&&c.setPointerCapture(e.pointerId); cur={tool:tool,pts:[pos(e)]}; strokes.push(cur); e.preventDefault(); });
  c.addEventListener('pointermove',function(e){ if(!cur)return; cur.pts.push(pos(e)); redraw(); e.preventDefault(); });
@@ -47,7 +47,7 @@ canvas{width:100%;height:100%;background:#fff;border:1px solid #b9cdc5;border-ra
  document.getElementById('eraser').onclick=function(){ tool='eraser'; this.classList.add('on'); document.getElementById('pen').classList.remove('on'); };
  document.getElementById('undo').onclick=function(){ strokes.pop(); redraw(); };
  document.getElementById('clear').onclick=function(){ strokes=[]; redraw(); };
- document.getElementById('done').onclick=async function(){ const b=this; b.disabled=true; b.textContent='Saving…'; try{ const img=c.toDataURL('image/png'); const res=await fetch('/api/submit',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:token,session:session,image:img,strokes:strokes.length,width:c.width,height:c.height})}); const j=await res.json(); if(!j.ok) throw new Error(j.error||'Could not save'); document.getElementById('status').innerHTML='<strong>Ink saved.</strong> Go back to OnTask. Offline handwriting reading is not available, so type your answer or send the ink to Freebuff there.'; b.textContent='Saved'; }catch(err){ b.disabled=false; b.textContent='Done'; document.getElementById('status').textContent='Could not save: '+err.message; } };
+ document.getElementById('done').onclick=async function(){ const b=this; b.disabled=true; b.textContent='Saving…'; try{ const img=c.toDataURL('image/png'); const res=await fetch('/api/submit',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:token,session:session,image:img,strokes:strokes.length,width:c.width,height:c.height})}); const j=await res.json(); if(!j.ok) throw new Error(j.error||'Could not save'); document.getElementById('status').innerHTML='<strong>Ink saved.</strong> Go back to OnTask. It is reading your handwriting now, and will show the recognised text so you can check it before marking.'; b.textContent='Saved'; }catch(err){ b.disabled=false; b.textContent='Done'; document.getElementById('status').textContent='Could not save: '+err.message; } };
  window.addEventListener('resize',resize); resize(); if(p.get('session')) document.getElementById('net').textContent='Connected to OnTask';
 })();
 </script></body></html>`;

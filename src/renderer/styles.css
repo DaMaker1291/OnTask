@@ -1865,3 +1865,15 @@ button.plan-title:hover { color: var(--accent-strong); }
 .ll-planner-strip span { overflow-wrap: anywhere; }
 .ll-planner-strip strong { font-weight: 800; }
 @media (max-width: 480px) { .ll-planner-strip { font-size: .72rem; padding: 5px 8px; gap: 3px 10px; } }
+/* Round 2 whiteboard OCR: recognised text and handoff folder */
+.wb-ocr { margin: 10px 0; padding: 10px 12px; border: 1px solid #bfdccf; border-radius: 12px; background: #f2faf6; color: #17352d; }
+.wb-ocr .eyebrow { margin: 0 0 6px; }
+.wb-ocr-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 1.02rem; line-height: 1.45; font-weight: 600; padding: 8px 10px; border-radius: 8px; background: #fff; border: 1px dashed #8fb7a5; }
+.wb-ocr-text.is-empty { font-weight: 500; color: #5c6f68; }
+.wb-ocr-reading { border-style: dashed; }
+.wb-ocr-error { border-color: #e2b6a8; background: #fff5f1; }
+.wb-freebuff-saved { margin-top: 10px; padding: 10px 12px; border: 1px solid #cdd9e8; border-radius: 12px; background: #f5f8fd; color: #17352d; }
+.wb-freebuff-files { margin: 4px 0; overflow-wrap: anywhere; }
+.wb-freebuff-path { display: block; overflow-wrap: anywhere; word-break: break-all; font-size: .82rem; background: #fff; border: 1px solid #d5e2dc; border-radius: 8px; padding: 6px 8px; }
+.wb-history-ocr { overflow-wrap: anywhere; }
+@media (max-width: 480px) { .wb-ocr, .wb-freebuff-saved { padding: 8px; } .wb-ocr-text { font-size: .95rem; } }
