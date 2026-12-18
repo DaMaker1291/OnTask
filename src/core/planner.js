@@ -207,17 +207,20 @@
       topic('geo-rainforests', 'Tropical rainforests', 'geography-ecosystems-rainforests-gcse')
     ],
     'maths': [
+      topic('fsmq-algebra', 'FSMQ: algebra, functions and proof (AL1–AL11)', 'fsmq-algebra-notation', { fsmq: true }),
+      topic('fsmq-enumeration', 'FSMQ: sequences, binomial and probability (EN1–EN6)', 'fsmq-binomial-expansion', { fsmq: true }),
+      topic('fsmq-coordinate', 'FSMQ: coordinate geometry and linear programming (CG1–CG8)', 'fsmq-distance-between-points', { fsmq: true }),
+      topic('fsmq-trig', 'FSMQ: Pythagoras and trigonometry (PT1–PT6)', 'fsmq-trig-ratios-any-angle', { fsmq: true }),
+      topic('fsmq-calculus', 'FSMQ: differentiation and integration (CA1–CA15)', 'fsmq-differentiate-powers', { fsmq: true }),
+      topic('fsmq-numerical', 'FSMQ: numerical methods (NM1–NM9)', 'fsmq-change-of-sign', { fsmq: true }),
+      topic('fsmq-exponentials', 'FSMQ: exponentials and logarithms (EL1–EL7)', 'fsmq-exponential-graph', { fsmq: true }),
       topic('ma-fractions', 'Maths: fractions, percentages and ratio', 'maths-fractions-gcse'),
       topic('ma-algebra', 'Maths: solving linear equations and inequalities', 'maths-linear-equations-gcse'),
       topic('ma-quadratics', 'Maths: quadratics, expanding and factorising', 'maths-quadratics-gcse'),
       topic('ma-simultaneous', 'Maths: simultaneous equations', 'maths-simultaneous-equations-gcse'),
       topic('ma-sequences', 'Maths: sequences and nth term', 'maths-sequences-gcse'),
       topic('ma-geometry', 'Maths: circles, Pythagoras and trigonometry', 'maths-pythagoras-gcse'),
-      topic('ma-probability', 'Maths: probability', 'maths-probability-gcse'),
-      topic('fsmq-surds', 'FSMQ: coordinate geometry, surds and quadratics', 'maths-quadratics-gcse', { topic: 'FSMQ Additional Maths coordinate geometry surds', resource: { type: 'generate', topic: 'FSMQ Additional Maths coordinate geometry and surds' } }),
-      topic('fsmq-calculus', 'FSMQ: differentiation and integration', 'maths-differentiation-a:A'),
-      topic('fsmq-logs', 'FSMQ: logarithms and exponential growth', 'maths-logarithms-a:A'),
-      topic('fsmq-binomial', 'FSMQ: binomial expansion and polynomials', null, { topic: 'FSMQ Additional Maths binomial expansion polynomials', resource: { type: 'generate', topic: 'FSMQ Additional Maths binomial expansion and polynomials' } })
+      topic('ma-probability', 'Maths: probability', 'maths-probability-gcse')
     ],
     'computer-science': [
       topic('cs-loops', 'Python loops and trace tables', 'computing-python-loops-gcse'),
@@ -316,7 +319,7 @@
       start: sl.start, end: sl.end, minutes: sl.minutes, dateKey: sl.dateKey, day: new Date(sl.start).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }),
       topicId: topicItem.id, title: topicItem.title, resource: resource, resourceLabel: label, revisit: !!revisit,
       core: topicItem.core !== false, bold: !!topicItem.bold, trial: topicItem.trial !== false, summer: !!topicItem.summer, examWindow: topicItem.examWindow || '',
-      checklistNote: subject === 'chemistry' ? (topicItem.bold ? 'Extension / bold point (also needed for Core if non-bold list)' : 'Core paper only (non-bold) · Extension may include bold points') : (subject === 'physics' ? (topicItem.summer ? 'Summer exams only — not in the January trial' : 'January trial list') : '')
+      checklistNote: topicItem.fsmq ? 'FSMQ Additional Maths 6993 · OCR' : (subject === 'chemistry' ? (topicItem.bold ? 'Extension / bold point (also needed for Core if non-bold list)' : 'Core paper only (non-bold) · Extension may include bold points') : (subject === 'physics' ? (topicItem.summer ? 'Summer exams only — not in the January trial' : 'January trial list') : ''))
     };
   }
   function makeSpecialBlock(sl, kind, subject, title, resource, note) {
@@ -335,6 +338,7 @@
   };
   const SUBJECT_ALIASES = {
     'physics': 'physics', 'chemistry': 'chemistry', 'biology': 'biology', 'maths': 'maths', 'mathematics': 'maths', 'maths + fsmq': 'maths', 'maths and fsmq': 'maths',
+    'fsmq': 'maths', 'fsmq additional maths': 'maths', 'additional maths': 'maths', 'additional mathematics': 'maths', 'ocr fsmq': 'maths', 'ocr 6993': 'maths',
     'computer science': 'computer-science', 'computer-science': 'computer-science', 'design and technology': 'design-technology', 'design-technology': 'design-technology', 'dt': 'design-technology',
     'english language': 'english-language', 'english-language': 'english-language', 'english literature': 'english-literature', 'english-literature': 'english-literature',
     'spanish': 'spanish', 'geography': 'geography'
@@ -366,6 +370,10 @@
     const track = String(l.track || '').toLowerCase();
     if (track === 'imo' || track === 'icho' || track === 'bio') {
       return { subject: track, topicId: null, topicTitle: l.title || track, lessonId: l.id || '', lessonTitle: l.title || '' };
+    }
+    if (l.category === 'fsmq' || l.subject === 'FSMQ Additional Maths') {
+      const item = (CHECKLISTS.maths || []).find(function (it) { return it.fsmq && it.id === 'fsmq-' + String(l.section || ''); });
+      return { subject: 'maths', topicId: item ? item.id : null, topicTitle: item ? item.title : (l.title || ''), lessonId: l.id || '', lessonTitle: l.title || '' };
     }
     let hit = null, hitSubject = '';
     const candidates = [];
@@ -498,7 +506,7 @@
       start: sl.start, end: sl.end, minutes: sl.minutes, dateKey: sl.dateKey, day: new Date(sl.start).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }),
       topicId: topicItem.id, title: topicItem.title, resource: resource, resourceLabel: label, revisit: !!revisit,
       core: topicItem.core !== false, bold: !!topicItem.bold, trial: topicItem.trial !== false, summer: !!topicItem.summer, examWindow: topicItem.examWindow || '',
-      checklistNote: subject === 'chemistry' ? (topicItem.bold ? 'Extension / bold point (also needed for Core if non-bold list)' : 'Core paper only (non-bold) · Extension may include bold points') : (subject === 'physics' ? (topicItem.summer ? 'Summer exams only — not in the January trial' : 'January trial list') : '')
+      checklistNote: topicItem.fsmq ? 'FSMQ Additional Maths 6993 · OCR' : (subject === 'chemistry' ? (topicItem.bold ? 'Extension / bold point (also needed for Core if non-bold list)' : 'Core paper only (non-bold) · Extension may include bold points') : (subject === 'physics' ? (topicItem.summer ? 'Summer exams only — not in the January trial' : 'January trial list') : ''))
     };
   }
   function makeSpecialBlock(sl, kind, subject, title, resource, note) {

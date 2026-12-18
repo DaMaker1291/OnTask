@@ -918,7 +918,7 @@ async function main() {
       await bPage.waitForSelector('.app-shell');
       await click(bPage, '[data-action="go"][data-view="lessons"]');
       await waitText(bPage, 'built-in lessons work offline');
-      await waitText(bPage, 'across 18 subjects');
+      await waitText(bPage, 'across 18 subjects plus FSMQ Additional Maths');
       const libraryCards = await bPage.locator('.lesson-card').count();
       assert.ok(libraryCards >= 150, 'library should show at least 150 built-in lessons, got ' + libraryCards);
       assert.ok(await bPage.locator('[data-action="importLessonFile"]').first().isVisible(), 'Import lesson button should be visible');
@@ -1082,7 +1082,7 @@ async function main() {
       await waitText(page, 'Lesson library');
       await waitText(page, '126 olympiad lessons');
       const libCards = await page.locator('.lesson-card').count();
-      assert.equal(libCards, 455, 'general library should exclude the 126 olympiad lessons and include the Spanish (60), Physics (107) and Chemistry (114) courses (174 + 60 + 107 + 114 = 455), got ' + libCards);
+      assert.equal(libCards, 583, 'general library should exclude the 126 olympiad lessons and include the Spanish (60), Physics (107), Chemistry (114) and FSMQ (128) courses (174 + 60 + 107 + 114 + 128 = 583), got ' + libCards);
       await fill(page, '#lesson-topic', 'IMO modular arithmetic');
       await page.waitForSelector('.lesson-results .lesson-card', { timeout: 8000 });
       const resultBadges = await page.locator('.lesson-results .lesson-card-source.is-olympiad').allInnerTexts();
@@ -1495,7 +1495,7 @@ async function main() {
       await waitText(sciPage, 'An Inspector Calls');
       await click(sciPage, '[data-action="go"][data-view="lessons"]');
       await waitText(sciPage, 'Lesson library');
-      await waitText(sciPage, '455 built-in lessons work offline');
+      await waitText(sciPage, '583 built-in lessons work offline');
       await sciPage.selectOption('.lesson-subject-select', 'physics');
       await sciPage.waitForSelector('.lesson-card[data-lesson-id="physics-course-slg-specific-heat-capacity"]', { timeout: 10000 });
       assert.equal(await sciPage.locator('.lesson-card[data-lesson-id^="physics-course-"]').count(), 107, 'Physics filter shows all 107 course lessons');
@@ -1549,6 +1549,63 @@ async function main() {
         assert.deepEqual(sci2Errors, []);
       } finally { await sci2App.close(); }
     } finally { try { await sciApp.close(); } catch (e) {} }
+  });
+
+  await test('FSMQ Additional Maths course: library filter and badges, 320 px lock layout, planner checklist and blocks open mastery lessons', async () => {
+    const { app: fApp, page: fPage, errors: fErrors } = await launch({ seed: true });
+    try {
+      await waitText(fPage, 'An Inspector Calls');
+      await click(fPage, '[data-action="go"][data-view="lessons"]');
+      await waitText(fPage, 'Lesson library');
+      await waitText(fPage, '583 built-in lessons work offline');
+      await waitText(fPage, 'across 18 subjects plus FSMQ Additional Maths');
+      await fPage.selectOption('.lesson-subject-select', 'fsmq');
+      await fPage.waitForSelector('.lesson-card[data-lesson-id="fsmq-algebra-notation"]', { timeout: 10000 });
+      assert.equal(await fPage.locator('.lesson-card[data-lesson-id^="fsmq-"]').count(), 128, 'FSMQ filter shows all 128 course lessons');
+      assert.match(await fPage.locator('.lesson-card[data-lesson-id="fsmq-algebra-notation"]').innerText(), /FSMQ Level 3/i, 'FSMQ Level 3 label on card');
+      assert.match(await fPage.locator('.lesson-card[data-lesson-id="fsmq-algebra-notation"]').innerText(), /AL1/, 'spec code on FSMQ card');
+      assert.match(await fPage.locator('.lesson-card[data-lesson-id="fsmq-algebra-notation"]').innerText(), /Foundation/, 'Foundation difficulty on FSMQ card');
+      assert.match(await fPage.locator('.lesson-card[data-lesson-id="fsmq-data-sampling"]').innerText(), /Beyond 6993 · optional enrichment/, 'Beyond 6993 badge on optional lesson');
+      assert.match(await fPage.locator('.lesson-card[data-lesson-id="fsmq-hypothesis-testing-basics"]').innerText(), /Stretch/, 'Stretch difficulty on optional lesson');
+      await shot(fPage, '101-fsmq-library');
+      await fPage.locator('.lesson-card[data-lesson-id="fsmq-factorising-common-difference-squares"]').scrollIntoViewIfNeeded();
+      await click(fPage, '.lesson-card[data-lesson-id="fsmq-factorising-common-difference-squares"]');
+      await fPage.waitForSelector('.lesson-lock', { timeout: 12000 });
+      await waitText(fPage, 'Question 1 of 20');
+      assert.match(await fPage.locator('.ll-subject').innerText(), /FSMQ Level 3/i, 'FSMQ lock shows FSMQ Level 3');
+      assert.match(await fPage.locator('.ll-meta').innerText(), /AL4/, 'FSMQ lock shows spec point');
+      assert.match(await fPage.locator('.ll-meta').innerText(), /Foundation/, 'FSMQ lock shows difficulty');
+      await shot(fPage, '102-fsmq-lock');
+      await resize(fApp, 320, 700);
+      await fPage.waitForTimeout(350);
+      await noHorizontalOverflow(fPage, '320/fsmq-lock');
+      assert.deepEqual(fErrors, []);
+      await fApp.close();
+      const { app: f2App, page: f2Page, errors: f2Errors } = await launch({ seed: true });
+      try {
+        await waitText(f2Page, 'An Inspector Calls');
+        await click(f2Page, '[data-action="go"][data-view="planner"]');
+        await waitText(f2Page, 'Topic checklists');
+        await waitText(f2Page, 'FSMQ 6993');
+        await waitText(f2Page, 'FSMQ: algebra');
+        const fSnap = await f2Page.evaluate(async () => await window.ontask.getSnapshot());
+        const fBlocks = fSnap.derived.planner.blocks.filter(b => b.kind === 'exam' && b.subject === 'maths' && /^fsmq-/.test(b.topicId || ''));
+        assert.ok(fBlocks.length >= 7, 'FSMQ blocks scheduled, got ' + fBlocks.length);
+        assert.ok(fBlocks.every(b => /^fsmq-/.test(b.resource.lessonId || '')), 'every planned FSMQ block opens an FSMQ course lesson');
+        assert.ok(fBlocks.every(b => /FSMQ Additional Maths 6993/.test(b.checklistNote || '')), 'every FSMQ block shows its checklist note');
+        const block = fBlocks.find(b => b.topicId === 'fsmq-algebra') || fBlocks[0];
+        await f2Page.locator('[data-action="plannerStartBlock"][data-block-id="' + block.id + '"]').scrollIntoViewIfNeeded();
+        await click(f2Page, '[data-action="plannerStartBlock"][data-block-id="' + block.id + '"]');
+        await f2Page.waitForSelector('.lesson-lock', { timeout: 12000 });
+        await waitText(f2Page, 'Question 1 of 20');
+        const fActive = await f2Page.evaluate(async () => await window.ontask.getSnapshot());
+        assert.equal(fActive.activeLesson.lesson.id, block.resource.lessonId, 'planner FSMQ block opened the exact FSMQ lesson');
+        assert.match(await f2Page.locator('.ll-meta').innerText(), /AL\d+|EN\d+|CG\d+|PT\d+|CA\d+|NM\d+|EL\d+/, 'FSMQ lock shows spec point');
+        assert.match(await f2Page.locator('.ll-meta').innerText(), /Foundation|Core|Stretch/, 'FSMQ lock shows difficulty');
+        await shot(f2Page, '103-fsmq-planner-lock');
+        assert.deepEqual(f2Errors, []);
+      } finally { await f2App.close(); }
+    } finally { try { await fApp.close(); } catch (e) {} }
   });
 
   await test('whiteboard: draw ink on the local page, recognise handwriting, edit misread words, send ink to Freebuff, mark point by point and save History', async () => {

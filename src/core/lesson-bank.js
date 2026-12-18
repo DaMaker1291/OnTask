@@ -24,6 +24,7 @@
       require('./lessons/spanish-course'),
       require('./lessons/physics-course'),
       require('./lessons/chemistry-course'),
+      require('./lessons/fsmq-course'),
       require('./lessons/religious-studies'),
       require('./lessons/economics'),
       require('./lessons/business'),
@@ -51,12 +52,12 @@
   const LEVEL_LABELS = { KS3: 'KS3', GCSE: 'GCSE', A: 'A level' };
   const LEVEL_ALIASES = { KS3: ['ks3', 'key stage 3', 'year 7', 'year 8', 'year 9'], GCSE: ['gcse', 'key stage 4', 'year 10', 'year 11', 'igcse'], A: ['a level', 'a-level', 'alevel', 'a2', 'as level', 'as-level', 'bmo1', 'bmo', 'olympiad', 'year 12', 'year 13'] };
   const CATEGORY_LABELS = {
-    maths: 'Maths', sciences: 'Sciences', physics: 'Physics', chemistry: 'Chemistry', biology: 'Biology', english: 'English', 'english-language': 'English Language', 'english-literature': 'English Literature',
+    maths: 'Maths', fsmq: 'FSMQ Additional Maths', sciences: 'Sciences', physics: 'Physics', chemistry: 'Chemistry', biology: 'Biology', english: 'English', 'english-language': 'English Language', 'english-literature': 'English Literature',
     history: 'History', geography: 'Geography', computing: 'Computing', 'computer-science': 'Computer Science', languages: 'Languages', spanish: 'Spanish', french: 'French',
     'religious-studies': 'Religious Studies', economics: 'Economics', business: 'Business Studies', psychology: 'Psychology', sociology: 'Sociology', music: 'Music', art: 'Art', custom: 'Class lessons', 'study-skills': 'Study Skills'
   };
-  const CATEGORY_ORDER = ['maths', 'physics', 'chemistry', 'biology', 'sciences', 'english-language', 'english-literature', 'english', 'history', 'geography', 'computer-science', 'computing', 'spanish', 'french', 'languages', 'religious-studies', 'economics', 'business', 'psychology', 'sociology', 'music', 'art', 'study-skills', 'custom'];
-  const SUBJECT_LABELS = ['Mathematics', 'Physics', 'Chemistry', 'Biology', 'English Language', 'English Literature', 'History', 'Geography', 'Computer Science', 'Spanish', 'French', 'Religious Studies', 'Economics', 'Business Studies', 'Psychology', 'Sociology', 'Music', 'Art'];
+  const CATEGORY_ORDER = ['maths', 'fsmq', 'physics', 'chemistry', 'biology', 'sciences', 'english-language', 'english-literature', 'english', 'history', 'geography', 'computer-science', 'computing', 'spanish', 'french', 'languages', 'religious-studies', 'economics', 'business', 'psychology', 'sociology', 'music', 'art', 'study-skills', 'custom'];
+  const SUBJECT_LABELS = ['Mathematics', 'FSMQ Additional Maths', 'Physics', 'Chemistry', 'Biology', 'English Language', 'English Literature', 'History', 'Geography', 'Computer Science', 'Spanish', 'French', 'Religious Studies', 'Economics', 'Business Studies', 'Psychology', 'Sociology', 'Music', 'Art'];
 
   const LESSONS = [];
   const BY_ID = {};

@@ -1315,11 +1315,15 @@ button.plan-title:hover { color: var(--accent-strong); }
 .lesson-card-level, .lesson-card-source { font-size: 10.5px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; padding: 3px 8px; border-radius: 999px; background: var(--accent-soft); color: var(--accent-strong); }
 .lesson-card-meta { font-size: 10.5px; font-weight: 700; letter-spacing: .04em; padding: 3px 8px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface-2); color: var(--ink-2); }
 .lesson-card-meta.is-spec { color: var(--accent-strong); }
+.lesson-card-meta.is-diff { color: var(--accent-strong); border-color: var(--accent); }
+.lesson-card-meta.is-beyond { background: var(--amber-bg); color: var(--amber); }
 .lesson-card-meta.is-trial, .lesson-card-meta.is-core { background: var(--accent-soft); color: var(--accent-strong); }
 .lesson-card-meta.is-summer, .lesson-card-meta.is-ext { background: var(--amber-bg); color: var(--amber); }
 .ll-meta { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .ll-meta-chip { display: inline-flex; align-items: center; font-size: 11.5px; font-weight: 700; padding: 4px 9px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface-2); color: var(--ink-2); }
 .ll-meta-chip.is-spec { color: var(--accent-strong); }
+.ll-meta-chip.is-diff { color: var(--accent-strong); border-color: var(--accent); }
+.ll-meta-chip.is-beyond { background: var(--amber-bg); color: var(--amber); }
 .ll-meta-chip.is-trial, .ll-meta-chip.is-core { background: var(--accent-soft); color: var(--accent-strong); }
 .ll-meta-chip.is-summer, .ll-meta-chip.is-ext { background: var(--amber-bg); color: var(--amber); }
 .lesson-card-source { background: var(--amber-bg); color: var(--amber); }

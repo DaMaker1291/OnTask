@@ -394,6 +394,14 @@
     };
     const specPoint = str(l.specPoint || l.spec || '', 80);
     if (specPoint) { lesson.specPoint = specPoint; lesson.spec = specPoint; }
+    const levelLabel = str(l.levelLabel || '', 80);
+    if (levelLabel) lesson.levelLabel = levelLabel;
+    const difficulty = ['Foundation', 'Core', 'Stretch'].includes(l.difficulty) ? l.difficulty : '';
+    if (difficulty) { lesson.difficulty = difficulty; lesson.difficultyLabel = str(l.difficultyLabel || difficulty, 40); }
+    if (typeof l.beyond === 'boolean') {
+      lesson.beyond = l.beyond;
+      lesson.beyondNote = str(l.beyondNote || '', 120);
+    }
     if (typeof l.trial === 'boolean') {
       lesson.trial = l.trial;
       lesson.examWindow = str(l.examWindow || (l.trial ? 'January trial' : 'Summer exams'), 80);
