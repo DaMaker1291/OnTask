@@ -22,6 +22,7 @@ const { MacAdapter, NullAdapter, TestAdapter } = require('./mac-adapter');
 const guard = require('./guard');
 const { shouldBlockShortcut } = require('./shortcuts');
 const { buildSeed } = require('../core/seed');
+const whiteboardServer = require('./whiteboard-server');
 
 let win = null;
 let tray = null;
@@ -31,6 +32,7 @@ let lockKind = 'focus';
 let normalBounds = null;
 let serviceStarted = false;
 let studySession = null;
+let wbServer = null;
 
 if (!TEST_MODE) {
   const gotLock = app.requestSingleInstanceLock();
@@ -251,6 +253,17 @@ function registerIpc() {
     const a = Array.isArray(args) ? args : [];
     try {
       if (method === 'getSnapshot') return { ok: true, value: service.getSnapshot() };
+      if (method === 'whiteboardInfo') {
+        if (!wbServer) throw new Error('The local whiteboard is not ready yet.');
+        return { ok: true, value: { url: wbServer.url, lanUrls: wbServer.lanUrls, urls: wbServer.urls } };
+      }
+      if (method === 'copyInk') {
+        const payload = a[0] || {};
+        const img = payload.image && /^data:image\//.test(String(payload.image)) ? nativeImage.createFromDataURL(String(payload.image)) : null;
+        if (img && !img.isEmpty()) clipboard.write({ text: String(payload.text == null ? '' : payload.text).slice(0, 4000), image: img });
+        else clipboard.writeText(String(payload.text == null ? '' : payload.text).slice(0, 4000));
+        return { ok: true, value: { copied: true, image: !!(img && !img.isEmpty()) } };
+      }
       if (method === 'exportPack') {
         const kind = a[0];
         const pack = service.exportPack(kind);
@@ -351,6 +364,15 @@ app.whenReady().then(() => {
   });
   setupStudyWeb();
   registerIpc();
+  (async () => {
+    try {
+      wbServer = await whiteboardServer.start({
+        port: process.env.ONTASK_WHITEBOARD_PORT ? Number(process.env.ONTASK_WHITEBOARD_PORT) : 0,
+        onSubmit: (payload) => { if (win && !win.isDestroyed()) win.webContents.send('ontask:whiteboard', payload); }
+      });
+      if (wbServer) console.log('[ontask] local whiteboard on port ' + wbServer.port);
+    } catch (err) { console.error('[ontask] whiteboard server:', err && err.message); }
+  })();
   createWindow();
 
   if (!TEST_MODE) {
@@ -397,5 +419,6 @@ app.on('window-all-closed', () => {
 
 app.on('will-quit', () => {
   if (service) service._stopTimer();
+  if (wbServer) { try { wbServer.close(); } catch (e) {} wbServer = null; }
   destroyTray();
 });

@@ -611,6 +611,57 @@ function freebuffHandoffHtml(payload, where) {
   const status = h ? '<div class="ll-freebuff-status" data-freebuff-status="' + attr(where) + '" role="status">' + esc(h.opened ? 'Ready message copied and Freebuff opened. Paste it there.' : 'Ready message copied for Freebuff. Open Freebuff and paste it.') + '</div>' : '<div class="ll-freebuff-status" data-freebuff-status="' + attr(where) + '" role="status" hidden></div>';
   return '<div class="ll-freebuff' + (where === 'mock' ? ' mock-freebuff' : '') + '"><button type="button" class="btn btn-secondary btn-sm ll-freebuff-btn' + (where === 'mock' ? ' mock-freebuff-btn' : '') + '" data-action="askFreebuff" data-bundle-id="com.freebuff.app">' + icon('spark', 14) + 'Ask Freebuff (lock stays on)</button><p class="ll-freebuff-note">Copies a ready message with this ' + (where === 'mock' ? 'paper and question' : 'lesson title, step and question') + ', then opens Freebuff. Freebuff stays allowed during the lock.</p>' + status + '</div>';
 }
+/* ---------- whiteboard answer modal (Round 10) ---------- */
+function whiteboardGapText() { return (window.OnTaskWhiteboard && window.OnTaskWhiteboard.GAP) || 'OnTask cannot read handwriting offline with enough accuracy in this build. It will not guess a mark from ink. Type the answer you wrote to mark it.'; }
+function whiteboardDynamicHtml() {
+  const wb = UI.whiteboard; if (!wb || !wb.open) return '';
+  const rec = wb.result && wb.result.record;
+  let status = '';
+  if (wb.ink && wb.ink.image) {
+    status = '<div class="wb-ink-saved"><p class="eyebrow">' + icon('check', 14) + ' Ink saved from the whiteboard</p><img class="wb-ink-img" alt="Your handwritten whiteboard answer" src="' + attr(wb.ink.image) + '"><p class="form-hint">' + (wb.ink.strokes || 0) + ' ink stroke' + ((wb.ink.strokes || 0) === 1 ? '' : 's') + ' captured. This image is kept with your marked answer.</p></div>';
+  } else {
+    status = '<p class="wb-wait">' + icon('book', 14) + ' Write with a pen, mouse or trackpad on the whiteboard, then press <strong>Done</strong>. When Done saves the ink, it appears here for typing or sending to Freebuff.</p>';
+  }
+  const gap = '<div class="wb-gap" role="note"><strong>' + icon('lock', 14) + ' Offline handwriting reading is not available.</strong><p>' + esc(whiteboardGapText()) + '</p></div>';
+  const fallback = '<form class="wb-fallback" data-form="whiteboardMark" novalidate><div class="field"><label for="wb-typed">Type the answer you wrote</label><textarea class="textarea" id="wb-typed" name="answer" rows="5" maxlength="6000" placeholder="Type what you wrote on the whiteboard. OnTask marks this typed answer against the mark scheme, point by point." data-input="whiteboardTyped">' + esc(wb.typed || '') + '</textarea><p class="form-hint">This is the working fallback. OnTask never guesses a mark from ink. You can also send the ink image to Freebuff.</p></div><p class="form-error" role="alert" hidden></p><div class="wb-fallback-actions"><button type="submit" class="btn btn-primary btn-lg">' + icon('check', 18) + ' Mark typed answer</button><button type="button" class="btn btn-secondary btn-lg wb-freebuff-btn" data-action="whiteboardFreebuff"' + (wb.ink && wb.ink.image ? '' : ' disabled') + '>' + icon('spark', 16) + ' Send ink image to Freebuff</button></div>' + (wb.freebuff ? '<p class="wb-freebuff-status" role="status">' + esc(wb.freebuff) + '</p>' : '') + '</form>';
+  let result = '';
+  if (rec) {
+    const pts = (rec.points || []).map(p => '<li class="' + (p.earned ? 'is-earned' : 'is-missed') + '">' + (p.earned ? icon('check', 14) : icon('x', 14)) + '<span>' + esc(p.label) + '</span><span class="wb-point-mark">' + (p.earned ? 'earned' : 'missing') + (p.marks ? ' · ' + p.marks : '') + '</span></li>').join('');
+    const missing = (rec.missingPoints && rec.missingPoints.length) ? '<div class="wb-missing"><h4>Missing mark-scheme points</h4><ul>' + rec.missingPoints.map(m => '<li>' + esc(m) + '</li>').join('') + '</ul></div>' : '';
+    const teach = (rec.missingPoints && rec.missingPoints.length) ? '<div class="wb-teach"><p class="eyebrow">' + icon('book', 14) + ' Teach the missing points</p><ul>' + rec.missingPoints.map(m => '<li><strong>' + esc(m) + '</strong><span>Include this point clearly in a full-mark answer.</span></li>').join('') + '</ul>' + (rec.model ? '<p class="wb-model"><strong>Model answer:</strong> ' + nl2br(rec.model) + '</p>' : '') + (rec.reteach ? '<p class="wb-reteach">' + nl2br(rec.reteach) + '</p>' : '') + '<button type="button" class="btn btn-primary btn-lg" data-action="whiteboardRetry">' + icon('rotate', 17) + ' Try this question again</button></div>' : '<p class="wb-full-marks">' + icon('spark', 15) + ' Every mark-scheme point earned.</p>';
+    result = '<div class="wb-result" data-wb-result><div class="wb-result-head"><p class="eyebrow">' + icon('check', 15) + ' Marked against the mark scheme</p><h3 class="wb-result-score">' + (rec.awarded || 0) + ' / ' + (rec.total || 0) + ' marks</h3><p class="wb-result-sum">' + esc(rec.summary || '') + '</p></div>' + (pts ? '<ul class="wb-points">' + pts + '</ul>' : '') + missing + (rec.why ? '<p class="wb-feedback">' + nl2br(rec.why) + '</p>' : '') + teach + '<div class="wb-result-actions"><button type="button" class="btn btn-secondary" data-action="whiteboardClose">Close whiteboard</button></div><p class="wb-result-method">' + (rec.ink && rec.ink.provided ? 'Ink attached. ' : '') + 'Marked from the typed fallback; offline handwriting reading is not available in this build.</p></div>';
+  }
+  return status + gap + result + fallback;
+}
+function renderWhiteboardDynamic() {
+  const box = document.getElementById('whiteboard-dynamic');
+  if (box) box.innerHTML = whiteboardDynamicHtml();
+}
+function refreshWhiteboard() {
+  if (!S.snap) return;
+  if (S.snap.flags && S.snap.flags.phase !== 'idle' && S.snap.flags.phase !== 'recall') renderLock();
+  else { renderApp(); }
+}
+function whiteboardPanelHtml() {
+  const wb = UI.whiteboard; if (!wb || !wb.open) return '';
+  const lan = (wb.lanUrls || []).join('  ·  ');
+  return '<div class="wb-overlay" data-wb-overlay><div class="wb-panel" role="dialog" aria-modal="true" aria-label="Write your answer on the whiteboard">' +
+    '<header class="wb-head"><div><p class="eyebrow">' + icon('spark', 14) + ' Whiteboard answer</p><h2 class="wb-title">Write your answer</h2><p class="wb-prompt">' + esc((wb.title ? wb.title + ' · ' : '') + (wb.prompt || '')) + '</p></div><button type="button" class="btn btn-secondary wb-close-btn" data-action="whiteboardClose" aria-label="Close whiteboard">' + icon('x', 16) + ' Close</button></header>' +
+    '<div class="wb-body"><div class="wb-board-col"><div class="wb-wifi" role="note">' + icon('week', 14) + '<div><strong>Use a pen on the Surface over Wi-Fi.</strong><span>On the Mac this page is also shown below. On the Surface open: </span><code class="wb-url">' + esc(lan || 'same Wi-Fi address is not available; use the whiteboard below') + '</code><span>Serve locally from this Mac. No Vercel or internet needed.</span></div></div>' +
+    '<iframe id="whiteboard-frame" class="wb-frame" src="' + attr(wb.frameUrl) + '" title="OnTask local whiteboard — pen, eraser, undo, clear, done"></iframe></div>' +
+    '<div class="wb-side" id="whiteboard-dynamic">' + whiteboardDynamicHtml() + '</div></div></div></div>';
+}
+
+function lockPlannerStripHtml() {
+  const d = S.snap && S.snap.derived; const t = d && d.plannerToday; if (!t) return '';
+  const exam = (t.exams || []).find(e => !e.passed);
+  const comp = (t.competitions || []).find(c => !c.passed);
+  const next = t.next;
+  return '<div class="ll-planner-strip" aria-label="Trial Revision Planner inside the lock">' + icon('target', 13) +
+    '<span class="ll-ps-next"><strong>Next block:</strong> ' + esc(next ? next.title : 'none left today') + '</span>' +
+    (exam ? '<span>' + esc(exam.title) + ': ' + (exam.daysUntil <= 0 ? 'today' : 'in ' + exam.daysUntil + ' days') + '</span>' : '') +
+    (comp ? '<span>' + esc(comp.title) + ': ' + (comp.daysUntil <= 0 ? 'today' : 'in ' + comp.daysUntil + ' days') + '</span>' : '') + '</div>';
+}
 function mockLockHtml() {
   const payload = S.snap.activeLesson, view = payload && payload.view;
   if (!view) return '<div class="lesson-lock mock-lock"><div class="ll-wrap"><p class="ll-loading">Opening your mock paper…</p></div></div>';
@@ -654,14 +705,16 @@ function mockLockHtml() {
       '<p class="eyebrow">' + icon('target', 15) + ' Question ' + num + ' of ' + total + ' · ' + (current.marks || 1) + ' mark' + ((current.marks || 1) === 1 ? '' : 's') + (current.topicTitle ? ' · ' + esc(current.topicTitle) : '') + '</p>' +
       '<h1 class="ll-heading" id="ll-heading">' + esc(view.title || 'Mock paper') + '</h1>' +
       '<div class="ll-question-prompt">' + nl2br(current.prompt || '') + '</div>' +
-      '<form class="ll-answer-form mock-answer-form" data-form="mockAnswer" novalidate>' + fields + '<p class="form-error" role="alert" hidden></p><div class="ll-actions"><button type="submit" class="btn btn-primary btn-lg">Submit answer ' + icon('arrowRight', 18) + '</button><span class="form-hint">You can submit each answer once. The paper is saved to History when it ends.</span></div></form></section>';
+      '<form class="ll-answer-form mock-answer-form" data-form="mockAnswer" novalidate>' + fields + '<p class="form-error" role="alert" hidden></p><div class="ll-actions"><button type="submit" class="btn btn-primary btn-lg">Submit answer ' + icon('arrowRight', 18) + '</button><button type="button" class="btn btn-secondary btn-lg wb-open-btn" data-action="whiteboardOpen">' + icon('book', 17) + ' Write your answer</button><span class="form-hint">You can submit each answer once. The paper is saved to History when it ends.</span></div></form></section>';
   }
   return '<div class="lesson-lock mock-lock"><div class="ll-wrap">' +
     '<div class="ll-head"><div class="ll-head-copy"><p class="ll-subject">' + esc(trackLabel) + ' mock paper · ' + esc(view.paperCode || '') + ' · ' + esc(view.format || '') + '</p><h2 class="ll-title">' + esc(view.title || 'Mock paper') + '</h2></div><div class="ll-step-count" aria-live="polite"><strong>Question ' + num + ' of ' + total + '</strong><span>' + (view.submittedCount || 0) + ' submitted · ' + (view.marksTotal || 0) + ' marks</span></div></div>' +
+    lockPlannerStripHtml() +
     '<div class="mock-topbar"><div class="ll-path-wrap"><div class="ll-path" role="img" aria-label="Mock paper progress: question ' + num + ' of ' + total + '">' + path + '</div><div class="ll-progress" aria-hidden="true"><span style="width:' + pct + '%"></span></div></div>' + timer + '</div>' +
     lockSlotHtml() + freebuffHandoffHtml(payload, 'mock') +
     '<main class="ll-main">' + qbody + '</main>' +
     '<footer class="ll-foot"><span>' + icon('lock', 13) + 'Other apps are closed. Only OnTask and Freebuff are allowed while this mock paper runs.</span><button type="button" class="ll-end-link mock-end-link" data-action="mockFinish">Finish paper and see report</button></footer>' +
+    '<div id="whiteboard-root">' + whiteboardPanelHtml() + '</div>' +
     '</div></div>';
 }
 function lessonLockHtml() {
@@ -692,7 +745,7 @@ function lessonLockHtml() {
       (view.reminder && view.tries > 0 ? '<div class="ll-reteach ll-inline-reteach"><p class="eyebrow">' + icon('rotate', 15) + ' Let us try it a different way</p><p>' + nl2br(view.reminder) + '</p></div>' : '') +
       '<div class="ll-question-prompt">' + nl2br(q.prompt) + '</div>' +
       '<form class="ll-answer-form" data-form="lessonAnswer" novalidate>' + lessonQuestionHtml(q, isFinal, view.tries) +
-      '<p class="form-error" role="alert" hidden></p><div class="ll-actions"><button type="submit" class="btn btn-primary btn-lg">' + (isFinal ? 'Check final answer' : 'Check answer') + ' ' + icon('arrowRight', 18) + '</button><span class="form-hint">OnTask marks your answer. There is no “I got it right” button.</span></div></form></section>';
+      '<p class="form-error" role="alert" hidden></p><div class="ll-actions"><button type="submit" class="btn btn-primary btn-lg">' + (isFinal ? 'Check final answer' : 'Check answer') + ' ' + icon('arrowRight', 18) + '</button><button type="button" class="btn btn-secondary btn-lg wb-open-btn" data-action="whiteboardOpen">' + icon('book', 17) + ' Write your answer</button><span class="form-hint">OnTask marks your answer. There is no “I got it right” button.</span></div></form></section>';
   } else if ((stage === 'feedback' || stage === 'finalFeedback') && view.lastFeedback) {
     section = lessonFeedbackHtml(lesson, view, session, isFinal);
   } else if (stage === 'recap') {
@@ -715,12 +768,14 @@ function lessonLockHtml() {
   return '<div class="lesson-lock"><div class="ll-wrap">' +
     '<header class="ll-top"><div class="ll-brand">' + logoMark(30) + '<span class="ll-brand-name">OnTask</span><span class="ll-tag">Lesson Lock</span></div><div class="ll-top-meta"><span class="ll-only">' + icon('lock', 14) + 'OnTask + Freebuff only</span><button type="button" class="ll-freebuff" data-action="openAllowedApp" data-bundle-id="com.freebuff.app">' + icon('spark', 14) + 'Open Freebuff</button></div></header>' +
     '<div class="ll-head"><div class="ll-head-copy"><p class="ll-subject">' + subjectLine + '</p><h2 class="ll-title">' + esc(lesson.title) + '</h2></div><div class="ll-step-count" aria-live="polite"><strong>Step ' + num + ' of ' + total + '</strong><span>' + esc(view.stageLabel || '') + '</span></div></div>' +
+    lockPlannerStripHtml() +
     '<div class="ll-path-wrap"><div class="ll-path" role="img" aria-label="Lesson progress: step ' + num + ' of ' + total + '">' + path + '</div><div class="ll-progress" aria-hidden="true"><span style="width:' + pct + '%"></span></div></div>' +
     lessonAskHtml(payload) +
     lockSlotHtml() +
     (lesson.source === 'generated' && lesson.accuracyNote ? '<p class="ll-gen-note" role="note">' + icon('spark', 13) + '<span>' + esc(lesson.accuracyNote) + '</span></p>' : '') +
     '<main class="ll-main">' + section + '</main>' +
     '<footer class="ll-foot"><span>' + icon('lock', 13) + 'Other apps are closed. Only OnTask and Freebuff are allowed while this lesson runs.</span><button type="button" class="ll-end-link" data-action="lockOpenHelp">End lesson early' + (view.stage === 'done' ? ' / unlock' : ' (unlock code needed)') + '</button></footer>' +
+    '<div id="whiteboard-root">' + whiteboardPanelHtml() + '</div>' +
     '</div></div>';
 }
 function focusLessonLock() {
@@ -908,6 +963,71 @@ async function startLessonNow(input, btn) {
 const actions = {
   go(btn) { UI.view = btn.dataset.view; closeAllOverlays(); renderApp(); const main = document.getElementById('main'); if (main) { try { main.focus({ preventScroll: true }); } catch (e) {} } },
   goToday() { UI.view = 'today'; closeAllOverlays(); renderApp(); },
+  plannerWeek(btn) { UI.plannerWeek = btn.dataset.week === 'B' ? 'B' : 'A'; renderApp(); },
+  plannerReset() { UI.plannerWeek = 'A'; renderApp(); },
+  async plannerTopic(btn) {
+    try { await api.togglePlannerTopic(btn.dataset.subject, btn.dataset.topic); await syncSnapshot(); }
+    catch (e) { toast(errText(e), 'error'); }
+  },
+  async plannerDone(btn) {
+    try { await api.completePlannerBlock(btn.dataset.blockId); await syncSnapshot(); toast('Block marked done.'); }
+    catch (e) { toast(errText(e), 'error'); }
+  },
+  async plannerMiss(btn) {
+    try { await api.missPlannerBlock(btn.dataset.blockId); await syncSnapshot(); toast('Missed block moved to the next free slot within 3 days.'); }
+    catch (e) { toast(errText(e), 'error'); }
+  },
+  async plannerStartBlock(btn) {
+    const P = window.OnTaskPlanner, d = S.snap.derived;
+    const block = ((d.planner && d.planner.blocks) || []).find(b => b.id === btn.dataset.blockId);
+    if (!block) { toast('That block was not found. Refresh the planner.', 'error'); return; }
+    const r = block.resource || {};
+    try {
+      if (r.type === 'paper' && r.paperId) {
+        busyButton(btn, true, 'Opening paper…');
+        closeAllOverlays(); UI.mockReportId = null; UI.freebuffHandoff = null;
+        await api.startMockPaper({ paperId: r.paperId });
+        await syncSnapshot();
+        return;
+      }
+      if (r.type === 'lesson' && r.lessonId) {
+        await startLessonNow({ lessonId: r.lessonId, level: (block.subject === 'imo' || block.subject === 'icho') ? 'A' : 'GCSE' }, btn);
+        return;
+      }
+      await startLessonNow({ topic: r.topic || block.title, level: (block.subject === 'imo' || block.subject === 'icho') ? 'A' : 'GCSE', generate: true }, btn);
+    } catch (e) { busyButton(btn, false); toast(errText(e), 'error'); }
+  },
+  async whiteboardOpen(btn) {
+    try {
+      if (btn) busyButton(btn, true, 'Opening whiteboard…');
+      const info = await api.whiteboardInfo();
+      if (!info || !info.url) throw new Error('The local whiteboard server is not ready yet. Try again.');
+      const payload = S.snap.activeLesson;
+      const q = lessonAskQuestion(payload);
+      const session = 's' + Date.now() + Math.floor(Math.random() * 1e6);
+      const prompt = ((q.title || 'Question') + ': ' + (q.prompt || '')).slice(0, 160);
+      const frameUrl = info.url + '&session=' + encodeURIComponent(session) + '&prompt=' + encodeURIComponent(prompt);
+      UI.whiteboard = { open: true, frameUrl: frameUrl, lanUrls: info.lanUrls || [], session: session, prompt: q.prompt || '', title: q.title || '', ink: null, result: null, typed: '', freebuff: '' };
+      refreshWhiteboard();
+    } catch (e) { if (btn) busyButton(btn, false); toast(errText(e), 'error'); }
+  },
+  whiteboardClose() { UI.whiteboard = null; refreshWhiteboard(); },
+  whiteboardRetry() {
+    UI.whiteboard = null; refreshWhiteboard();
+    setTimeout(() => { const el = document.getElementById('lesson-answer') || document.getElementById('mock-answer'); if (el) { try { el.focus(); } catch (e) {} } }, 80);
+  },
+  async whiteboardFreebuff(btn) {
+    const wb = UI.whiteboard; if (!wb || !wb.ink || !wb.ink.image) { toast('Press Done on the whiteboard first.', 'error'); return; }
+    const q = lessonAskQuestion(S.snap.activeLesson);
+    const text = ['Hi Freebuff, please read my handwritten whiteboard answer and mark it point by point.', 'Lesson or paper: ' + (q.title || 'OnTask question'), 'Step or question: ' + (q.stepLabel || ''), '', 'Question: ' + (q.prompt || ''), '', 'The ink image is attached.'].join('\n');
+    try {
+      await api.copyInk({ image: wb.ink.image, text: text });
+      let opened = false;
+      try { const res = await api.openAllowedApp('com.freebuff.app'); opened = !(res && (res.blocked === true || res.ok === false)); } catch (e) { opened = false; }
+      wb.freebuff = opened ? 'Ink image and message copied and Freebuff opened. Paste, then ask Freebuff to mark it against the question.' : 'Ink image and message copied. Open Freebuff and paste it there.';
+      renderWhiteboardDynamic();
+    } catch (e) { if (btn) busyButton(btn, false); toast(errText(e), 'error'); }
+  },
   goProgress() { UI.view = 'progress'; closeAllOverlays(); renderApp(); },
   closeModal,
   weekPrev() { UI.view = 'week'; UI.weekOffset -= 1; renderApp(); },
@@ -1404,6 +1524,46 @@ const forms = {
     if (box) box.innerHTML = lessonAskResultHtml(result);
     if (input) input.value = query;
   },
+  async whiteboardMark(form) {
+    clearFormError(form);
+    const wb = UI.whiteboard; if (!wb || !wb.open) return;
+    const text = formVal(form, 'answer');
+    if (!String(text).trim()) { setFormError(form, 'Type the answer you wrote first. OnTask will not guess a mark from ink.'); return; }
+    wb.typed = String(text);
+    const btn = form.querySelector('button[type="submit"]');
+    if (btn) busyButton(btn, true, 'Marking…');
+    try {
+      const ink = wb.ink && wb.ink.image ? { image: wb.ink.image, strokes: wb.ink.strokes, width: wb.ink.width, height: wb.ink.height } : null;
+      const res = await api.markWhiteboard({ answerText: String(text), ink: ink });
+      if (!res || !res.ok || !res.marked) { if (btn) busyButton(btn, false); setFormError(form, (res && (res.gap || res.error)) || 'Could not mark that answer.'); return; }
+      wb.result = res;
+      await syncSnapshot();
+    } catch (e) { if (btn) busyButton(btn, false); setFormError(form, errText(e)); }
+  },
+  async plannerTimetable(form) {
+    clearFormError(form);
+    const P = window.OnTaskPlanner; if (!P) return;
+    const wk = formVal(form, 'week') === 'B' ? 'B' : 'A';
+    const cur = (S.snap.data.planner && S.snap.data.planner.timetable) || P.DEFAULT_TIMETABLE;
+    const tt = P.cloneTimetable(cur);
+    ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'].forEach(day => {
+      if (!tt[wk] || !tt[wk][day]) tt[wk][day] = {};
+      P.SLOT_TIMES.forEach(t => {
+        const el = form.elements[wk + '_' + day + '_' + t.key];
+        const raw = el ? String(el.value || '').trim() : '';
+        const old = tt[wk][day][t.key] || null;
+        if (!raw) tt[wk][day][t.key] = null;
+        else tt[wk][day][t.key] = { code: raw, subject: plannerCodeSubject(raw), room: old && String(old.code || '').toLowerCase() === raw.toLowerCase() ? (old.room || '') : '' };
+      });
+    });
+    const btn = form.querySelector('button[type="submit"]');
+    if (btn) busyButton(btn, true, 'Saving…');
+    try {
+      await api.savePlannerTimetable(tt);
+      await syncSnapshot();
+      toast('Timetable saved. The plan moved around your school lessons.');
+    } catch (e) { if (btn) busyButton(btn, false); setFormError(form, errText(e)); }
+  },
   async lessonAnswer(form) {
     clearFormError(form);
     const payload = S.snap.activeLesson;
@@ -1566,6 +1726,7 @@ const inputs = {
     if (box) box.innerHTML = lessonSearchHtml(el.value, UI.lessonLevel);
   },
   lessonAskDraft(el) { UI.lessonAskDraft = el.value; },
+  whiteboardTyped(el) { if (UI.whiteboard) UI.whiteboard.typed = el.value; },
   workText(el) { const id = el.dataset.taskId; if (!id) return; UI.workDraft[id] = el.value; persistDrafts(); },
   customMinutes(el) { const radio = el.closest('.duration-custom') && el.closest('.duration-custom').querySelector('input[type="radio"]'); if (radio) radio.checked = true; },
   duePreview(el) {
@@ -1587,7 +1748,7 @@ function handleState(snap) {
     const prevId = prev && prev.data.activeSession ? prev.data.activeSession.id : null;
     if (prevId !== activeId || (prev && prev.flags.phase === 'idle')) {
       closeAllOverlays(); UI.lockDialog = null; UI.lockDialogError = ''; UI.helpSaved = false; UI.studyWeb = { open: false, url: '', status: 'idle', message: '' };
-      UI.lessonAsk = null; UI.lessonAskDraft = ''; UI.freebuffHandoff = null;
+      UI.lessonAsk = null; UI.lessonAskDraft = ''; UI.freebuffHandoff = null; UI.whiteboard = null;
     }
     const askKey = lessonAskKey(snap.activeLesson);
     if (UI.lessonAsk && UI.lessonAsk.key !== askKey) { UI.lessonAsk = null; UI.lessonAskDraft = ''; }
@@ -1599,7 +1760,7 @@ function handleState(snap) {
   if (prev && prev.flags.phase !== 'idle' && snap.flags.phase === 'idle') {
     closeAllOverlays();
     UI.lockDialog = null; UI.studyWeb = { open: false, url: '', status: 'idle', message: '' };
-    UI.lessonAsk = null; UI.lessonAskDraft = ''; UI.freebuffHandoff = null;
+    UI.lessonAsk = null; UI.lessonAskDraft = ''; UI.freebuffHandoff = null; UI.whiteboard = null;
     if (snap.flags.summaryKind === 'mock') {
       const rec = ((snap.derived && snap.derived.mockHistory) || []).find(a => a.id === snap.flags.summaryId);
       if (rec && rec.track) UI.olympiadTrack = rec.track;
@@ -1642,6 +1803,7 @@ function handleKeydown(e) {
     // Escape never leaves a lesson. Only the unlock code gets out.
     e.preventDefault(); return;
   }
+  if (UI.whiteboard && UI.whiteboard.open && e.key === 'Escape') { e.preventDefault(); actions.whiteboardClose(); return; }
   if (e.key === 'Escape') {
     if (UI.lockDialog && S.snap && S.snap.flags.phase === 'locked') { e.preventDefault(); closeLockDialog(); return; }
     if (UI.review) { e.preventDefault(); closeReviewFromKeyboard(); return; }
@@ -1711,6 +1873,16 @@ async function boot() {
   renderApp();
   api.onState((snap) => { try { handleState(snap); } catch (e) { console.error(e); } });
   api.onTick((p) => { try { handleTick(p); } catch (e) { console.error(e); } });
+  if (api.onWhiteboard) api.onWhiteboard((payload) => {
+    try {
+      const wb = UI.whiteboard; if (!wb || !wb.open || !payload) return;
+      if (payload.session && wb.session && payload.session !== wb.session) return;
+      wb.ink = { image: payload.image, strokes: payload.strokes, width: payload.width, height: payload.height };
+      wb.result = null; wb.freebuff = '';
+      renderWhiteboardDynamic();
+      const ta = document.getElementById('wb-typed'); if (ta) { try { ta.focus(); } catch (e) {} }
+    } catch (e) { console.error(e); }
+  });
   try {
     const snap = await api.getSnapshot();
     handleState(snap);

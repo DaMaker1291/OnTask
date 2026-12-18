@@ -5,9 +5,9 @@
  * Works with the built-in bank and with custom teacher/parent lessons.
  */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('./lesson-bank'));
-  else root.OnTaskLesson = factory(root.OnTaskLessonBank);
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (bank) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./lesson-bank'), require('./teaching'));
+  else root.OnTaskLesson = factory(root.OnTaskLessonBank, root.OnTaskTeaching);
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (bank, Teaching) {
   'use strict';
 
   const LEVELS = bank ? bank.LEVELS : ['KS3', 'GCSE', 'A'];
@@ -102,17 +102,26 @@
     if (!out.why) out.why = out.type === 'written' ? 'Your answer covered the key points in the mark scheme.' : 'That matches the answer worked out in the lesson.';
     if (!out.reteach) out.reteach = 'Let us try that a different way. Go back to the worked example and take it one step at a time.';
     if (!out.display) out.display = displayAnswer(out);
+    if (q.misconceptionId) out.misconceptionId = str(q.misconceptionId, 80);
+    out.misconceptions = Array.isArray(q.misconceptions) ? q.misconceptions.slice(0, 6) : (q.misconceptionId ? [q.misconceptionId] : (Teaching ? Teaching.inferMisconceptions(out) : []));
+    if (q.similar && typeof q.similar === 'object') { try { out.similar = normalizeQuestion(q.similar, fallbackTitle); } catch (e) { out.similar = null; } }
     return out;
   }
 
   function normalizeStep(raw, i) {
     const s = raw || {};
-    return {
+    const q = normalizeQuestion(s.question, s.title);
+    const step = {
       title: str(s.title, 140) || ('Step ' + (i + 1)),
       teach: str(s.teach, 4000) || 'Read the idea carefully, then look at the worked example.',
       example: str(s.example, 5000),
-      question: normalizeQuestion(s.question, s.title)
+      question: q,
+      analogy: str(s.analogy, 1200), formal: str(s.formal, 2400),
+      faded: s.faded && typeof s.faded === 'object' ? s.faded : null,
+      flow: Array.isArray(s.flow) ? s.flow.map(function (x) { return str(x, 80); }).filter(Boolean).slice(0, 4) : null,
+      exampleReveal: Array.isArray(s.worked) ? s.worked : (Array.isArray(s.exampleReveal) ? s.exampleReveal : null)
     };
+    return step;
   }
 
   function cleanLesson(raw, opts) {
@@ -151,6 +160,14 @@
       createdAt: Number(l.createdAt) || 0,
       updatedAt: Number(l.updatedAt) || 0
     };
+    lesson.teachBack = Array.isArray(l.teachBack) ? l.teachBack.slice(0, 5) : [];
+    if (Teaching) {
+      lesson.steps.forEach(function (st) {
+        st.styles = Teaching.buildStyles(st, lesson);
+        st.worked = Teaching.workedLines(st, st.question);
+        st.faded = Teaching.buildFaded(st, st.question);
+      });
+    }
     if (lesson.source !== 'builtin') {
       if (!lesson.title || !String(l.title || '').trim()) throw new Error('Add a title for the lesson.');
       if (!steps.length) throw new Error('Add at least one teaching step.');
@@ -263,9 +280,20 @@
     const matches = scored.slice(0, 8);
     return { query: text, level: chosen, matches: matches, levelNote: explicit ? 'Level read from your topic: ' + levelLabel(explicit) + '.' : '' };
   }
+  let builtinCache = null;
+  const customCleanCache = typeof WeakMap === 'function' ? new WeakMap() : null;
   function allAvailableLessons(customLessons) {
-    const bankList = bank ? bank.allLessons().map(function (l) { return cleanLesson(l, { source: 'builtin' }); }) : [];
-    const custom = (Array.isArray(customLessons) ? customLessons : []).map(function (l) { try { return cleanLesson(l, { source: ['teacher', 'pack', 'generated', 'imported'].includes(l.source) ? l.source : 'teacher' }); } catch (e) { return null; } }).filter(Boolean);
+    if (!builtinCache) builtinCache = bank ? bank.allLessons().map(function (l) { return cleanLesson(l, { source: 'builtin' }); }) : [];
+    const bankList = builtinCache;
+    const custom = (Array.isArray(customLessons) ? customLessons : []).map(function (l) {
+      if (!l || typeof l !== 'object') return null;
+      if (customCleanCache && customCleanCache.has(l)) return customCleanCache.get(l);
+      try {
+        const c = cleanLesson(l, { source: ['teacher', 'pack', 'generated', 'imported'].includes(l.source) ? l.source : 'teacher' });
+        if (customCleanCache) customCleanCache.set(l, c);
+        return c;
+      } catch (e) { return null; }
+    }).filter(Boolean);
     const out = []; const seen = {};
     custom.concat(bankList).forEach(function (l) { if (!seen[l.id]) { seen[l.id] = true; out.push(l); } });
     return out;
@@ -307,7 +335,7 @@
       lastFeedback: null, lastReminder: '', attempts: [], results: [],
       firstTryCorrect: 0, questionsSeen: 0, questionsCompleted: 0, reteachCount: 0, hintsUsed: 0,
       locked: true, levelNote: str(o.levelNote, 300), requestedLevel: o.requestedLevel || lesson.level,
-      topicInput: str(o.topic, 200)
+      topicInput: str(o.topic, 200), retry: null, retryWrong: 0, diagnosisCount: 0, teachBack: null
     };
   }
 
@@ -373,54 +401,116 @@
     return prev[b.length];
   }
 
+  function diagnose(rawQuestion, raw, marked) {
+    if (!Teaching) return null;
+    try { return Teaching.diagnose(normalizeQuestion(rawQuestion), raw, marked); } catch (e) { return null; }
+  }
+  function teachBackCheck(lesson, raw) {
+    return Teaching ? Teaching.checkTeachBack(lesson, raw) : { ok: false, summary: 'Teach-back is not available.', pointsHit: [], pointsMissed: [], pointsTotal: 0, pointsNeeded: 1 };
+  }
   function submitAnswer(session, lesson, raw, now) {
     const t = nowMs(now);
     if (session.stage !== 'question' && session.stage !== 'final') throw new Error('There is no question to check right now.');
-    const isFinal = session.stage === 'final';
-    const q = isFinal ? lesson.finalCheck : (lesson.steps[session.stepIndex] ? lesson.steps[session.stepIndex].question : null);
+    const retry = session.retry && session.retry.question ? session.retry : null;
+    const isFinal = retry ? !!retry.final : session.stage === 'final';
+    const originalQ = isFinal ? lesson.finalCheck : (lesson.steps[session.stepIndex] ? lesson.steps[session.stepIndex].question : null);
+    const q = retry ? retry.question : originalQ;
     if (!q) throw new Error('That question was not found.');
     const marked = markAnswer(q, raw);
-    const attemptNo = (session.tries || 0) + 1;
-    const firstTry = attemptNo === 1;
+    const attemptNo = retry ? Math.max(1, session.tries || 1) : (session.tries || 0) + 1;
+    const firstTry = !retry && attemptNo === 1;
     const entry = {
       at: t, stepIndex: isFinal ? -1 : session.stepIndex, final: isFinal, attempt: attemptNo, type: q.type, correct: marked.correct,
-      firstTry: firstTry, given: str(raw, 2000), expected: str(marked.result.expected, 2000)
+      firstTry: firstTry, given: str(raw, 2000), expected: str(marked.result.expected, 2000), retry: !!retry, diagnosis: retry ? (retry.diagnosisId || '') : ''
     };
     session.attempts.push(entry);
-    if (firstTry) session.questionsSeen += 1;
+    if (!retry && firstTry) session.questionsSeen += 1;
+    if (retry) {
+      if (marked.correct) {
+        session.retryWrong = 0;
+        session.lastFeedback = {
+          correct: true, revealed: false, retrySolved: true, diagnosisId: retry.diagnosisId || '', attempt: attemptNo, firstTry: false,
+          why: q.why, expected: marked.result.expected, pointsHit: marked.result.pointsHit || [], pointsMissed: marked.result.pointsMissed || [], pointsTotal: marked.result.pointsTotal || 0, pointsNeeded: marked.result.pointsNeeded || 0,
+          summary: 'You fixed that mistake. Now re-check the original question.'
+        };
+        session.stage = isFinal ? 'finalFeedback' : 'feedback';
+      } else {
+        session.retryWrong = (session.retryWrong || 0) + 1;
+        const rule = Teaching ? Teaching.ruleById(retry.diagnosisId) : null;
+        const diag = (Teaching && retry.diagnosisId && rule) ? { id: rule.id, label: rule.label, diagnosis: rule.diagnosis, mini: rule.mini } : diagnose(q, raw, marked);
+        if (session.retryWrong >= 2) {
+          session.questionsCompleted += 1;
+          session.retry = null; session.retryWrong = 0; session.tries = 0; session.lastReminder = '';
+          session.lastFeedback = {
+            correct: false, revealed: true, attempt: attemptNo, firstTry: false, why: originalQ ? originalQ.why : q.why, reteach: diag ? diag.mini : (q.reteach || ''),
+            expected: originalQ ? displayAnswer(originalQ) : marked.result.expected, diagnosis: diag || null,
+            pointsHit: marked.result.pointsHit || [], pointsMissed: marked.result.pointsMissed || [], pointsTotal: marked.result.pointsTotal || 0, pointsNeeded: marked.result.pointsNeeded || 0,
+            summary: 'Here is the answer and why it works.'
+          };
+          session.stage = isFinal ? 'finalFeedback' : 'feedback';
+        } else {
+          session.lastReminder = diag ? diag.mini : (q.reteach || '');
+          session.lastFeedback = {
+            correct: false, revealed: false, attempt: attemptNo, firstTry: false, why: q.why, reteach: diag ? diag.mini : (q.reteach || ''), expected: '',
+            diagnosis: diag || null, retryStillWrong: true,
+            pointsHit: marked.result.pointsHit || [], pointsMissed: marked.result.pointsMissed || [], pointsTotal: marked.result.pointsTotal || 0, pointsNeeded: marked.result.pointsNeeded || 0,
+            summary: diag ? 'Not quite again — ' + diag.label.toLowerCase() + '.' : 'Not quite yet.'
+          };
+          session.stage = isFinal ? 'finalFeedback' : 'feedback';
+        }
+      }
+      return session.lastFeedback;
+    }
     if (marked.correct) {
       if (firstTry) session.firstTryCorrect += 1;
       session.questionsCompleted += 1;
+      session.retry = null; session.retryWrong = 0;
       session.tries = 0;
       session.lastReminder = '';
       session.lastFeedback = {
         correct: true, revealed: false, attempt: attemptNo, firstTry: firstTry, why: q.why, expected: marked.result.expected,
         pointsHit: marked.result.pointsHit || [], pointsMissed: marked.result.pointsMissed || [], pointsTotal: marked.result.pointsTotal || 0, pointsNeeded: marked.result.pointsNeeded || 0,
-        summary: marked.result.summary || 'Correct.'
+        summary: marked.result.summary || (session.tries > 0 || !firstTry ? 'Correct.' : 'Correct.')
       };
       session.stage = isFinal ? 'finalFeedback' : 'feedback';
     } else if (attemptNo >= MAX_TRIES) {
       session.questionsCompleted += 1;
+      session.retry = null; session.retryWrong = 0;
       session.tries = 0;
       session.lastReminder = '';
+      const diag = diagnose(q, raw, marked);
       session.lastFeedback = {
         correct: false, revealed: true, attempt: attemptNo, firstTry: firstTry, why: q.why, reteach: q.reteach, expected: marked.result.expected,
-        pointsHit: marked.result.pointsHit || [], pointsMissed: marked.result.pointsMissed || [], pointsTotal: marked.result.pointsTotal || 0, pointsNeeded: marked.result.pointsNeeded || 0,
+        diagnosis: diag || null, pointsHit: marked.result.pointsHit || [], pointsMissed: marked.result.pointsMissed || [], pointsTotal: marked.result.pointsTotal || 0, pointsNeeded: marked.result.pointsNeeded || 0,
         summary: 'Here is the answer and why it works.'
       };
       session.stage = isFinal ? 'finalFeedback' : 'feedback';
     } else {
       session.tries = attemptNo;
       session.reteachCount += 1;
-      session.lastReminder = q.reteach;
+      const diag = diagnose(q, raw, marked);
+      let similar = null;
+      if (diag && diag.similar) {
+        try { similar = normalizeQuestion(diag.similar, q.prompt); } catch (e) { similar = null; }
+      }
+      if (similar) {
+        session.retry = { question: similar, stepIndex: isFinal ? -1 : session.stepIndex, final: isFinal, diagnosisId: diag.id };
+        session.retryWrong = 0;
+        session.diagnosisCount = (session.diagnosisCount || 0) + 1;
+        entry.diagnosis = diag.id;
+      }
+      session.lastReminder = diag ? (diag.mini || q.reteach) : q.reteach;
       session.lastFeedback = {
-        correct: false, revealed: false, attempt: attemptNo, firstTry: firstTry, why: q.why, reteach: q.reteach, expected: '',
+        correct: false, revealed: false, attempt: attemptNo, firstTry: firstTry, why: q.why,
+        reteach: diag ? (diag.mini || q.reteach) : q.reteach, expected: '',
+        diagnosis: diag ? { id: diag.id, label: diag.label, diagnosis: diag.diagnosis, mini: diag.mini } : null,
+        retryNext: !!similar,
         pointsHit: marked.result.pointsHit || [], pointsMissed: marked.result.pointsMissed || [], pointsTotal: marked.result.pointsTotal || 0, pointsNeeded: marked.result.pointsNeeded || 0,
-        nearMiss: !!marked.nearMiss, summary: marked.result.summary || 'Not quite yet.'
+        nearMiss: !!marked.nearMiss, summary: diag ? 'Not quite — ' + diag.label.toLowerCase() + '.' : (marked.result.summary || 'Not quite yet.')
       };
       session.stage = isFinal ? 'finalFeedback' : 'feedback';
     }
-    session.results.push({ stepIndex: entry.stepIndex, final: isFinal, firstTryCorrect: marked.correct && firstTry, attempts: attemptNo, type: q.type });
+    session.results.push({ stepIndex: entry.stepIndex, final: isFinal, firstTryCorrect: marked.correct && firstTry, attempts: attemptNo, type: q.type, retry: !!retry });
     return session.lastFeedback;
   }
 
@@ -430,29 +520,40 @@
     if (stage === 'teach') {
       session.stage = 'question'; session.tries = 0; session.lastReminder = ''; return { stage: session.stage };
     }
-    if (stage === 'feedback') {
+    if (stage === 'feedback' || stage === 'finalFeedback') {
       const fb = session.lastFeedback || {};
+      const isFinal = stage === 'finalFeedback';
+      if (fb.retrySolved) {
+        session.lastFeedback = null; session.lastReminder = '';
+        session.retry = null; session.retryWrong = 0;
+        session.tries = Math.max(1, session.tries || 1);
+        session.stage = isFinal ? 'final' : 'question';
+        return { stage: session.stage };
+      }
+      if (fb.retryNext && session.retry) {
+        session.lastFeedback = null; session.lastReminder = '';
+        session.stage = session.retry.final ? 'final' : 'question';
+        return { stage: session.stage };
+      }
+      if (fb.retryStillWrong && session.retry) {
+        session.lastFeedback = null; session.lastReminder = '';
+        session.stage = session.retry.final ? 'final' : 'question';
+        return { stage: session.stage };
+      }
       if (fb.correct || fb.revealed) {
         session.lastFeedback = null; session.tries = 0; session.lastReminder = '';
-        if (session.stepIndex + 1 < lesson.steps.length) { session.stepIndex += 1; session.stage = 'teach'; }
+        session.retry = null; session.retryWrong = 0;
+        if (isFinal) session.stage = 'done';
+        else if (session.stepIndex + 1 < lesson.steps.length) { session.stepIndex += 1; session.stage = 'teach'; }
         else session.stage = 'recap';
       } else {
-        // Retry the same question after the re-teach.
-        session.stage = 'question'; session.lastFeedback = null;
+        session.stage = isFinal ? 'final' : 'question';
+        session.lastFeedback = null;
+        session.lastReminder = session.lastReminder || '';
       }
       return { stage: session.stage };
     }
     if (stage === 'recap') { session.stage = 'final'; session.tries = 0; session.lastReminder = ''; session.lastFeedback = null; return { stage: session.stage }; }
-    if (stage === 'finalFeedback') {
-      const fb = session.lastFeedback || {};
-      if (fb.correct || fb.revealed) {
-        session.lastFeedback = null; session.tries = 0; session.lastReminder = '';
-        session.stage = 'done';
-      } else {
-        session.stage = 'final'; session.lastFeedback = null;
-      }
-      return { stage: session.stage };
-    }
     return { stage: session.stage };
   }
 
@@ -467,7 +568,9 @@
       endReason: endReason === 'early' ? 'early' : endReason === 'completed' ? 'completed' : 'unlocked',
       totalSteps: totalSteps(lesson), stepIndex: currentStepNumber(session, lesson),
       totalQuestions: totalQuestions, questionsSeen: session.questionsSeen, questionsCompleted: session.questionsCompleted,
-      firstTryCorrect: session.firstTryCorrect, reteachCount: session.reteachCount,
+      firstTryCorrect: session.firstTryCorrect, reteachCount: session.reteachCount, diagnosisCount: session.diagnosisCount || 0,
+      recoveredCount: (function () { const by = {}; let n = 0; (session.attempts || []).forEach(function (a) { const k = (a.stepIndex) + '|' + (a.final ? 'f' : 's'); if (!a.correct) by[k] = true; else if (by[k] && !a.retry) { n += 1; by[k] = false; } }); return n; })(),
+      teachBack: session.teachBack || null,
       learned: lesson.steps.map(function (s) { return s.title; }).concat(['Recap', 'Final check']),
       recapPoints: (lesson.recap && lesson.recap.points) || [],
       attempts: session.attempts.slice(), results: session.results.slice()
@@ -507,6 +610,7 @@
       endReason: ['completed', 'time-up', 'unlocked'].includes(s.endReason) ? s.endReason : 'unlocked', completed: !!s.completed, totalSteps: Math.max(1, Math.round(Number(s.totalSteps) || 1)),
       totalQuestions: Math.max(1, Math.round(Number(s.totalQuestions) || 1)), questionsCompleted: Math.max(0, Math.round(Number(s.questionsCompleted) || 0)),
       firstTryCorrect: Math.max(0, Math.round(Number(s.firstTryCorrect) || 0)), reteachCount: Math.max(0, Math.round(Number(s.reteachCount) || 0)),
+      recoveredCount: Math.max(0, Math.round(Number(s.recoveredCount) || 0)), diagnosisCount: Math.max(0, Math.round(Number(s.diagnosisCount) || 0)), teachBack: s.teachBack && typeof s.teachBack === 'object' ? { ok: !!s.teachBack.ok, summary: str(s.teachBack.summary, 400) } : null,
       learned: (Array.isArray(s.learned) ? s.learned : []).map(function (x) { return str(x, 160); }).filter(Boolean).slice(0, 12),
       recapPoints: (Array.isArray(s.recapPoints) ? s.recapPoints : []).map(function (x) { return str(x, 300); }).filter(Boolean).slice(0, 8),
       attempts: (Array.isArray(s.attempts) ? s.attempts : []).slice(0, 100)
@@ -520,6 +624,6 @@
     resolveTopic: resolveTopic, searchLessons: searchLessons, scoreLesson: scoreLesson, levelFromQuery: levelFromQuery, customLessonsFromState: customLessonsFromState, allAvailableLessons: allAvailableLessons,
     totalSteps: totalSteps, currentStepNumber: currentStepNumber, stepLabelFor: stepLabelFor, currentQuestion: currentQuestion, currentStep: currentStep,
     createSession: createSession, markAnswer: markAnswer, submitAnswer: submitAnswer, advance: advance, summary: summary, cleanHistoryRecord: cleanHistoryRecord,
-    displayAnswer: displayAnswer
+    displayAnswer: displayAnswer, diagnose: diagnose, teachBackCheck: teachBackCheck
   };
 });

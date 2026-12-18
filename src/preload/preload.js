@@ -7,7 +7,8 @@ const METHODS = [
   'addCard', 'updateCard', 'deleteCard', 'reviewCard', 'resolveMistake', 'setCardConfusing', 'resolveReteach', 'submitWork', 'markSubmission', 'addHelpRequest', 'resolveHelp',
   'startSession', 'finishSession', 'openAllowedApp', 'recordBlockedSite', 'clearWarning', 'exportPack', 'importPack', 'saveResource', 'openExternal', 'saveSubmissionFile',
   'startLesson', 'submitLessonAnswer', 'advanceLesson', 'finishLesson', 'saveLesson', 'deleteLesson', 'importLessonFile',
-  'startMockPaper', 'submitMockAnswer', 'advanceMock', 'finishMockPaper'
+  'startMockPaper', 'submitMockAnswer', 'advanceMock', 'finishMockPaper',
+  'savePlannerTimetable', 'togglePlannerTopic', 'completePlannerBlock', 'missPlannerBlock', 'markWhiteboard'
 ];
 const api = {};
 METHODS.forEach((method) => {
@@ -31,6 +32,21 @@ api.onTick = (cb) => {
   const listener = (_event, payload) => { try { cb(payload); } catch (e) { console.error(e); } };
   ipcRenderer.on('ontask:tick', listener);
   return () => ipcRenderer.removeListener('ontask:tick', listener);
+};
+api.onWhiteboard = (cb) => {
+  const listener = (_event, payload) => { try { cb(payload); } catch (e) { console.error(e); } };
+  ipcRenderer.on('ontask:whiteboard', listener);
+  return () => ipcRenderer.removeListener('ontask:whiteboard', listener);
+};
+api.whiteboardInfo = async () => {
+  const res = await ipcRenderer.invoke('ontask:call', 'whiteboardInfo', []);
+  if (!res || !res.ok) throw new Error((res && res.error) || 'The whiteboard is not ready.');
+  return res.value;
+};
+api.copyInk = async (payload) => {
+  const res = await ipcRenderer.invoke('ontask:call', 'copyInk', [payload || {}]);
+  if (!res || !res.ok) throw new Error((res && res.error) || 'Could not copy the ink.');
+  return res.value;
 };
 
 if (process.argv.includes('--ontask-test')) {

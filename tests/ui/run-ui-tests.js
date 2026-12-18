@@ -1385,6 +1385,173 @@ async function main() {
     } finally { await mApp.close(); }
   });
 
+  /* ---------- 7. Trial Revision Planner and whiteboard (Round 10) ---------- */
+  await test('planner screen: Today card, exam and competition countdowns, weights, checklists and 320 px layout', async () => {
+    const { app: pApp, page: pPage, errors: pErrors } = await launch({ seed: true });
+    try {
+      await waitText(pPage, 'An Inspector Calls');
+      await click(pPage, '[data-action="go"][data-view="planner"]');
+      await waitText(pPage, 'Trial Revision Planner');
+      await waitText(pPage, 'Today card');
+      await waitText(pPage, 'Exam countdowns');
+      await waitText(pPage, 'English Language');
+      await waitText(pPage, 'BIO Round 1');
+      await waitText(pPage, 'UKChO Round 1');
+      await waitText(pPage, 'Weighted study time outside school lessons');
+      await waitText(pPage, 'Week A / Week B timetable editor');
+      await waitText(pPage, 'Topic checklists');
+      await waitText(pPage, 'Every block and its exact resource');
+      const blocks = await pPage.locator('.planner-block').count();
+      assert.ok(blocks > 100, 'planner should list the full plan, got ' + blocks + ' blocks');
+      const startBtns = await pPage.locator('.planner-block [data-action="plannerStartBlock"]').count();
+      assert.equal(startBtns, blocks, 'every block has a Start block button');
+      const weights = await pPage.locator('.planner-weight-row').count();
+      assert.equal(weights, 10, 'ten weighted subjects shown');
+      const checks = await pPage.locator('.planner-check-btn').count();
+      assert.ok(checks >= 50, 'topic checklists are seeded from the school lists, got ' + checks);
+      await waitText(pPage, 'Excluded · not scheduled');
+      await shot(pPage, '93-planner');
+      await resize(pApp, 320, 700);
+      await pPage.waitForTimeout(350);
+      await noHorizontalOverflow(pPage, '320/planner');
+      const nextBtn = await pPage.locator('.planner-next-btn').first().boundingBox();
+      assert.ok(nextBtn && nextBtn.height >= 44, 'big Start next block button');
+      await pPage.evaluate(() => { const el = document.querySelector('.planner-block'); if (el) el.scrollIntoView({ block: 'start' }); });
+      await pPage.waitForTimeout(150);
+      await noHorizontalOverflow(pPage, '320/planner-blocks');
+      await shot(pPage, '94-planner-320');
+      await click(pPage, '[data-action="go"][data-view="today"]');
+      await waitText(pPage, 'Today card');
+      assert.equal(await pPage.locator('.planner-today-card').count(), 1, 'Today page carries the planner Today card');
+      assert.deepEqual(pErrors, []);
+    } finally { await pApp.close(); }
+  });
+
+  await test('planner timetable editor: saves a Week B lesson edit and reflows blocks off the new lesson', async () => {
+    const { app: tApp, page: tPage, errors: tErrors } = await launch({ seed: true });
+    try {
+      await waitText(tPage, 'An Inspector Calls');
+      await click(tPage, '[data-action="go"][data-view="planner"]');
+      await waitText(tPage, 'Week A / Week B timetable editor');
+      await click(tPage, '[data-action="plannerWeek"][data-week="B"]');
+      await tPage.waitForSelector('input[name="B_Mon_1440"]');
+      const before = await tPage.evaluate(() => document.querySelector('input[name="B_Wed_1220"]').value);
+      assert.equal(before, 'Gy1', 'default Week B timetable is sb\'s timetable');
+      const snapBefore = await tPage.evaluate(async () => await window.ontask.getSnapshot());
+      assert.ok(snapBefore.derived.planner.blocks.some(b => b.dateKey === '2027-01-18' && b.start === new Date(2027, 0, 18, 14, 40).getTime()), 'before the edit there is a block at Mon 18 Jan 14:40');
+      await fill(tPage, 'input[name="B_Mon_1440"]', 'Ph2');
+      await click(tPage, 'form[data-form="plannerTimetable"] button[type="submit"]');
+      await waitText(tPage, 'Timetable saved');
+      const snapAfter = await tPage.evaluate(async () => await window.ontask.getSnapshot());
+      const cell = snapAfter.data.planner.timetable.B.Mon['1440'];
+      assert.ok(cell && cell.code === 'Ph2' && cell.subject === 'physics', 'saved timetable edit: ' + JSON.stringify(cell));
+      assert.ok(!snapAfter.derived.planner.blocks.some(b => b.start === new Date(2027, 0, 18, 14, 40).getTime()), 'planner reflowed around the new school lesson');
+      await shot(tPage, '95-planner-timetable');
+      assert.deepEqual(tErrors, []);
+    } finally { await tApp.close(); }
+  });
+
+  await test('planner start block: opening a block goes straight into that OnTask lesson', async () => {
+    const { app: bApp, page: bPage, errors: bErrors } = await launch({ seed: true });
+    try {
+      await waitText(bPage, 'An Inspector Calls');
+      await click(bPage, '[data-action="go"][data-view="planner"]');
+      await waitText(bPage, 'Trial Revision Planner');
+      const snap = await bPage.evaluate(async () => await window.ontask.getSnapshot());
+      const block = snap.derived.planner.blocks[0];
+      assert.ok(block && block.resource && block.resource.type === 'lesson', 'first block is an OnTask lesson');
+      await click(bPage, '[data-action="plannerStartBlock"][data-block-id="' + block.id + '"]');
+      await bPage.waitForSelector('.lesson-lock', { timeout: 12000 });
+      const active = await bPage.evaluate(async () => await window.ontask.getSnapshot());
+      assert.ok(active.activeLesson && active.activeLesson.lesson, 'lesson opened in Lesson Lock');
+      assert.equal(active.activeLesson.lesson.id, block.resource.lessonId, 'opened the exact lesson named by the block');
+      assert.equal(active.data.activeSession.mode, 'lesson');
+      await waitText(bPage, 'Step 1 of');
+      assert.deepEqual(bErrors, []);
+    } finally { await bApp.close(); }
+  });
+
+  await test('whiteboard: draw ink on the local page, type the fallback, mark point by point, teach missing points and save History', async () => {
+    const { app: wApp, page: wPage, errors: wErrors } = await launch({ seed: true });
+    try {
+      await waitText(wPage, 'An Inspector Calls');
+      await wPage.evaluate(() => window.ontask.startLesson({ topic: 'biology gas exchange six mark', level: 'GCSE' }));
+      await wPage.waitForSelector('.lesson-lock', { timeout: 12000 });
+      await waitText(wPage, 'Gas exchange');
+      let guard = 0;
+      while (guard++ < 25) {
+        const cur = await lessonCurrent(wPage);
+        if (!cur) throw new Error('lesson ended before the final check');
+        if (cur.stage === 'final') break;
+        if (cur.stage === 'teach' || cur.stage === 'recap' || cur.stage === 'feedback' || cur.stage === 'finalFeedback') await click(wPage, '[data-action="lessonAdvance"]');
+        else if (cur.stage === 'question') await answerLessonQuestion(wPage, cur.q, 'right');
+        await wPage.waitForTimeout(200);
+      }
+      const fin = await lessonCurrent(wPage);
+      assert.ok(fin && fin.stage === 'final' && fin.q && fin.q.type === 'written', 'reached the 6-mark written final check');
+      await wPage.waitForSelector('.ll-answer-form [data-action="whiteboardOpen"]');
+      await click(wPage, '[data-action="whiteboardOpen"]');
+      await wPage.waitForSelector('.wb-overlay');
+      await wPage.waitForSelector('#whiteboard-frame');
+      await waitText(wPage, 'Use a pen on the Surface over Wi-Fi');
+      await waitText(wPage, 'Offline handwriting reading is not available');
+      assert.match(await wPage.locator('.wb-url').innerText(), /^http:\/\/\d+\.\d+\.\d+\.\d+:\d+\/whiteboard\?token=|^http:\/\/127\.0\.0\.1/, 'local Wi-Fi whiteboard URL shown');
+      const frame = wPage.frameLocator('#whiteboard-frame');
+      const canvas = frame.locator('#board');
+      await canvas.waitFor({ state: 'visible', timeout: 10000 });
+      for (const label of ['Pen', 'Eraser', 'Undo', 'Clear', 'Done']) assert.equal(await frame.locator('button', { hasText: new RegExp('^' + label + '$', 'i') }).count() >= 1, true, 'whiteboard has ' + label + ' button');
+      await wPage.waitForTimeout(400);
+      const box = await canvas.boundingBox();
+      assert.ok(box && box.width > 200 && box.height > 200, 'whiteboard canvas is visible: ' + JSON.stringify(box));
+      await wPage.mouse.move(box.x + 35, box.y + 40); await wPage.mouse.down(); await wPage.mouse.move(box.x + 160, box.y + 70, { steps: 8 }); await wPage.mouse.up();
+      await wPage.mouse.move(box.x + 45, box.y + 100); await wPage.mouse.down(); await wPage.mouse.move(box.x + 190, box.y + 125, { steps: 8 }); await wPage.mouse.up();
+      await frame.locator('#done').click();
+      await waitText(wPage, 'Ink saved from the whiteboard', 10000);
+      await wPage.waitForSelector('.wb-ink-img');
+      assert.match(await wPage.locator('.wb-ink-img').getAttribute('src'), /^data:image\/png;base64,/, 'ink PNG preview saved');
+      await waitText(wPage, 'Offline handwriting reading is not available');
+      assert.equal(await wPage.locator('.wb-result').count(), 0, 'no mark is faked from ink alone');
+      await fill(wPage, '#wb-typed', 'Alveoli have a large surface area and walls one cell thick, so oxygen diffuses into the blood. Ventilation keeps a steep concentration gradient.');
+      await click(wPage, '#whiteboard-dynamic button[type="submit"]');
+      await wPage.waitForSelector('.wb-result', { timeout: 10000 });
+      await waitText(wPage, '5 / 6 marks');
+      assert.equal(await wPage.locator('.wb-points li').count(), 6, '6-mark biology shows every mark-scheme point');
+      assert.equal(await wPage.locator('.wb-points li.is-missed').count(), 1);
+      await waitText(wPage, 'Missing mark-scheme points');
+      await waitText(wPage, 'capillary');
+      await waitText(wPage, 'Teach the missing points');
+      await wPage.waitForSelector('[data-action="whiteboardRetry"]');
+      await shot(wPage, '96-whiteboard-marked');
+      const wbSnap = await wPage.evaluate(async () => await window.ontask.getSnapshot());
+      const rec = wbSnap.derived.whiteboardHistory[0];
+      assert.ok(rec && rec.awarded === 5 && rec.total === 6 && rec.ink && rec.ink.image.startsWith('data:image/png;base64,'), 'marked whiteboard answer saved in History with ink');
+      assert.equal(rec.recognition.automatic, false);
+      assert.equal(rec.recognition.method, 'typed-fallback');
+      await resize(wApp, 320, 700);
+      await wPage.waitForTimeout(300);
+      await noHorizontalOverflow(wPage, '320/whiteboard');
+      await shot(wPage, '97-whiteboard-320');
+      await resize(wApp, 1320, 880);
+      await click(wPage, '[data-action="whiteboardRetry"]');
+      await wPage.waitForTimeout(300);
+      assert.equal(await wPage.locator('.wb-overlay').count(), 0, 'whiteboard closes when the question is offered again');
+      await wPage.waitForSelector('#lesson-answer');
+      // Finish the lesson normally so History is visible in Lessons.
+      await finishLessonFlow(wPage);
+      await wPage.waitForSelector('.ll-done', { timeout: 10000 });
+      await click(wPage, '[data-action="lessonFinish"]');
+      await wPage.waitForSelector('.lessons-page', { timeout: 10000 });
+      await waitText(wPage, 'Whiteboard answers');
+      await waitText(wPage, 'Gas exchange: six-mark answer practice');
+      await wPage.locator('.wb-history-card summary').first().click();
+      await wPage.waitForTimeout(150);
+      const histText = await wPage.locator('.wb-history-card .wb-history-row').first().innerText();
+      assert.match(histText, /5 \/ 6/, 'History shows the marked whiteboard score');
+      assert.match(histText, /capillary/i, 'History keeps the missing point');
+      assert.deepEqual(wErrors, []);
+    } finally { await wApp.close(); }
+  });
+
   const failed = results.filter(r => !r.ok);
   fs.writeFileSync(path.join(ROOT, 'out', 'ui-test-results.json'), JSON.stringify({ when: new Date().toISOString(), total: results.length, passed: results.length - failed.length, failed: failed.length, results }, null, 2));
   console.log('\n' + (results.length - failed.length) + ' passed, ' + failed.length + ' failed, ' + results.length + ' total');

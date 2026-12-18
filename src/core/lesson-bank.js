@@ -11,6 +11,7 @@
       require('./lessons/physics'),
       require('./lessons/chemistry'),
       require('./lessons/biology'),
+      require('./lessons/biology-trials'),
       require('./lessons/english'),
       require('./lessons/english-extra'),
       require('./lessons/humanities'),

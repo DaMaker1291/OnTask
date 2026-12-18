@@ -2,7 +2,7 @@
 <html lang="en-GB">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'none'; frame-src http://127.0.0.1:* http://localhost:*; object-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>OnTask</title>
@@ -22,6 +22,7 @@
   <script src="../core/lessons/physics.js"></script>
   <script src="../core/lessons/chemistry.js"></script>
   <script src="../core/lessons/biology.js"></script>
+  <script src="../core/lessons/biology-trials.js"></script>
   <script src="../core/lessons/english.js"></script>
   <script src="../core/lessons/english-extra.js"></script>
   <script src="../core/lessons/humanities.js"></script>
@@ -70,8 +71,11 @@
   <script src="../core/mock-data-icho.js"></script>
   <script src="../core/mock-data-bio.js"></script>
   <script src="../core/mock-papers.js"></script>
+  <script src="../core/planner.js"></script>
+  <script src="../core/whiteboard.js"></script>
   <script src="../core/engine.js"></script>
   <script src="./ui-core.js"></script>
+  <script src="./ui-planner.js"></script>
   <script src="./ui-actions.js"></script>
 </body>
 </html>

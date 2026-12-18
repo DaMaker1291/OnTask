@@ -128,6 +128,13 @@ const GROUPS = [
     ['90-olympiad-study-today', 'Round 8 hub: Study today card with next lesson and nearest mock paper date, plus timed mock papers'],
     ['91-mock-paper-timer', 'Timed mock paper in Lesson Lock: visible countdown timer, question path and Freebuff handoff'],
     ['92-mock-score-report-redo', 'Mock paper score report: score, time taken, per-topic weaknesses, key points and redo missed topic button']
+  ]],
+  ['Trial Revision Planner and whiteboard answer marking', [
+    ['93-planner', 'Trial Revision Planner: Today card, exam and competition countdowns, weights, checklist and day plan'],
+    ['94-planner-320', 'Trial Revision Planner at 320 px: big Start buttons, no horizontal overflow'],
+    ['95-planner-timetable', 'Week A / Week B timetable editor with real school lessons and saved edit'],
+    ['96-whiteboard-marked', 'Whiteboard answer: ink saved, honest offline handwriting gap, typed fallback marked point by point with missing points taught'],
+    ['97-whiteboard-320', 'Marked whiteboard answer at 320 px, no horizontal overflow']
   ]]
 ];
 // Lesson flow at every size and theme: 320, 390, 900 and 1920 px in light and dark.
@@ -178,7 +185,7 @@ function main() {
     'figcaption { font-size: 8.2pt; color: #33473f; padding-top: 3px; }' +
     '.num { display: inline-block; min-width: 17px; font-weight: 700; color: #1f6f5c; }' +
     'footer { margin-top: 14px; border-top: 1px solid #dbe5e0; padding-top: 7px; font-size: 8pt; color: #5c6f68; }' +
-    '</style></head><body><header><div><h1>OnTask</h1><p class="sub">Screens from the Electron UI tests, captured under a virtual display. Focus, classwork and Lesson Lock: light and dark, 320 px to 1920 px, plus empty states.</p></div><div class="meta">' + count + ' screenshots<br>17 December 2026<br>OnTask 1.0.0</div></header>' +
+    '</style></head><body><header><div><h1>OnTask</h1><p class="sub">Screens from the Electron UI tests, captured under a virtual display. Focus, classwork and Lesson Lock: light and dark, 320 px to 1920 px, plus empty states.</p></div><div class="meta">' + count + ' screenshots<br>18 December 2026<br>OnTask 1.0.0</div></header>' +
     sections + '<footer>Full-size images are in docs/screenshots/. The demo data uses the test unlock code ON-TASK-2026. OnTask is local only and never plays sound.</footer></body></html>';
   fs.writeFileSync(path.join(DOCS, 'contact-sheet.html'), html);
   console.log('[screenshots] copied ' + count + ' images to docs/screenshots' + (missing.length ? ' (missing: ' + missing.join(', ') + ')' : ''));

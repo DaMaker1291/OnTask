@@ -144,6 +144,7 @@ function navItems() {
   const d = S.snap.derived, f = S.snap.flags;
   return [
     { view: 'today', label: 'Today', icon: 'today', group: 'Plan' },
+    { view: 'planner', label: 'Planner', icon: 'target', group: 'Plan' },
     { view: 'week', label: 'Week', icon: 'week', group: 'Plan' },
     { view: 'lessons', label: 'Lessons', icon: 'book', group: 'Learn' },
     { view: 'olympiad', label: 'Olympiad', icon: 'target', group: 'Learn' },
@@ -311,6 +312,7 @@ function todayView() {
   const upcoming = d.tasks.filter(t => t.nextRevisionAt && t.nextRevisionAt >= now && t.status === 'done').sort((a, b) => a.nextRevisionAt - b.nextRevisionAt).slice(0, 2);
   const eveningReady = now >= d.plan.eveningReview.at;
   const side = '<aside class="today-side" aria-label="Today at a glance">' +
+    (d.planner ? plannerTodayCardHtml(d.planner, d.plannerToday) : '') +
     '<section class="card glance-card"><div class="card-head"><h2 class="section-title">This week</h2><button type="button" class="text-link" data-action="go" data-view="progress">Progress ' + icon('arrowRight', 14) + '</button></div>' +
     '<div class="stat-grid"><div class="stat"><p class="stat-label">Focused</p><p class="stat-value">' + esc(fmtMin(w.focusMinutes)) + '</p></div><div class="stat"><p class="stat-label">Cards reviewed</p><p class="stat-value">' + w.cardsReviewed + '</p></div><div class="stat"><p class="stat-label">Steps done</p><p class="stat-value">' + w.stepsDone + '</p></div><div class="stat"><p class="stat-label">Stepped in</p><p class="stat-value">' + w.leaves + '</p></div></div>' +
     '<div class="mini-bars" role="img" aria-label="Focus minutes over the last seven days">' + bars + '</div><p class="chart-caption">Today: ' + esc(fmtMin(todayStat.focusMinutes)) + ' focused' + (todayStat.leaves ? ' · OnTask stepped in ' + todayStat.leaves + (todayStat.leaves === 1 ? ' time' : ' times') : '') + '</p>' +
@@ -574,8 +576,20 @@ function lessonsView() {
     (cats.length ? cats.map(cat => '<div class="lesson-group"><div class="lesson-group-head"><h3 class="lesson-group-title">' + esc(lessonCategoryLabel(cat)) + '</h3><span class="lesson-group-count">' + groups[cat].length + (groups[cat].length === 1 ? ' lesson' : ' lessons') + '</span></div><div class="lesson-grid">' + groups[cat].map(l => lessonCardHtml(l)).join('') + '</div></div>').join('') : emptyState('No lessons yet.', 'Add a class lesson in Teacher view, or import a class pack with lessons.', '', 'book')) +
     '</section>';
   const historyHtml = history.length ? '<section class="card lesson-history-card"><div class="card-head"><div><p class="eyebrow">Your lessons</p><h2 class="section-title">Recent lessons</h2></div></div><ul class="lesson-history-list">' + history.slice(0, 10).map(r => { const isMock = r.kind === 'mock' && r.mock; const meta = isMock ? esc(r.track ? r.track.toUpperCase() : 'Mock') + ' mock paper · ' + esc(fmtDate(r.endedAt, { weekday: 'short', day: 'numeric', month: 'short' })) + ' · ' + r.mock.score + ' / ' + r.mock.maxMarks + ' (' + r.mock.percent + '%) · ' + esc(fmtMockTime(r.mock.timeTakenSeconds)) + (r.mock.timeUp ? ' · time up' : '') : esc(lessonLevelLabel(r.level)) + ' · ' + esc(fmtDate(r.endedAt, { weekday: 'short', day: 'numeric', month: 'short' })) + ' · ' + r.firstTryCorrect + ' of ' + r.totalQuestions + ' right first try · ' + esc(fmtLessonTime(r.seconds)); return '<li class="lesson-history-row"><div class="lesson-history-main"><p class="lesson-history-title">' + esc(r.title) + '</p><p class="lesson-history-meta">' + meta + '</p></div><span class="badge ' + (r.completed ? 'is-done' : 'is-wait') + '">' + (isMock ? 'Mock' : (r.completed ? 'Completed' : 'Left early')) + '</span>' + (isMock ? '<button type="button" class="btn btn-quiet btn-sm" data-action="openMockReport" data-attempt-id="' + attr(r.id) + '">Report</button>' : (lessons.some(l => l.id === r.lessonId) ? '<button type="button" class="btn btn-quiet btn-sm" data-action="startLessonById" data-lesson-id="' + attr(r.lessonId) + '">Again</button>' : '')) + '</li>'; }).join('') + '</ul></section>' : '';
+  const wbHistory = d.whiteboardHistory || [];
+  const wbHistoryHtml = wbHistory.length ? '<section class="card lesson-history-card wb-history-card"><div class="card-head"><div><p class="eyebrow">Whiteboard</p><h2 class="section-title">Whiteboard answers</h2></div></div><ul class="wb-history-list">' + wbHistory.slice(0, 12).map(w => {
+    const pts = (w.points || []).map(p => '<li class="' + (p.earned ? 'is-earned' : 'is-missed') + '">' + (p.earned ? icon('check', 13) : icon('x', 13)) + ' ' + esc(p.label) + '</li>').join('');
+    return '<li class="wb-history-row"><details><summary><strong>' + esc(w.title || 'Whiteboard answer') + '</strong><span> · ' + (w.awarded || 0) + ' / ' + (w.total || 0) + ' · ' + esc(fmtDate(w.at, { weekday: 'short', day: 'numeric', month: 'short' })) + '</span></summary>' +
+      (w.ink && w.ink.image ? '<img class="wb-history-img" alt="Whiteboard ink answer for ' + attr(w.title || 'question') + '" src="' + attr(w.ink.image) + '">' : '') +
+      '<p class="wb-history-answer">Typed answer: ' + esc(String(w.answer || '').slice(0, 500)) + '</p>' +
+      (pts ? '<ul class="wb-history-points">' + pts + '</ul>' : '') +
+      (w.missingPoints && w.missingPoints.length ? '<p class="wb-history-missing"><strong>Missing points:</strong> ' + esc(w.missingPoints.join('; ')) + '</p>' : '') +
+      '<p class="wb-history-feedback">' + esc(w.summary || '') + '</p>' +
+      '<p class="wb-history-method">Marked from the typed fallback. ' + esc((w.recognition && w.recognition.gap) || '') + '</p></details></li>';
+  }).join('') + '</ul></section>' : '';
   const side = '<aside class="lessons-side" aria-label="Lesson summary and history">' +
     (summaryRecord ? lessonSummaryCardHtml(summaryRecord, lessons) : '') +
+    wbHistoryHtml +
     historyHtml +
     (summaryRecord ? '' : '<section class="card lesson-how-card"><p class="eyebrow">How a lesson works</p><h2 class="section-title">Teach, try, check, adapt</h2><ol class="lesson-how-list"><li><span>1</span><div><strong>Learn and see an example</strong><p>A short idea and one worked example.</p></div></li><li><span>2</span><div><strong>Try it yourself</strong><p>Type, choose or write an answer. OnTask marks it, not you.</p></div></li><li><span>3</span><div><strong>Re-teach if needed</strong><p>A wrong answer brings a different explanation and another try.</p></div></li><li><span>4</span><div><strong>Recap and final check</strong><p>Finish with a celebration and a summary of what you learned.</p></div></li></ol></section>') +
     '</aside>';
@@ -886,7 +900,8 @@ function renderApp() {
   document.getElementById('lock-root').innerHTML = '';
   if (!S.snap.data.meta.onboardingComplete) { renderOnboarding(); return; }
   let content = '';
-  if (UI.view === 'week') content = weekView();
+  if (UI.view === 'planner') content = plannerView();
+  else if (UI.view === 'week') content = weekView();
   else if (UI.view === 'lessons') content = lessonsView();
   else if (UI.view === 'olympiad') content = olympiadView();
   else if (UI.view === 'review') content = reviewView();

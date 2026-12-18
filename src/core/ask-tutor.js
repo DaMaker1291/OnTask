@@ -125,11 +125,32 @@
     const cur = currentQuestion(lesson, ctx);
     const q = cur.q || {};
     const step = cur.step || { title: 'this step', teach: '', example: '' };
-    let hint = q.hint ? String(q.hint).trim() : '';
-    if (!hint || leaksAnswer(lesson, ctx, hint)) {
-      hint = 'Re-read the worked example for “' + step.title + '”. Ask yourself what the question is testing, then try the first small step on your own.';
+    const level = Math.max(0, Math.min(2, Math.round(Number(ctx && ctx.hintLevel) || 0)));
+    const base = q.hint ? String(q.hint).trim() : '';
+    const fallback = 'Re-read the worked example for “' + step.title + '”. Ask yourself what the question is testing, then try the first small step on your own.';
+    let hint = '';
+    let socratic = false;
+    if (level === 0) {
+      // One next-step guiding question first, without giving the answer or the full method.
+      const guide = q.type === 'numeric'
+        ? 'Guiding question: what is the question asking you to find, and which single rule or formula links the values you are given? Re-read the worked example for “' + step.title + '”, then try just the first line.'
+        : q.type === 'written'
+          ? 'Guiding question: which two key ideas must a full answer include? Say the first one in your own words, then look back at “' + step.title + '”.'
+          : 'Guiding question: what is the first thing the lesson says to notice in “' + step.title + '”? Look at the worked example and try only that step.';
+      hint = (!leaksAnswer(lesson, ctx, guide) && guide.length > 12) ? guide : fallback;
+      socratic = true;
+    } else if (level === 1) {
+      hint = (base && !leaksAnswer(lesson, ctx, base)) ? base : fallback;
+    } else {
+      const candidates = [base, q.reteach, step.teach ? firstSentences(step.teach, 1) : ''];
+      for (let i = 0; i < candidates.length; i++) {
+        const c = String(candidates[i] || '').trim();
+        if (c.length > 12 && !leaksAnswer(lesson, ctx, c)) { hint = c; break; }
+      }
+      if (!hint) hint = fallback;
     }
-    return { hint: hint, step: step, index: cur.index, isFinal: cur.isFinal };
+    if (!hint || leaksAnswer(lesson, ctx, hint)) hint = fallback;
+    return { hint: hint, step: step, index: cur.index, isFinal: cur.isFinal, hintLevel: level, socratic: socratic };
   }
   function anotherWay(lesson, ctx) {
     const cur = currentQuestion(lesson, ctx);
@@ -295,7 +316,7 @@
       const answer = answerRequest
         ? 'I will not give away the marked answer. ' + h.hint
         : h.hint;
-      return makeAnswer('hint', title, answer, '', 'lesson', h.step.title, h.index, { hint: h.hint, isFinal: h.isFinal, stepTitle: h.step.title, stepIndex: h.index });
+      return makeAnswer('hint', title, answer, '', 'lesson', h.step.title, h.index, { hint: h.hint, isFinal: h.isFinal, stepTitle: h.step.title, stepIndex: h.index, hintLevel: h.hintLevel, socratic: !!h.socratic });
     }
     const isWhy = /^(why|how come|for what reason|what is the reason)\b/.test(q) || /\bwhy\b/.test(qNorm);
     const isHow = /^(how do|how does|how can|how to|how would)\b/.test(q) || /\bhow (?:do|does|can|to)\b/.test(qNorm);
@@ -353,5 +374,5 @@
     return unsupported(lesson, ctx, raw, bestIdx);
   }
 
-  return { ask: ask, extractTerm: extractTerm, tokens: tokens, norm: norm, correctQuery: correctQuery, editDist: editDist, KB_COUNT: ENTRIES.length };
+  return { ask: ask, extractTerm: extractTerm, tokens: tokens, norm: norm, correctQuery: correctQuery, editDist: editDist, safeHint: safeHint, KB_COUNT: ENTRIES.length };
 });

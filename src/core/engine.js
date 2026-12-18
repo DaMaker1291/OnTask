@@ -3,9 +3,9 @@
  * No Electron, no file access, no network.
  */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('./srs'), require('./lesson'), require('./lesson-gen'), require('./mock-papers'));
-  else root.OnTaskEngine = factory(root.OnTaskSrs, root.OnTaskLesson, root.OnTaskLessonGen, root.OnTaskMockPapers);
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (srs, Lesson, LessonGen, MockPapers) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./srs'), require('./lesson'), require('./lesson-gen'), require('./mock-papers'), require('./planner'), require('./whiteboard'));
+  else root.OnTaskEngine = factory(root.OnTaskSrs, root.OnTaskLesson, root.OnTaskLessonGen, root.OnTaskMockPapers, root.OnTaskPlanner, root.OnTaskWhiteboard);
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (srs, Lesson, LessonGen, MockPapers, Planner, Whiteboard) {
   'use strict';
 
   const DAY = srs.DAY;
@@ -357,7 +357,9 @@
         blockedApps: defaultApps(DEFAULT_BLOCKED_IDS)
       },
       assignments: [], cards: [], cardProgress: {}, submissions: [], sessions: [], reviews: [], helpRequests: [], weeklyChecks: {}, activeSession: null,
-      customLessons: [], lessonSessions: []
+      customLessons: [], lessonSessions: [],
+      planner: { timetable: null, checked: {}, completed: {}, missed: {} },
+      whiteboardAttempts: []
     };
   }
 
@@ -397,6 +399,14 @@
       } catch (e) { return null; }
     }).filter(Boolean);
     state.lessonSessions = (Array.isArray(raw.lessonSessions) ? raw.lessonSessions : []).map(Lesson.cleanHistoryRecord).filter(function (r) { return r.endedAt > 0; });
+    const pl = raw.planner && typeof raw.planner === 'object' ? raw.planner : {};
+    state.planner = {
+      timetable: pl.timetable && typeof pl.timetable === 'object' ? clone(pl.timetable) : null,
+      checked: pl.checked && typeof pl.checked === 'object' ? clone(pl.checked) : {},
+      completed: pl.completed && typeof pl.completed === 'object' ? clone(pl.completed) : {},
+      missed: pl.missed && typeof pl.missed === 'object' ? clone(pl.missed) : {}
+    };
+    state.whiteboardAttempts = (Array.isArray(raw.whiteboardAttempts) ? raw.whiteboardAttempts : []).filter(function (x) { return x && x.id; }).slice(0, 100);
     return state;
   }
 
@@ -436,6 +446,120 @@
       state.cardProgress[key] = Object.assign(defaultCardProgress(cardId, studentName), { createdAt: now, updatedAt: now });
     }
     return state.cardProgress[key];
+  }
+
+
+  function computeMastery(lessonSessions, who, lessonMap) {
+    const out = {};
+    function ensure(id, r, res) {
+      if (!out[id]) {
+        const l = lessonMap[id] || {};
+        out[id] = {
+          lessonId: id, title: l.title || (res && res.topicTitle) || (r && r.title) || id, subject: l.subject || (r && r.subject) || '',
+          track: l.track || (r && r.track) || '', topicKey: l.topicKey || (res && res.topic) || id,
+          score: 0, attempts: 0, correct: 0, total: 0, recoveries: 0, reteaches: 0, mockAttempts: 0, mockLost: 0, mockTotal: 0,
+          weakFromMock: false, updatedAt: 0, sources: { lesson: false, mock: false }, samples: [], lessonsDone: 0
+        };
+      }
+      return out[id];
+    }
+    (Array.isArray(lessonSessions) ? lessonSessions : []).forEach(function (r) {
+      if (!r || r.studentName !== who) return;
+      if (r.kind === 'mock' && r.mock) {
+        (r.mock.results || []).forEach(function (res) {
+          if (!res.lessonId) return;
+          const e = ensure(res.lessonId, r, res);
+          const total = Math.max(1, Number(res.total) || 1);
+          const pct = Math.max(0, Math.min(100, (Number(res.awarded) || 0) / total * 100));
+          e.mockAttempts += 1; e.mockTotal += total; e.mockLost += Math.max(0, total - (Number(res.awarded) || 0));
+          e.correct += res.correct ? 1 : 0; e.total += 1;
+          e.samples.push(pct);
+          if (pct < 60) e.weakFromMock = true;
+          e.sources.mock = true; e.updatedAt = Math.max(e.updatedAt, r.endedAt || 0);
+        });
+        return;
+      }
+      if (!r.lessonId) return;
+      const e = ensure(r.lessonId, r, null);
+      const totalQ = Math.max(1, Number(r.totalQuestions) || 1);
+      const pct = Math.max(0, Math.min(100, (Number(r.firstTryCorrect) || 0) / totalQ * 100));
+      const recoveryBonus = Math.min(15, (Number(r.recoveredCount) || 0) * 5);
+      e.samples.push(Math.min(100, pct + recoveryBonus));
+      e.attempts += 1; e.lessonsDone += r.completed ? 1 : 0;
+      e.correct += Number(r.firstTryCorrect) || 0; e.total += totalQ;
+      e.recoveries += Number(r.recoveredCount) || 0; e.reteaches += Number(r.reteachCount) || 0;
+      e.sources.lesson = true; e.updatedAt = Math.max(e.updatedAt, r.endedAt || 0);
+    });
+    Object.keys(out).forEach(function (id) {
+      const e = out[id];
+      const avg = e.samples.length ? e.samples.reduce(function (a, b) { return a + b; }, 0) / e.samples.length : 0;
+      e.score = Math.round(avg);
+      const ready = e.score >= 75 && !e.weakFromMock;
+      e.status = ready ? 'ready' : 'review';
+      e.label = ready ? 'You are ready for this' : 'Review this first';
+      e.shortLabel = ready ? 'Ready' : 'Review first';
+      e.accuracy = e.total ? Math.round(100 * e.correct / e.total) : 0;
+      e.mockPercent = e.mockTotal ? Math.round(1000 * (e.mockTotal - e.mockLost) / e.mockTotal) / 10 : null;
+      delete e.samples;
+    });
+    return out;
+  }
+  function computeDailyPlan(state, who, t, lessons, mastery, dueCards) {
+    const todayStart = startOfDay(t), todayEnd = todayStart + DAY;
+    let focusSeconds = 0, lessonSeconds = 0;
+    (state.sessions || []).forEach(function (s) { if (s.studentName === who && s.endedAt >= todayStart && s.endedAt < todayEnd) focusSeconds += Number(s.onTaskSeconds) || 0; });
+    (state.lessonSessions || []).forEach(function (r) { if (r.studentName === who && r.endedAt >= todayStart && r.endedAt < todayEnd) lessonSeconds += Number(r.seconds) || 0; });
+    const spentMinutes = Math.round((focusSeconds + lessonSeconds) / 60);
+    const budgetMinutes = clamp(45 - spentMinutes, 10, 45);
+    const completed = {};
+    (state.lessonSessions || []).forEach(function (r) { if (r.studentName === who && r.completed && r.kind !== 'mock' && r.lessonId) completed[r.lessonId] = true; });
+    const list = (lessons || []).filter(function (l) { return l.source === 'builtin'; });
+    // Review first: weakest lesson from past lessons or mock papers.
+    let reviewLesson = null, reviewMastery = null;
+    Object.keys(mastery || {}).map(function (id) { return { m: mastery[id], l: list.find(function (x) { return x.id === id; }) || null }; }).filter(function (x) { return x.l && x.m.status !== 'ready'; }).sort(function (a, b) { return a.m.score - b.m.score || b.m.updatedAt - a.m.updatedAt; }).forEach(function (x) { if (!reviewLesson) { reviewLesson = x.l; reviewMastery = x.m; } });
+    if (!reviewLesson) {
+      const recent = (state.lessonSessions || []).filter(function (r) { return r.studentName === who && r.completed && r.kind !== 'mock' && r.lessonId; }).sort(function (a, b) { return b.endedAt - a.endedAt; })[0];
+      if (recent) reviewLesson = list.find(function (x) { return x.id === recent.lessonId; }) || null;
+    }
+    // New teach: next uncompleted lesson in bank order. If it was tried and is weak, review it first and teach the next fresh one.
+    let teachLesson = null;
+    for (let i = 0; i < list.length; i++) {
+      const l = list[i];
+      if (completed[l.id]) continue;
+      const m = mastery[l.id];
+      if (m && m.status !== 'ready') continue;
+      if (!teachLesson) { teachLesson = l; break; }
+    }
+    if (!teachLesson) teachLesson = list.find(function (l) { return !completed[l.id]; }) || list[0] || null;
+    // Practice: nearest mock paper or a completed lesson to practise again.
+    let practicePaper = null, practiceTrack = '';
+    if (MockPapers) {
+      ['imo', 'icho', 'bio'].forEach(function (tr) {
+        const near = MockPapers.nearestPaper(tr, t);
+        if (near && (!practicePaper || near.date < practicePaper.date)) { practicePaper = near; practiceTrack = tr; }
+      });
+    }
+    const items = [];
+    if (teachLesson) {
+      const m = mastery[teachLesson.id];
+      const mins = Math.max(6, Math.min(18, Math.round(budgetMinutes * 0.45)));
+      items.push({ kind: 'teach', label: 'New teach', title: teachLesson.title, lessonId: teachLesson.id, action: 'startLessonById', minutes: mins, readiness: m ? m.label : (completed[teachLesson.id] ? 'Review this first' : 'You are ready for this'), reason: m && m.status === 'ready' ? 'You are ready for this: your mastery is ' + m.score + '%.' : 'A fresh lesson picked for you today.' });
+    }
+    if (budgetMinutes >= 12 && reviewLesson) {
+      const mins = Math.max(4, Math.min(10, Math.round(budgetMinutes * 0.25)));
+      items.push({ kind: 'review', label: 'Review', title: reviewLesson.title, lessonId: reviewLesson.id, action: 'startLessonById', minutes: mins, readiness: reviewMastery ? reviewMastery.label : 'Review this first', reason: reviewMastery ? (reviewMastery.weakFromMock ? 'Weak topic from a mock paper. Review this first.' : 'Past answers show ' + reviewMastery.score + '% mastery. Review this first.') : 'A quick review of a recent lesson keeps it fresh.' });
+    } else if (budgetMinutes >= 12 && dueCards && dueCards.length) {
+      items.push({ kind: 'review', label: 'Review', title: dueCards.length + (dueCards.length === 1 ? ' flashcard ready' : ' flashcards ready'), action: 'startReview', mode: 'due', minutes: 5, readiness: 'Review this first', reason: 'Short active-recall cards are due.' });
+    }
+    if (budgetMinutes >= 18) {
+      const practiceMins = Math.max(5, Math.min(20, budgetMinutes - items.reduce(function (s, it) { return s + it.minutes; }, 0)));
+      if (practicePaper) {
+        items.push({ kind: 'practice', label: 'Practice', title: 'Mock paper: ' + practicePaper.paper.paperCode + ' — ' + practicePaper.paper.title, paperId: practicePaper.paper.id, track: practiceTrack, action: 'startMockPaper', minutes: practiceMins, readiness: 'Practice what you know', reason: 'Nearest ' + practiceTrack.toUpperCase() + ' mock paper (' + (practicePaper.daysUntil === 0 ? 'today' : practicePaper.daysUntil === 1 ? 'tomorrow' : 'in ' + practicePaper.daysUntil + ' days') + ').' });
+      } else if (teachLesson) {
+        items.push({ kind: 'practice', label: 'Practice', title: 'Practice questions: ' + teachLesson.title, lessonId: teachLesson.id, action: 'startLessonById', minutes: practiceMins, readiness: 'Practice what you know', reason: 'Try one more round with less help.' });
+      }
+    }
+    return { spentMinutes: spentMinutes, budgetMinutes: budgetMinutes, items: items.slice(0, 3) };
   }
 
   class OnTaskEngine {
@@ -947,6 +1071,72 @@
       this.state.activeSession = null;
       this.touch(t);
       return session;
+    }
+
+    // ----- Trial Revision Planner (Round 10) -----
+    savePlannerTimetable(timetable) {
+      if (!timetable || typeof timetable !== 'object') throw new Error('The timetable could not be read.');
+      this.state.planner.timetable = clone(timetable);
+      this.touch(Date.now());
+      return { ok: true };
+    }
+    togglePlannerTopic(subject, topicId) {
+      const key = String(subject || '') + '|' + String(topicId || '');
+      if (!subject || !topicId) throw new Error('Choose a topic first.');
+      if (!this.state.planner.checked) this.state.planner.checked = {};
+      this.state.planner.checked[key] = !this.state.planner.checked[key];
+      this.touch(Date.now());
+      return { key: key, checked: !!this.state.planner.checked[key] };
+    }
+    completePlannerBlock(blockId) {
+      if (!blockId) throw new Error('No block selected.');
+      if (!this.state.planner.completed) this.state.planner.completed = {};
+      this.state.planner.completed[String(blockId)] = Date.now();
+      this.touch(Date.now());
+      return { ok: true };
+    }
+    missPlannerBlock(blockId) {
+      if (!blockId) throw new Error('No block selected.');
+      if (!this.state.planner.missed) this.state.planner.missed = {};
+      this.state.planner.missed[String(blockId)] = Date.now();
+      this.touch(Date.now());
+      return { ok: true };
+    }
+    // ----- Whiteboard answer marking (Round 10) -----
+    markWhiteboard(input, now) {
+      const t = nowMs(now);
+      const x = Object.assign({}, input || {});
+      if (!x.question && !x.mockQuestion) {
+        const active = this.state.activeSession;
+        if (!active || active.mode !== 'lesson') throw new Error('Open a lesson or mock paper question first.');
+        if (active.kind === 'mock') {
+          const pair = this._mockForActive();
+          const paper = pair.paper, mock = pair.mock;
+          const idx = Math.max(0, Math.min(paper.questions.length - 1, mock.currentIndex));
+          const q = paper.questions[idx];
+          x.kind = 'mock'; x.mockQuestion = q; x.title = 'Mock paper: ' + paper.title; x.paperId = paper.id; x.subject = paper.track === 'imo' ? 'Mathematics' : paper.track === 'icho' ? 'Chemistry' : 'Computer Science'; x.track = paper.track;
+          x.prompt = q.kind === 'written' ? q.prompt : q.question.prompt; x.questionRef = paper.id + ':' + q.id; x.prompt = x.prompt || '';
+        } else {
+          const pair = this._lessonForActive();
+          const lesson = pair.lesson, s = pair.active.lesson;
+          const retry = s.retry && s.retry.question ? s.retry : null;
+          const isFinal = retry ? !!retry.final : s.stage === 'final';
+          const q = retry ? retry.question : (isFinal ? lesson.finalCheck : (lesson.steps[s.stepIndex] || {}).question);
+          if (!q) throw new Error('There is no question open right now.');
+          x.kind = 'lesson'; x.question = q; x.title = lesson.title; x.lessonId = lesson.id; x.subject = lesson.subject; x.track = lesson.track || '';
+          x.prompt = q.prompt || lesson.steps[s.stepIndex] ? (q.prompt || '') : ''; x.questionRef = lesson.id + ':' + (isFinal ? 'final' : 'step-' + (s.stepIndex + 1));
+        }
+      }
+      const marked = Whiteboard.markTyped(x);
+      if (!marked || !marked.ok || !marked.record) return marked || { ok: false, marked: false, error: 'Could not mark that answer.' };
+      const rec = marked.record;
+      if (rec.ink && rec.ink.image && rec.ink.image.length > 500000) rec.ink.image = rec.ink.image.slice(0, 500000);
+      const record = Object.assign({ id: uid('wb'), at: t, studentName: this.studentName() }, rec);
+      if (!Array.isArray(this.state.whiteboardAttempts)) this.state.whiteboardAttempts = [];
+      this.state.whiteboardAttempts.push(record);
+      if (this.state.whiteboardAttempts.length > 100) this.state.whiteboardAttempts = this.state.whiteboardAttempts.slice(-100);
+      this.touch(t);
+      return { ok: true, marked: true, needsTyped: false, record: clone(record) };
     }
 
     // ----- Lessons (Lesson Lock) -----
@@ -1683,6 +1873,8 @@
         return Object.assign({}, h, { assignmentTitle: a ? a.title : 'Task' });
       }, this).sort(function (a, b) { return b.createdAt - a.createdAt; });
       const lessonProgress = { imo: [], icho: [], bio: [] };
+      const lessonMap = {};
+      this.availableLessons().forEach(function (l) { lessonMap[l.id] = l; });
       const seenLesson = {};
       this.state.lessonSessions.forEach(function (r) {
         if (r.studentName !== who || !r.completed || r.kind === 'mock' || !lessonProgress[r.track]) return;
@@ -1691,7 +1883,15 @@
         seenLesson[key] = true;
         lessonProgress[r.track].push(r.lessonId);
       });
+      const mastery = computeMastery(this.state.lessonSessions, who, lessonMap);
+      const dailyPlan = computeDailyPlan(this.state, who, t, this.availableLessons(), mastery, dueCards);
+      const mockWeak = [];
+      this.state.lessonSessions.forEach(function (r) { if (r.studentName === who && r.kind === 'mock' && r.mock) (r.mock.weakTopics || []).forEach(function (w) { mockWeak.push(w); }); });
+      const plannerState = this.state.planner || {};
+      const plannerPlan = Planner ? Planner.buildPlan({ now: t, timetable: plannerState.timetable || undefined, checked: plannerState.checked || {}, completed: plannerState.completed || {}, missed: plannerState.missed || {}, mastery: mastery, mockWeak: mockWeak, generatedAt: t }) : null;
+      const plannerToday = plannerPlan ? Planner.todayCard(Object.assign({}, plannerPlan, { completed: plannerState.completed || {} }), t) : null;
       return {
+        mastery: mastery, dailyPlan: dailyPlan, planner: plannerPlan, plannerToday: plannerToday, whiteboardHistory: (this.state.whiteboardAttempts || []).filter(function (w) { return w.studentName === who; }).slice().sort(function (a, b) { return b.at - a.at; }).slice(0, 50),
         now: t, tasks: tasks, cards: allCards, dueCards: dueCards, mistakes: mistakes, confusingCards: confusingCards, reteachCards: reteachCards, startHere: rec ? rec.task : null, startHereReason: rec ? rec.reason : '', interleave: interleave,
         plan: { dueToday: dueToday, overdue: overdue, revisionsToday: revisionsToday, openTasks: openTasks, noDueDate: noDueDate, todayLoad: todayLoad, dayLoad: dayLoadMap, nextUp: openTasks.filter(function (v) { return !rec || v.id !== rec.task.id; }).sort(function (a, b) { const ad = a.dueAt == null ? Infinity : a.dueAt; const bd = b.dueAt == null ? Infinity : b.dueAt; return ad - bd || (b.priority === 'high' ? 1 : 0) - (a.priority === 'high' ? 1 : 0); }), eveningReview: eveningReview },         weekly: { thisWeek: thisWeek, prevWeek: prevWeek, days: days, weekStart: weekStart, focusByDate: focusByDate, reviewsByDate: reviewsByDate, weekCheck: weeklyCheck },
         teacher: { assignments: teacherRows, students: students, helpRequests: helpRequests },

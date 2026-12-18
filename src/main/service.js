@@ -713,6 +713,11 @@ class OnTaskService {
     this._afterLessonEnd(record);
     return { sessionId: record.id, record: record };
   }
+  savePlannerTimetable(timetable) { const r = this.engine.savePlannerTimetable(timetable); this._persist(true); this._broadcastState(); return r; }
+  togglePlannerTopic(subject, topicId) { const r = this.engine.togglePlannerTopic(subject, topicId); this._persist(true); this._broadcastState(); return r; }
+  completePlannerBlock(blockId) { const r = this.engine.completePlannerBlock(blockId); this._persist(true); this._broadcastState(); return r; }
+  missPlannerBlock(blockId) { const r = this.engine.missPlannerBlock(blockId); this._persist(true); this._broadcastState(); return r; }
+  markWhiteboard(input) { const r = this.engine.markWhiteboard(input, this.now()); if (r && r.marked) { this._persist(true); this._broadcastState(); } return r; }
   saveLesson(input) {
     if (!this.flags.teacherUnlocked) throw new Error('Enter the unlock code to add a class lesson.');
     const saved = this.engine.saveLesson(input, 'teacher', this.now());
