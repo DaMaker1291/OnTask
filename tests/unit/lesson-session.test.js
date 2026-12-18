@@ -72,7 +72,7 @@ function play(e, startInput, startAt, opts) {
 
 test('every built-in, olympiad, GCSE and Spanish lesson is a full session with mixed types, a harder tail and 20 to 30 minutes expected', () => {
   const all = Lesson.allAvailableLessons([]);
-  assert.ok(all.length >= 835, 'bank should include the general built-ins, the 60-lesson Spanish course, the 107-lesson Physics course, the 114-lesson Chemistry course, the 126-lesson Biology course, the 128-lesson FSMQ course and 126 olympiad lessons, got ' + all.length);
+  assert.ok(all.length >= 982, 'bank should include the general built-ins, the 60-lesson Spanish course, the 107-lesson Physics course, the 114-lesson Chemistry course, the 126-lesson Biology course, the 128-lesson FSMQ course, the 147-lesson Geography course and 126 olympiad lessons, got ' + all.length);
   const spanishCourse = all.filter(function (l) { return l.id.indexOf('spanish-course-') === 0; });
   assert.ok(spanishCourse.length >= 50, 'Spanish course should have at least 50 lessons');
   let normal = 0, drills = 0;
@@ -91,7 +91,7 @@ test('every built-in, olympiad, GCSE and Spanish lesson is a full session with m
       assert.ok(min >= 20, l.id + ' is a vocabulary or grammar drill and needs 20 questions');
     }
     if (min >= 20) drills++; else normal++;
-    if (l.id.indexOf('spanish-course-') === 0 || l.id.indexOf('physics-course-') === 0 || l.id.indexOf('chemistry-course-') === 0 || l.id.indexOf('biology-course-') === 0 || l.id.indexOf('fsmq-') === 0) {
+    if (l.id.indexOf('spanish-course-') === 0 || l.id.indexOf('physics-course-') === 0 || l.id.indexOf('chemistry-course-') === 0 || l.id.indexOf('biology-course-') === 0 || l.id.indexOf('geography-course-') === 0 || l.id.indexOf('fsmq-') === 0) {
       assert.equal(qs.length, 20, l.id + ' course lesson must have exactly 20 questions');
       assert.equal(min, 20, l.id + ' course lesson minQuestions');
       assert.ok(types.size >= 3, l.id + ' course lesson needs at least 3 question types');

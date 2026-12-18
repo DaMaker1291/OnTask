@@ -211,13 +211,49 @@
       topic('bio-resources', 'Food production, microorganisms, fermenters, selective breeding, genetic engineering and cloning (4BI1 5.1-5.14, 5.17B-5.19B)', 'biology-course-industrial-fermenter', { rich: true, note: 'The course also covers the 5.6 yeast core practical and Triple Award only (B) statements 5.9B and 5.17B-5.19B in their own lessons. The school trial list does not include 5.15, 5.16 or 5.20B.' })
     ],
     'geography': [
-      topic('geo-tectonics', 'Tectonic hazards', 'geography-tectonic-hazards-gcse'),
-      topic('geo-climate', 'Climate change', 'geography-protected', { lessonId: 'geography-climate-change-gcse', resource: { type: 'lesson', lessonId: 'geography-climate-change-gcse' } }),
-      topic('geo-glaciation', 'Glacial landscapes', 'geography-glaciation-gcse'),
-      topic('geo-coasts', 'Coastal processes and management', 'geography-coasts-gcse'),
-      topic('geo-urban', 'Urbanisation and sustainable cities', 'geography-urbanisation-gcse'),
-      topic('geo-development', 'The development gap', 'geography-development-gap-gcse'),
-      topic('geo-rainforests', 'Tropical rainforests', 'geography-ecosystems-rainforests-gcse')
+      topic('geo-plate-margins', 'Paper 1 · Tectonic hazards: plate margins, earthquakes and volcanoes (3.1.1.2)', 'geography-course-plate-margins', { paper: 1 }),
+      topic('geo-tectonics-chile', 'Paper 1 · Chile 2010 earthquake case study (3.1.1.2)', 'geography-course-chile-earthquake-case-study', { paper: 1, caseStudy: true, rich: true }),
+      topic('geo-tectonics-nepal', 'Paper 1 · Nepal 2015 earthquake case study (3.1.1.2)', 'geography-course-nepal-earthquake-case-study', { paper: 1, caseStudy: true, rich: true }),
+      topic('geo-living-risk', 'Paper 1 · Living with tectonic risk and management (3.1.1.2)', 'geography-course-living-with-tectonic-risk', { paper: 1 }),
+      topic('geo-atmos-circulation', 'Paper 1 · Global atmospheric circulation (3.1.1.3)', 'geography-course-global-atmospheric-circulation', { paper: 1 }),
+      topic('geo-tropical-storms', 'Paper 1 · Tropical storms: formation, structure and management (3.1.1.3)', 'geography-course-tropical-storm-formation', { paper: 1 }),
+      topic('geo-typhoon-haiyan', 'Paper 1 · Typhoon Haiyan 2013 case study (3.1.1.3)', 'geography-course-typhoon-haiyan-case-study', { paper: 1, caseStudy: true, rich: true }),
+      topic('geo-uk-weather', 'Paper 1 · UK weather hazards and the 2022 heatwave and drought (3.1.1.3)', 'geography-course-uk-heatwave-drought-2022-case-study', { paper: 1, caseStudy: true, rich: true }),
+      topic('geo-climate-causes', 'Paper 1 · Climate change: evidence and natural and human causes (3.1.1.4)', 'geography-course-climate-change-human-causes', { paper: 1 }),
+      topic('geo-climate-responses', 'Paper 1 · Climate change: effects, mitigation and adaptation (3.1.1.4)', 'geography-course-climate-change-mitigation', { paper: 1 }),
+      topic('geo-ecosystems', 'Paper 1 · Ecosystems, food webs and biomes (3.1.2.1)', 'geography-course-ecosystems-components', { paper: 1 }),
+      topic('geo-malaysia-rainforest', 'Paper 1 · Tropical rainforests and Malaysia case study (3.1.2.2)', 'geography-course-malaysia-rainforest-case-study', { paper: 1, caseStudy: true, rich: true }),
+      topic('geo-thar-desert', 'Paper 1 · Hot deserts and Thar Desert case study (3.1.2.3)', 'geography-course-thar-desert-case-study', { paper: 1, caseStudy: true, rich: true }),
+      topic('geo-svalbard', 'Paper 1 · Cold environments and Svalbard case study (3.1.2.4)', 'geography-course-svalbard-cold-environment-case-study', { paper: 1, caseStudy: true, rich: true }),
+      topic('geo-rivers', 'Paper 1 · UK rivers: processes, landforms and River Tees case study (3.1.3.3)', 'geography-course-river-tees-valley-case-study', { paper: 1, caseStudy: true, rich: true }),
+      topic('geo-river-flooding', 'Paper 1 · River flooding, hydrographs and Boscastle case study (3.1.3.3)', 'geography-course-boscastle-flood-management-case-study', { paper: 1, caseStudy: true, rich: true }),
+      topic('geo-coasts', 'Paper 1 · UK coasts: waves, landforms and Swanage Bay case study (3.1.3.2)', 'geography-course-swanage-bay-coast-case-study', { paper: 1, caseStudy: true, rich: true }),
+      topic('geo-lyme-regis', 'Paper 1 · Coastal management and Lyme Regis case study (3.1.3.2)', 'geography-course-lyme-regis-coastal-management-case-study', { paper: 1, caseStudy: true, rich: true }),
+      topic('geo-glaciation', 'Paper 1 · Glaciation landforms and Lake District case study (3.1.3.4)', 'geography-course-lake-district-glacial-tourism-case-study', { paper: 1, caseStudy: true, rich: true }),
+      topic('geo-urbanisation', 'Paper 2 · Global urbanisation, push and pull factors and megacities (3.2.1)', 'geography-course-global-urbanisation', { paper: 2 }),
+      topic('geo-lagos', 'Paper 2 · Lagos, Nigeria urban case study (3.2.1)', 'geography-course-lagos-city-case-study', { paper: 2, caseStudy: true, rich: true }),
+      topic('geo-rio-favela', 'Paper 2 · Rio Favela Bairro case study (3.2.1)', 'geography-course-rio-favela-bairro-case-study', { paper: 2, caseStudy: true, rich: true }),
+      topic('geo-london', 'Paper 2 · London urban case study (3.2.1)', 'geography-course-london-city-case-study', { paper: 2, caseStudy: true, rich: true }),
+      topic('geo-stratford', 'Paper 2 · Stratford and Queen Elizabeth Olympic Park regeneration (3.2.1)', 'geography-course-stratford-olympic-park-regeneration-case-study', { paper: 2, caseStudy: true, rich: true }),
+      topic('geo-urban-sustainability', 'Paper 2 · Sustainable urban living and BedZED (3.2.1)', 'geography-course-bedzed-sustainable-urban-living-case-study', { paper: 2, caseStudy: true, rich: true }),
+      topic('geo-urban-challenges', 'Paper 2 · Squatter settlements, traffic and pollution (3.2.1)', 'geography-course-squatter-settlements', { paper: 2 }),
+      topic('geo-development-gap', 'Paper 2 · Development gap: indicators, causes and uneven development (3.2.2)', 'geography-course-development-indicators', { paper: 2 }),
+      topic('geo-kenya-tourism', 'Paper 2 · Reducing the development gap: Kenya tourism case study (3.2.2)', 'geography-course-kenya-tourism-case-study', { paper: 2, caseStudy: true, rich: true }),
+      topic('geo-nigeria', 'Paper 2 · Nigeria NEE case study and TNCs (3.2.2)', 'geography-course-nigeria-tncs-aid-case-study', { paper: 2, caseStudy: true, rich: true }),
+      topic('geo-uk-economy', 'Paper 2 · UK economy: post-industrial change and Nissan Sunderland (3.2.2)', 'geography-course-nissan-sunderland-sustainable-manufacturing-case-study', { paper: 2, caseStudy: true, rich: true }),
+      topic('geo-uk-infrastructure', 'Paper 2 · UK infrastructure, north-south divide and rural change (3.2.2)', 'geography-course-uk-infrastructure-improvements', { paper: 2 }),
+      topic('geo-resources-uk', 'Paper 2 · UK food, water and energy management (3.2.3.1)', 'geography-course-uk-resources-overview', { paper: 2 }),
+      topic('geo-food-security', 'Paper 2 · Global food security and India Green Revolution (3.2.3.2)', 'geography-course-india-green-revolution-case-study', { paper: 2, caseStudy: true, rich: true }),
+      topic('geo-water-security', 'Paper 2 · Global water security and China South-North Water Transfer (3.2.3.3)', 'geography-course-china-south-north-water-transfer-case-study', { paper: 2, caseStudy: true, rich: true }),
+      topic('geo-energy-security', 'Paper 2 · Global energy security and North Sea oil and gas (3.2.3.4)', 'geography-course-north-sea-oil-gas-case-study', { paper: 2, caseStudy: true, rich: true }),
+      topic('geo-paper3-issue', 'Paper 3 · Issue evaluation and analysing the pre-release booklet (3.3.1)', 'geography-course-issue-evaluation-paper3', { paper: 3 }),
+      topic('geo-fieldwork-enquiry', 'Paper 3 · Fieldwork enquiry, sampling and methods (3.3.2)', 'geography-course-fieldwork-enquiry-process', { paper: 3 }),
+      topic('geo-fieldwork-data', 'Paper 3 · Fieldwork data presentation, analysis and evaluation (3.3.2)', 'geography-course-fieldwork-analysis-conclusions', { paper: 3 }),
+      topic('geo-map-skills', 'Paper 3 · Map skills: OS grid references, scale, direction and relief (3.4.1)', 'geography-course-map-skills-os-grid-references', { paper: 3, skills: true }),
+      topic('geo-graph-data-skills', 'Paper 3 · Graph, numerical and statistical data skills (3.4.2-3.4.4)', 'geography-course-graph-skills-construct-interpret', { paper: 3, skills: true }),
+      topic('geo-photo-gis', 'Paper 3 · Photograph, field sketch, GIS and qualitative skills (3.4.1, 3.4.5)', 'geography-course-photograph-field-sketch-skills', { paper: 3, skills: true }),
+      topic('geo-9-mark', 'Paper 3 · Command words and 9-mark case study answers (3.4.6)', 'geography-course-command-words-9-mark-case-study-questions', { paper: 3, skills: true }),
+      topic('geo-exam-papers', 'Paper 3 · Paper 1, Paper 2 and Paper 3 exam skills (3.4.6)', 'geography-course-geography-paper3-exam-skills', { paper: 3, skills: true })
     ],
     'maths': [
       topic('fsmq-algebra', 'FSMQ: algebra, functions and proof (AL1–AL11)', 'fsmq-algebra-notation', { fsmq: true }),
@@ -256,8 +292,6 @@
       topic('dt-evaluation', 'Testing, evaluation and specification', null, { topic: 'GCSE Design and Technology testing evaluation', resource: { type: 'generate', topic: 'GCSE Design and Technology testing and evaluation' } })
     ]
   };
-  // Fix one checklist entry that carried an id typo above.
-  CHECKLISTS.geography[1].lessonId = 'geography-climate-change-gcse';
 
   const IMO_TOPICS = ['imo-nt-modular', 'imo-nt-congruences', 'imo-alg-amgm', 'imo-comb-pigeonhole', 'imo-geo-angles', 'imo-proof-induction', 'imo-nt-fermat-euler', 'imo-comb-invariants', 'imo-alg-quadratics', 'imo-proof-extremal', 'imo-comb-colouring', 'imo-geo-circles', 'imo-hard-number-theory', 'imo-hard-algebra', 'imo-hard-combinatorics', 'imo-proof-mixed'];
   const IMO_SHORTLIST = ['IMO shortlist P1 (Evan Chen / Yufei Zhao)', 'IMO shortlist P2 (Evan Chen / Yufei Zhao)', 'IMO shortlist P3 (Evan Chen / Yufei Zhao)', 'IMO shortlist P4 (Evan Chen / Yufei Zhao)', 'IMO shortlist P5 (Evan Chen / Yufei Zhao)', 'IMO shortlist P6 (Evan Chen / Yufei Zhao)'];
@@ -332,7 +366,7 @@
       start: sl.start, end: sl.end, minutes: sl.minutes, dateKey: sl.dateKey, day: new Date(sl.start).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }),
       topicId: topicItem.id, title: topicItem.title, resource: resource, resourceLabel: label, revisit: !!revisit,
       core: topicItem.core !== false, bold: !!topicItem.bold, trial: topicItem.trial !== false, summer: !!topicItem.summer, examWindow: topicItem.examWindow || '',
-      checklistNote: topicItem.fsmq ? 'FSMQ Additional Maths 6993 · OCR' : (subject === 'chemistry' ? (topicItem.bold ? 'Extension / bold point (also needed for Core if non-bold list)' : 'Core paper only (non-bold) · Extension may include bold points') : (subject === 'physics' ? (topicItem.summer ? 'Summer exams only — not in the January trial' : 'January trial list') : (subject === 'biology' ? ('Edexcel IGCSE Biology 4BI1 · January trial list' + (topicItem.triple ? ' · Triple Award only (B)' : '') + (topicItem.practical ? ' · Core practical' : '')) : '')))
+      checklistNote: topicItem.fsmq ? 'FSMQ Additional Maths 6993 · OCR' : (subject === 'chemistry' ? (topicItem.bold ? 'Extension / bold point (also needed for Core if non-bold list)' : 'Core paper only (non-bold) · Extension may include bold points') : (subject === 'physics' ? (topicItem.summer ? 'Summer exams only — not in the January trial' : 'January trial list') : (subject === 'biology' ? ('Edexcel IGCSE Biology 4BI1 · January trial list' + (topicItem.triple ? ' · Triple Award only (B)' : '') + (topicItem.practical ? ' · Core practical' : '')) : (subject === 'geography' ? ('AQA GCSE Geography 8035 · Paper ' + (topicItem.paper || 1) + ' · January trial list' + (topicItem.caseStudy ? ' · Case study' : '') + (topicItem.skills ? ' · Geographical skills' : '')) : ''))))
     };
   }
   function makeSpecialBlock(sl, kind, subject, title, resource, note) {
@@ -519,7 +553,7 @@
       start: sl.start, end: sl.end, minutes: sl.minutes, dateKey: sl.dateKey, day: new Date(sl.start).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }),
       topicId: topicItem.id, title: topicItem.title, resource: resource, resourceLabel: label, revisit: !!revisit,
       core: topicItem.core !== false, bold: !!topicItem.bold, trial: topicItem.trial !== false, summer: !!topicItem.summer, examWindow: topicItem.examWindow || '',
-      checklistNote: topicItem.fsmq ? 'FSMQ Additional Maths 6993 · OCR' : (subject === 'chemistry' ? (topicItem.bold ? 'Extension / bold point (also needed for Core if non-bold list)' : 'Core paper only (non-bold) · Extension may include bold points') : (subject === 'physics' ? (topicItem.summer ? 'Summer exams only — not in the January trial' : 'January trial list') : (subject === 'biology' ? ('Edexcel IGCSE Biology 4BI1 · January trial list' + (topicItem.triple ? ' · Triple Award only (B)' : '') + (topicItem.practical ? ' · Core practical' : '')) : '')))
+      checklistNote: topicItem.fsmq ? 'FSMQ Additional Maths 6993 · OCR' : (subject === 'chemistry' ? (topicItem.bold ? 'Extension / bold point (also needed for Core if non-bold list)' : 'Core paper only (non-bold) · Extension may include bold points') : (subject === 'physics' ? (topicItem.summer ? 'Summer exams only — not in the January trial' : 'January trial list') : (subject === 'biology' ? ('Edexcel IGCSE Biology 4BI1 · January trial list' + (topicItem.triple ? ' · Triple Award only (B)' : '') + (topicItem.practical ? ' · Core practical' : '')) : (subject === 'geography' ? ('AQA GCSE Geography 8035 · Paper ' + (topicItem.paper || 1) + ' · January trial list' + (topicItem.caseStudy ? ' · Case study' : '') + (topicItem.skills ? ' · Geographical skills' : '')) : ''))))
     };
   }
   function makeSpecialBlock(sl, kind, subject, title, resource, note) {

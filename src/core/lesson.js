@@ -394,7 +394,7 @@
     };
     const specPoint = str(l.specPoint || l.spec || '', 80);
     if (specPoint) { lesson.specPoint = specPoint; lesson.spec = specPoint; }
-    const specCodes = Array.isArray(l.specCodes) ? l.specCodes.map(function (c) { return str(c, 20).toUpperCase(); }).filter(function (c) { return /^[1-5]\.\d{1,2}B?$/.test(c); }).slice(0, 12) : [];
+    const specCodes = Array.isArray(l.specCodes) ? l.specCodes.map(function (c) { return str(c, 20).toUpperCase(); }).filter(function (c) { return /^[1-5]\.\d{1,2}B?$/.test(c) || /^3\.[1-4](\.\d){1,2}$/.test(c); }).slice(0, 12) : [];
     if (specCodes.length) lesson.specCodes = specCodes;
     const levelLabel = str(l.levelLabel || '', 80);
     if (levelLabel) lesson.levelLabel = levelLabel;
@@ -413,6 +413,20 @@
       lesson.practicalLabel = str(l.practicalLabel || (l.practical ? 'Core practical' : ''), 80);
     }
     if (typeof l.rich === 'boolean') lesson.rich = l.rich;
+    if (typeof l.paper === 'number' && l.paper >= 1 && l.paper <= 3) {
+      lesson.paper = l.paper;
+      lesson.paperLabel = str(l.paperLabel || ('Paper ' + l.paper), 40);
+      lesson.paperTitle = str(l.paperTitle || '', 120);
+    }
+    if (typeof l.caseStudy === 'boolean') {
+      lesson.caseStudy = l.caseStudy;
+      lesson.caseStudyName = str(l.caseStudyName || '', 120);
+      lesson.caseStudyLabel = str(l.caseStudyLabel || (l.caseStudy && l.caseStudyName ? 'Case study: ' + l.caseStudyName : ''), 160);
+    }
+    if (typeof l.skills === 'boolean') {
+      lesson.skills = l.skills;
+      lesson.skillsLabel = str(l.skillsLabel || (l.skills ? 'Geographical skills' : ''), 60);
+    }
     if (typeof l.trial === 'boolean') {
       lesson.trial = l.trial;
       lesson.examWindow = str(l.examWindow || (l.trial ? 'January trial' : 'Summer exams'), 80);

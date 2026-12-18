@@ -1082,7 +1082,7 @@ async function main() {
       await waitText(page, 'Lesson library');
       await waitText(page, '126 olympiad lessons');
       const libCards = await page.locator('.lesson-card').count();
-      assert.equal(libCards, 709, 'general library should exclude the 126 olympiad lessons and include the Spanish (60), Physics (107), Chemistry (114), Biology (126) and FSMQ (128) courses (174 + 60 + 107 + 114 + 126 + 128 = 709), got ' + libCards);
+      assert.equal(libCards, 856, 'general library should exclude the 126 olympiad lessons and include the Spanish (60), Physics (107), Chemistry (114), Biology (126), FSMQ (128) and Geography (147) courses (174 + 60 + 107 + 114 + 126 + 128 + 147 = 856), got ' + libCards);
       await fill(page, '#lesson-topic', 'IMO modular arithmetic');
       await page.waitForSelector('.lesson-results .lesson-card', { timeout: 8000 });
       const resultBadges = await page.locator('.lesson-results .lesson-card-source.is-olympiad').allInnerTexts();
@@ -1495,7 +1495,7 @@ async function main() {
       await waitText(sciPage, 'An Inspector Calls');
       await click(sciPage, '[data-action="go"][data-view="lessons"]');
       await waitText(sciPage, 'Lesson library');
-      await waitText(sciPage, '709 built-in lessons work offline');
+      await waitText(sciPage, '856 built-in lessons work offline');
       await sciPage.selectOption('.lesson-subject-select', 'physics');
       await sciPage.waitForSelector('.lesson-card[data-lesson-id="physics-course-slg-specific-heat-capacity"]', { timeout: 10000 });
       assert.equal(await sciPage.locator('.lesson-card[data-lesson-id^="physics-course-"]').count(), 107, 'Physics filter shows all 107 course lessons');
@@ -1557,7 +1557,7 @@ async function main() {
       await waitText(bioPage, 'An Inspector Calls');
       await click(bioPage, '[data-action="go"][data-view="lessons"]');
       await waitText(bioPage, 'Lesson library');
-      await waitText(bioPage, '709 built-in lessons work offline');
+      await waitText(bioPage, '856 built-in lessons work offline');
       await bioPage.selectOption('.lesson-subject-select', 'biology');
       await bioPage.waitForSelector('.lesson-card[data-lesson-id="biology-course-hydrogencarbonate-practical"]', { timeout: 10000 });
       assert.equal(await bioPage.locator('.lesson-card[data-lesson-id^="biology-course-"]').count(), 126, 'Biology filter shows all 126 course lessons');
@@ -1621,13 +1621,86 @@ async function main() {
     } finally { await bio2App.close(); }
   });
 
+  await test('Geography course: library filter and badges, 320 px lock layout, planner checklist and blocks open January trial mastery lessons', async () => {
+    const { app: geoApp, page: geoPage, errors: geoErrors } = await launch({ seed: true });
+    try {
+      await waitText(geoPage, 'An Inspector Calls');
+      await click(geoPage, '[data-action="go"][data-view="lessons"]');
+      await waitText(geoPage, 'Lesson library');
+      await waitText(geoPage, '856 built-in lessons work offline');
+      await geoPage.selectOption('.lesson-subject-select', 'geography');
+      await geoPage.waitForSelector('.lesson-card[data-lesson-id="geography-course-chile-earthquake-case-study"]', { timeout: 10000 });
+      assert.equal(await geoPage.locator('.lesson-card[data-lesson-id^="geography-course-"]').count(), 147, 'Geography filter shows all 147 course lessons');
+      const chileCard = await geoPage.locator('.lesson-card[data-lesson-id="geography-course-chile-earthquake-case-study"]').innerText();
+      assert.match(chileCard, /Paper 1/, 'Paper 1 badge on Geography card');
+      assert.match(chileCard, /Case study: Chile 2010 earthquake \(HIC\)/, 'named case study badge on Geography card');
+      assert.match(chileCard, /AQA 8035 3\.1\.1\.2/, 'spec point on Geography card');
+      assert.match(chileCard, /Stretch/, 'difficulty badge on Geography card');
+      assert.match(chileCard, /January trial list/, 'January trial badge on Geography card');
+      const mapCard = await geoPage.locator('.lesson-card[data-lesson-id="geography-course-map-skills-os-grid-references"]').innerText();
+      assert.match(mapCard, /Paper 3/, 'Paper 3 badge on skills card');
+      assert.match(mapCard, /Geographical skills/, 'Geographical skills badge on skills card');
+      await shot(geoPage, '107-geography-course-library');
+      await geoPage.locator('.lesson-card[data-lesson-id="geography-course-chile-earthquake-case-study"]').scrollIntoViewIfNeeded();
+      await click(geoPage, '.lesson-card[data-lesson-id="geography-course-chile-earthquake-case-study"]');
+      await geoPage.waitForSelector('.lesson-lock', { timeout: 12000 });
+      await waitText(geoPage, 'Question 1 of 20');
+      const geoLockMeta = await geoPage.locator('.ll-meta').innerText();
+      assert.match(geoLockMeta, /Paper 1/, 'Geography lock shows Paper 1');
+      assert.match(geoLockMeta, /Case study: Chile 2010 earthquake \(HIC\)/, 'Geography lock shows case study badge');
+      assert.match(geoLockMeta, /AQA 8035 3\.1\.1\.2/, 'Geography lock shows spec point');
+      assert.match(geoLockMeta, /Stretch/, 'Geography lock shows difficulty');
+      assert.match(geoLockMeta, /January trial list/, 'Geography lock shows January trial tag');
+      await shot(geoPage, '108-geography-course-lock');
+      await resize(geoApp, 320, 700);
+      await geoPage.waitForTimeout(350);
+      await noHorizontalOverflow(geoPage, '320/geography-course-lock');
+      assert.deepEqual(geoErrors, []);
+    } finally { await geoApp.close(); }
+    const { app: geo2App, page: geo2Page, errors: geo2Errors } = await launch({ seed: true });
+    try {
+      await waitText(geo2Page, 'An Inspector Calls');
+      await click(geo2Page, '[data-action="go"][data-view="planner"]');
+      await waitText(geo2Page, 'Topic checklists');
+      await waitText(geo2Page, 'Paper 1 · Tectonic hazards');
+      await waitText(geo2Page, 'Case study');
+      await waitText(geo2Page, 'Geographical skills');
+      const geoT = await geo2Page.evaluate(() => (window.OnTaskPlanner.CHECKLISTS.geography || []).map(t => ({ id: t.id, lessonId: t.resource && t.resource.lessonId, paper: t.paper, caseStudy: !!t.caseStudy, skills: !!t.skills })));
+      assert.equal(geoT.length, 43, 'Geography checklist shows 43 January trial topics');
+      assert.ok(geoT.every(t => /^geography-course-/.test(t.lessonId || '')), 'every Geography checklist topic opens a new Geography course lesson');
+      assert.ok(geoT.some(t => t.paper === 1) && geoT.some(t => t.paper === 2) && geoT.some(t => t.paper === 3), 'Geography checklist marks Paper 1, Paper 2 and Paper 3');
+      assert.ok(geoT.some(t => t.caseStudy), 'Geography checklist marks case study topics');
+      assert.ok(geoT.some(t => t.skills), 'Geography checklist marks skills topics');
+      const geoSnap = await geo2Page.evaluate(async () => await window.ontask.getSnapshot());
+      const geoBlocks = geoSnap.derived.planner.blocks.filter(b => b.kind === 'exam' && b.subject === 'geography');
+      assert.ok(geoBlocks.length >= 43, 'Geography blocks scheduled, got ' + geoBlocks.length);
+      assert.ok(geoBlocks.every(b => /^geography-course-/.test(b.resource.lessonId || '')), 'every planned Geography block opens a Geography course lesson');
+      assert.ok(geoBlocks.every(b => /AQA GCSE Geography 8035/.test(b.checklistNote || '') && /Paper [123]/.test(b.checklistNote || '') && /January trial list/.test(b.checklistNote || '')), 'every Geography block shows its exam board, paper and January trial note');
+      assert.ok(geoT.every(t => geoBlocks.some(b => b.topicId === t.id)), 'every Geography checklist topic is scheduled');
+      const block = geoBlocks.find(b => b.topicId === 'geo-tectonics-chile') || geoBlocks[0];
+      await geo2Page.locator('[data-action="plannerStartBlock"][data-block-id="' + block.id + '"]').scrollIntoViewIfNeeded();
+      await click(geo2Page, '[data-action="plannerStartBlock"][data-block-id="' + block.id + '"]');
+      await geo2Page.waitForSelector('.lesson-lock', { timeout: 12000 });
+      await waitText(geo2Page, 'Question 1 of 20');
+      const geoActive = await geo2Page.evaluate(async () => await window.ontask.getSnapshot());
+      assert.equal(geoActive.activeLesson.lesson.id, block.resource.lessonId, 'planner Geography block opened the exact Geography lesson');
+      const geoPlanMeta = await geo2Page.locator('.ll-meta').innerText();
+      assert.match(geoPlanMeta, /Paper 1/, 'Geography planner lock shows Paper 1');
+      assert.match(geoPlanMeta, /Case study: Chile 2010 earthquake \(HIC\)/, 'Geography planner lock shows case study tag');
+      assert.match(geoPlanMeta, /AQA 8035 3\.1\.1\.2/, 'Geography planner lock shows spec point');
+      assert.match(geoPlanMeta, /January trial list/, 'Geography planner lock shows January trial tag');
+      await shot(geo2Page, '109-geography-planner-lock');
+      assert.deepEqual(geo2Errors, []);
+    } finally { await geo2App.close(); }
+  });
+
   await test('FSMQ Additional Maths course: library filter and badges, 320 px lock layout, planner checklist and blocks open mastery lessons', async () => {
     const { app: fApp, page: fPage, errors: fErrors } = await launch({ seed: true });
     try {
       await waitText(fPage, 'An Inspector Calls');
       await click(fPage, '[data-action="go"][data-view="lessons"]');
       await waitText(fPage, 'Lesson library');
-      await waitText(fPage, '709 built-in lessons work offline');
+      await waitText(fPage, '856 built-in lessons work offline');
       await waitText(fPage, 'across 18 subjects plus FSMQ Additional Maths');
       await fPage.selectOption('.lesson-subject-select', 'fsmq');
       await fPage.waitForSelector('.lesson-card[data-lesson-id="fsmq-algebra-notation"]', { timeout: 10000 });
