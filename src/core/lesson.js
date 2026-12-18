@@ -379,7 +379,9 @@
       accuracyNote: str(l.accuracyNote, 600),
       track: ['imo', 'icho', 'bio'].includes(String(l.track || '').toLowerCase()) ? String(l.track).toLowerCase() : '',
       unit: str(l.unit, 60),
-      unitTitle: str(l.unitTitle, 120),
+      unitTitle: str(l.unitTitle, 180),
+      section: str(l.section, 60),
+      sectionTitle: str(l.sectionTitle, 160),
       glossary: (Array.isArray(l.glossary) ? l.glossary : []).map(function (g) {
         if (typeof g === 'string') return { term: str(g, 80), definition: '' };
         return { term: str(g && g.term, 80), definition: str(g && g.definition, 400) };
@@ -390,6 +392,27 @@
       createdAt: Number(l.createdAt) || 0,
       updatedAt: Number(l.updatedAt) || 0
     };
+    const specPoint = str(l.specPoint || l.spec || '', 80);
+    if (specPoint) { lesson.specPoint = specPoint; lesson.spec = specPoint; }
+    if (typeof l.trial === 'boolean') {
+      lesson.trial = l.trial;
+      lesson.examWindow = str(l.examWindow || (l.trial ? 'January trial' : 'Summer exams'), 80);
+      lesson.trialLabel = str(l.trialLabel || (l.trial ? 'January trial list' : 'Summer exams (not in January trial)'), 120);
+      lesson.trialNote = str(l.trialNote || '', 300);
+    }
+    if (l.tier === 'Core' || l.tier === 'Extension') {
+      lesson.tier = l.tier;
+      lesson.tierLabel = str(l.tierLabel || (l.tier === 'Extension' ? 'Extension (bold)' : 'Core (non-bold)'), 80);
+      lesson.core = l.tier === 'Core';
+      lesson.extension = l.tier === 'Extension';
+      lesson.bold = l.tier === 'Extension';
+    } else if (typeof l.core === 'boolean' || typeof l.bold === 'boolean') {
+      lesson.core = !!l.core;
+      lesson.bold = !!l.bold;
+      lesson.extension = !!l.bold;
+      lesson.tier = l.bold ? 'Extension' : 'Core';
+      lesson.tierLabel = str(l.tierLabel || (l.bold ? 'Extension (bold)' : 'Core (non-bold)'), 80);
+    }
     lesson.teachBack = Array.isArray(l.teachBack) ? l.teachBack.slice(0, 5) : [];
     if (Teaching) {
       lesson.steps.forEach(function (st) {

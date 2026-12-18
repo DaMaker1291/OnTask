@@ -113,36 +113,51 @@
   /* ---------- topic checklists ---------- */
   function topic(id, title, lessonId, extra) {
     const o = extra || {};
-    return Object.assign({ id: id, title: title, lessonId: lessonId || null, topic: o.topic || '', resource: o.resource || (lessonId ? { type: 'lesson', lessonId: lessonId } : { type: 'generate', topic: o.topic || title }), core: o.core !== false, bold: !!o.bold, excluded: !!o.excluded, note: o.note || '' }, extra || {});
+    return Object.assign({ id: id, title: title, lessonId: lessonId || null, topic: o.topic || '', resource: o.resource || (lessonId ? { type: 'lesson', lessonId: lessonId } : { type: 'generate', topic: o.topic || title }), core: o.core !== false, bold: !!o.bold, tier: o.bold ? 'Extension' : 'Core', tierLabel: o.bold ? 'Extension (bold)' : 'Core (non-bold)', excluded: !!o.excluded, summer: !!o.summer, trial: !o.excluded && !o.summer && o.trial !== false, examWindow: o.excluded ? '' : (o.summer ? 'Summer exams' : 'January trial'), trialLabel: o.excluded ? '' : (o.summer ? 'Summer exams (not in January trial)' : 'January trial list'), note: o.note || '' }, extra || {});
   }
   const CHECKLISTS = {
     'physics': [
-      topic('phy-forces', 'Forces and motion (Edexcel iGCSE Physics section 1)', 'physics-motion-graphs-gcse', { topic: 'GCSE Physics forces and motion', resource: { type: 'lesson', lessonId: 'physics-motion-graphs-gcse' } }),
-      topic('phy-momentum', 'Momentum, collisions and impulse', 'physics-momentum-impulse-gcse'),
-      topic('phy-energy', 'Energy stores, transfers and efficiency (section 2)', 'physics-energy-efficiency-gcse'),
-      topic('phy-solids', 'Solids, liquids and gases / thermal physics (section 3)', 'physics-waves-gcse', { topic: 'GCSE Physics solids liquids and gases', resource: { type: 'generate', topic: 'GCSE Physics solids liquids and gases' } }),
-      topic('phy-waves', 'Waves and the electromagnetic spectrum', 'physics-waves-gcse'),
-      topic('phy-circuits', 'Magnetism and electromagnetism / circuits (section 4)', 'science-physics-circuits-gcse', { topic: 'GCSE Physics magnetism and electromagnetism', resource: { type: 'generate', topic: 'GCSE Physics magnetism and electromagnetism' } }),
-      topic('phy-radioactivity', 'Radioactivity and particles (section 5)', 'physics-radioactivity-gcse'),
-      topic('phy-astrophysics', 'Astrophysics (section 6)', null, { topic: 'GCSE Physics astrophysics', resource: { type: 'generate', topic: 'GCSE Physics astrophysics' } }),
-      topic('phy-maths-skills', 'Maths skills appendix', 'physics-motion-graphs-gcse', { topic: 'GCSE Physics maths skills', resource: { type: 'generate', topic: 'GCSE Physics maths skills appendix' } }),
+      topic('phy-forces', 'Forces and motion (Edexcel iGCSE Physics 4PH1 section 1)', 'physics-course-forces-units-scalars-vectors'),
+      topic('phy-momentum', 'Momentum, collisions and impulse (4PH1 section 1)', 'physics-course-forces-momentum'),
+      topic('phy-energy', 'Energy stores, transfers and efficiency (4PH1 section 4)', 'physics-course-energy-stores-transfers'),
+      topic('phy-electricity', 'Electricity: circuits, charge and mains (4PH1 section 2)', 'physics-course-elec-current-charge'),
+      topic('phy-solids', 'Solids, liquids and gases / thermal physics (4PH1 section 5)', 'physics-course-slg-density'),
+      topic('phy-waves', 'Waves and the electromagnetic spectrum (4PH1 section 3)', 'physics-course-waves-types'),
+      topic('phy-circuits', 'Magnetism and electromagnetism / circuits (4PH1 section 6)', 'physics-course-mag-magnets-fields'),
+      topic('phy-radioactivity', 'Radioactivity and particles (4PH1 section 7)', 'physics-course-rad-alpha-beta-gamma'),
+      topic('phy-astrophysics', 'Astrophysics (4PH1 section 8)', 'physics-course-astro-scale-universe'),
+      topic('phy-maths-skills', 'Maths skills appendix (4PH1 Appendix 4)', 'physics-course-math-units-prefixes'),
+      topic('phy-summer-specific-heat', 'Specific heat capacity — summer exams (not in January trial)', 'physics-course-slg-specific-heat-capacity', { summer: true, trial: false }),
+      topic('phy-summer-gas-laws', 'Gas law equations — summer exams (not in January trial)', 'physics-course-slg-gas-law-pressure-temperature', { summer: true, trial: false }),
+      topic('phy-summer-transformers', 'Transformers — summer exams (not in January trial)', 'physics-course-mag-transformers', { summer: true, trial: false }),
       topic('phy-excluded-black-body', 'Black body radiation curves (excluded point on the revision list — black cross)', null, { excluded: true, topic: 'Excluded point: do not schedule', resource: { type: 'generate', topic: 'GCSE Physics black body radiation' } }),
       topic('phy-excluded-fission-detail', 'Nuclear fission reactor details (excluded point — black cross)', null, { excluded: true, topic: 'Excluded point: do not schedule', resource: { type: 'generate', topic: 'GCSE Physics fission reactor detail' } })
     ],
     'chemistry': [
-      topic('chem-states', 'States of matter', 'science-chemistry-moles-gcse', { topic: 'GCSE Chemistry states of matter', resource: { type: 'generate', topic: 'GCSE Chemistry states of matter' }, core: true, bold: false }),
-      topic('chem-atomic', 'Atomic structure', 'chemistry-atomic-structure-gcse', { core: true, bold: false }),
-      topic('chem-bonding', 'Bonding: ionic, covalent and structure', 'chemistry-ionic-bonding-gcse', { core: true, bold: false }),
-      topic('chem-covalent', 'Covalent bonding and giant structures', 'chemistry-covalent-bonding-gcse', { core: true, bold: true }),
-      topic('chem-tests', 'Tests for ions and gases', null, { topic: 'GCSE Chemistry tests for ions and gases', resource: { type: 'generate', topic: 'GCSE Chemistry tests for ions and gases' }, core: true, bold: true }),
-      topic('chem-periodic', 'Periodic table, Group 1 and Group 7', 'chemistry-periodic-table-ks3', { topic: 'GCSE Chemistry periodic table, Group 1 and Group 7', resource: { type: 'generate', topic: 'GCSE Chemistry periodic table Group 1 Group 7' }, core: true, bold: true }),
-      topic('chem-reactivity', 'Reactivity series and extraction', null, { topic: 'GCSE Chemistry reactivity series', resource: { type: 'generate', topic: 'GCSE Chemistry reactivity series' }, core: true, bold: false }),
-      topic('chem-gases', 'Gases in the atmosphere', 'chemistry-acids-bases-gcse', { topic: 'GCSE Chemistry gases in the atmosphere', resource: { type: 'generate', topic: 'GCSE Chemistry gases in the atmosphere' }, core: true, bold: false }),
-      topic('chem-organic', 'Organic chemistry', null, { topic: 'GCSE Chemistry organic chemistry', resource: { type: 'generate', topic: 'GCSE Chemistry organic chemistry alkanes alkenes' }, core: true, bold: true }),
-      topic('chem-acids', 'Acids, bases and salts', 'chemistry-acids-bases-gcse', { core: true, bold: false }),
-      topic('chem-calculations', 'Calculations: moles, masses and concentrations', 'science-chemistry-moles-gcse', { core: true, bold: true }),
-      topic('chem-rates', 'Rates of reaction and equilibrium', 'chemistry-rates-gcse', { core: false, bold: true }),
-      topic('chem-electrolysis', 'Electrolysis', 'chemistry-electrolysis-gcse', { core: false, bold: true })
+      topic('chem-states', 'States of matter and kinetic theory', 'chemistry-course-states-particles', { core: true, bold: false }),
+      topic('chem-states-separating', 'Separating mixtures and solubility', 'chemistry-course-states-distillation', { core: true, bold: false }),
+      topic('chem-atomic', 'Atomic structure', 'chemistry-course-atomic-subatomic-particles', { core: true, bold: false }),
+      topic('chem-bonding', 'Bonding: ionic, covalent and structure', 'chemistry-course-bonding-ionic-lattice', { core: true, bold: false }),
+      topic('chem-covalent', 'Covalent bonding and giant structures', 'chemistry-course-bonding-covalent-bond', { core: true, bold: false }),
+      topic('chem-structure', 'Structure and bonding: metallic, giant covalent and properties', 'chemistry-course-bonding-metallic', { core: false, bold: true }),
+      topic('chem-tests', 'Tests for ions and gases', 'chemistry-course-tests-gases-hydrogen-oxygen', { core: true, bold: false }),
+      topic('chem-tests-anions', 'Flame tests and tests for cations and anions', 'chemistry-course-tests-flame', { core: true, bold: false }),
+      topic('chem-periodic', 'Periodic table, Group 1 and Group 7', 'chemistry-course-periodic-groups-trends', { core: true, bold: false }),
+      topic('chem-group-trends-ext', 'Group 1 and Group 7 reactivity: electron explanations', 'chemistry-course-periodic-group1-electrons', { core: false, bold: true }),
+      topic('chem-reactivity', 'Reactivity series and redox', 'chemistry-course-reactivity-series', { core: true, bold: false }),
+      topic('chem-extraction', 'Extracting metals and alloys', 'chemistry-course-reactivity-extraction', { core: false, bold: true }),
+      topic('chem-gases', 'Gases in the atmosphere', 'chemistry-course-atmosphere-composition', { core: true, bold: false }),
+      topic('chem-formulae', 'Formulae, equations and mole calculations', 'chemistry-course-formulae-word-equations', { core: true, bold: false }),
+      topic('chem-calculations', 'Calculations: moles, masses and concentrations', 'chemistry-course-formulae-moles', { core: true, bold: false }),
+      topic('chem-calculations-ext', 'Calculations: concentration and gas volumes', 'chemistry-course-formulae-concentration', { core: false, bold: true }),
+      topic('chem-organic', 'Organic chemistry: crude oil, alkanes, alkenes and polymers', 'chemistry-course-organic-crude-oil', { core: true, bold: false }),
+      topic('chem-organic-ext', 'Organic chemistry: alcohols, carboxylic acids and condensation polymers', 'chemistry-course-organic-alcohols', { core: false, bold: true }),
+      topic('chem-acids', 'Acids, bases and salts', 'chemistry-course-acids-indicators', { core: true, bold: false }),
+      topic('chem-acids-titration', 'Titration and preparing salts', 'chemistry-course-acids-titration', { core: false, bold: true }),
+      topic('chem-electrolysis', 'Electrolysis', 'chemistry-course-other-electrolysis-molten', { core: false, bold: true }),
+      topic('chem-energetics', 'Energetics: exothermic and endothermic reactions', 'chemistry-course-other-energetics-exo-endo', { core: true, bold: false }),
+      topic('chem-rates', 'Rates of reaction and equilibrium', 'chemistry-course-other-rates', { core: true, bold: false }),
+      topic('chem-equilibrium-ext', 'Equilibrium: position of equilibrium and the Haber process', 'chemistry-course-other-equilibrium-conditions', { core: false, bold: true })
     ],
     'spanish': [
       topic('sp-listening', 'Listening practice (Christmas Holiday Revision sheet)', 'languages-spanish-preterite-gcse', { topic: 'GCSE Spanish listening practice', resource: { type: 'generate', topic: 'GCSE Spanish listening practice' } }),
@@ -279,7 +294,9 @@
   }
 
   function checklistsForSubject(subject) {
-    return (CHECKLISTS[subject] || []).filter(function (t) { return !t.excluded; });
+    // Summer-only Physics points (specific heat capacity, gas law equations, transformers)
+    // are listed on the checklist with a summer tag but are not scheduled before the January trial.
+    return (CHECKLISTS[subject] || []).filter(function (t) { return !t.excluded && !t.summer; });
   }
   function allChecklists() { return CHECKLISTS; }
   function examForSubject(subject) { return EXAM_DATES.filter(function (e) { return e.subject === subject; }); }
@@ -298,8 +315,8 @@
       id: blockId('exam', sl.start, subject, n), kind: 'exam', subject: subject, subjectLabel: SUBJECT_LABELS[subject] || subject,
       start: sl.start, end: sl.end, minutes: sl.minutes, dateKey: sl.dateKey, day: new Date(sl.start).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }),
       topicId: topicItem.id, title: topicItem.title, resource: resource, resourceLabel: label, revisit: !!revisit,
-      core: topicItem.core !== false, bold: !!topicItem.bold,
-      checklistNote: subject === 'chemistry' ? (topicItem.bold ? 'Extension / bold point (also needed for Core if non-bold list)' : 'Core paper only (non-bold) · Extension may include bold points') : ''
+      core: topicItem.core !== false, bold: !!topicItem.bold, trial: topicItem.trial !== false, summer: !!topicItem.summer, examWindow: topicItem.examWindow || '',
+      checklistNote: subject === 'chemistry' ? (topicItem.bold ? 'Extension / bold point (also needed for Core if non-bold list)' : 'Core paper only (non-bold) · Extension may include bold points') : (subject === 'physics' ? (topicItem.summer ? 'Summer exams only — not in the January trial' : 'January trial list') : '')
     };
   }
   function makeSpecialBlock(sl, kind, subject, title, resource, note) {
@@ -480,8 +497,8 @@
       id: blockId('exam', sl.start, subject, n), kind: 'exam', subject: subject, subjectLabel: SUBJECT_LABELS[subject] || subject,
       start: sl.start, end: sl.end, minutes: sl.minutes, dateKey: sl.dateKey, day: new Date(sl.start).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }),
       topicId: topicItem.id, title: topicItem.title, resource: resource, resourceLabel: label, revisit: !!revisit,
-      core: topicItem.core !== false, bold: !!topicItem.bold,
-      checklistNote: subject === 'chemistry' ? (topicItem.bold ? 'Extension / bold point (also needed for Core if non-bold list)' : 'Core paper only (non-bold) · Extension may include bold points') : ''
+      core: topicItem.core !== false, bold: !!topicItem.bold, trial: topicItem.trial !== false, summer: !!topicItem.summer, examWindow: topicItem.examWindow || '',
+      checklistNote: subject === 'chemistry' ? (topicItem.bold ? 'Extension / bold point (also needed for Core if non-bold list)' : 'Core paper only (non-bold) · Extension may include bold points') : (subject === 'physics' ? (topicItem.summer ? 'Summer exams only — not in the January trial' : 'January trial list') : '')
     };
   }
   function makeSpecialBlock(sl, kind, subject, title, resource, note) {

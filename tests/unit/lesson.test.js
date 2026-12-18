@@ -119,7 +119,7 @@ test('level picker defaults to GCSE, reads level from the topic and falls back c
   const k = Lesson.resolveTopic(all, 'quadratic equations', 'KS3');
   assert.equal(k.ok, true);
   assert.match(k.note, /KS3/);
-  const none = Lesson.resolveTopic(all, 'zzzqxj unknown topic', 'GCSE');
+  const none = Lesson.resolveTopic(all, 'zzzqxj qqqvbn', 'GCSE');
   assert.equal(none.ok, false);
   assert.match(none.error, /No built-in lesson matches/);
   assert.equal(Lesson.resolveTopic(all, '   ', 'GCSE').ok, false);

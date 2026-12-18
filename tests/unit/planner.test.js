@@ -114,7 +114,11 @@ test('planner checklists cover the school lists, keep excluded Physics points ou
   const excluded = phyAll.filter(t => t.excluded);
   assert.ok(excluded.length >= 1, 'Physics has black-cross excluded points');
   excluded.forEach(t => assert.ok(!scheduled.has('physics|' + t.id), 'excluded point not scheduled: ' + t.id));
-  phyAll.filter(t => !t.excluded).forEach(t => assert.ok(scheduled.has('physics|' + t.id), 'Physics non-excluded topic scheduled: ' + t.title));
+  phyAll.filter(t => !t.excluded && !t.summer).forEach(t => assert.ok(scheduled.has('physics|' + t.id), 'Physics non-excluded topic scheduled: ' + t.title));
+  const summer = phyAll.filter(t => t.summer);
+  assert.ok(summer.length >= 3, 'Physics summer-only points are listed on the checklist');
+  summer.forEach(t => { assert.equal(t.trial, false, 'summer point is marked not in the January trial: ' + t.id); assert.ok(!scheduled.has('physics|' + t.id), 'summer-only point not scheduled before the January trial: ' + t.id); });
+  phyAll.filter(t => !t.excluded && !t.summer).forEach(t => { assert.equal(t.trial, true, 'trial point is marked for the January trial: ' + t.id); assert.equal(t.resource.type, 'lesson'); assert.match(t.resource.lessonId, /^physics-course-/); });
   assert.ok(phyAll.some(t => /maths skills/i.test(t.title)));
   assert.ok(phyAll.some(t => /forces and motion/i.test(t.title)));
   assert.ok(phyAll.some(t => /astrophysics/i.test(t.title)));
@@ -135,8 +139,8 @@ test('planner ticks and weak topics reflow the plan around ticked and weak topic
   const plan2 = P.buildPlan({ now: NOW, checked: { 'physics|phy-forces': true } });
   assert.ok(!plan2.blocks.some(b => b.subject === 'physics' && b.topicId === 'phy-forces'), 'ticked topic is not scheduled');
   assert.ok(plan2.blocks.some(b => b.subject === 'physics' && b.kind === 'exam'), 'other Physics topics still scheduled');
-  const weak = P.buildPlan({ now: NOW, mastery: { 'physics-motion-graphs-gcse': { status: 'weak' } } });
-  const first = weak.blocks.find(b => b.subject === 'physics' && b.resource && b.resource.lessonId === 'physics-motion-graphs-gcse');
+  const weak = P.buildPlan({ now: NOW, mastery: { 'physics-course-forces-units-scalars-vectors': { status: 'weak' } } });
+  const first = weak.blocks.find(b => b.subject === 'physics' && b.resource && b.resource.lessonId === 'physics-course-forces-units-scalars-vectors');
   assert.ok(first, 'weak lesson appears in the plan');
   assert.ok(first.movedUp && /moved up/.test(first.reason), 'weak topic moves up with a one-line reason');
   const revisits = weak.blocks.filter(b => b.revisit && b.subject === 'physics' && b.topicId === 'phy-forces' && b.newQuestion);

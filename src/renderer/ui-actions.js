@@ -840,9 +840,10 @@ function lessonLockHtml() {
   }
   const trackLabel = lesson.track && window.OnTaskOlympiad ? window.OnTaskOlympiad.trackLabel(lesson.track) : '';
   const subjectLine = (lesson.source === 'generated' ? 'Generated · ' : lesson.source === 'imported' ? 'Imported · ' : '') + (trackLabel ? trackLabel + ' · ' : '') + esc(lesson.subject) + (lesson.track ? ' · Olympiad' : '') + ' · ' + esc(lessonLevelLabel(lesson.level));
+  const metaLine = (typeof lessonMetaBadges === 'function' && (lesson.specPoint || lesson.trialLabel || lesson.tierLabel)) ? '<div class="ll-meta">' + lessonMetaBadges(lesson, false) + '</div>' : '';
   return '<div class="lesson-lock"><div class="ll-wrap">' +
     '<header class="ll-top"><div class="ll-brand">' + logoMark(30) + '<span class="ll-brand-name">OnTask</span><span class="ll-tag">Lesson Lock</span></div><div class="ll-top-meta"><span class="ll-only">' + icon('lock', 14) + 'OnTask + Freebuff only</span><button type="button" class="ll-freebuff" data-action="openAllowedApp" data-bundle-id="com.freebuff.app">' + icon('spark', 14) + 'Open Freebuff</button></div></header>' +
-    '<div class="ll-head"><div class="ll-head-copy"><p class="ll-subject">' + subjectLine + '</p><h2 class="ll-title">' + esc(lesson.title) + '</h2></div><div class="ll-step-count" aria-live="polite"><strong>Question ' + num + ' of ' + total + '</strong><span>' + esc(view.expectedLabel || '20–30 min expected') + ' · ' + esc(view.stageLabel || '') + '</span></div></div>' +
+    '<div class="ll-head"><div class="ll-head-copy"><p class="ll-subject">' + subjectLine + '</p><h2 class="ll-title">' + esc(lesson.title) + '</h2>' + metaLine + '</div><div class="ll-step-count" aria-live="polite"><strong>Question ' + num + ' of ' + total + '</strong><span>' + esc(view.expectedLabel || '20–30 min expected') + ' · ' + esc(view.stageLabel || '') + '</span></div></div>' +
     lockPlannerStripHtml() +
     '<div class="ll-path-wrap"><div class="ll-path" role="img" aria-label="Lesson progress: question ' + num + ' of ' + total + '">' + path + '</div><div class="ll-progress" aria-hidden="true"><span style="width:' + pct + '%"></span></div></div>' +
     lessonAskHtml(payload) +

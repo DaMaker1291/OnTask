@@ -114,7 +114,7 @@ function plannerView() {
     const rows = items.map(it => {
       const key = subj + '|' + it.id; const on = !!checked[key];
       return '<li class="planner-check-row' + (it.excluded ? ' is-excluded' : '') + '"><button type="button" class="planner-check-btn' + (on ? ' is-on' : '') + '" data-action="plannerTopic" data-subject="' + attr(subj) + '" data-topic="' + attr(it.id) + '" aria-pressed="' + (on ? 'true' : 'false') + '"' + (it.excluded ? ' disabled' : '') + '>' + (it.excluded ? icon('x', 13) : on ? icon('check', 13) : '<span class="planner-check-box" aria-hidden="true"></span>') + '<span>' + esc(it.title) + '</span></button>' +
-        (it.excluded ? '<span class="planner-tag is-excluded">Excluded · not scheduled</span>' : it.bold ? '<span class="planner-tag">Extension / bold</span>' : subj === 'chemistry' ? '<span class="planner-tag">Core (non-bold)</span>' : '') + '</li>';
+        (it.excluded ? '<span class="planner-tag is-excluded">Excluded · not scheduled</span>' : it.summer ? '<span class="planner-tag is-summer">Summer exams · not in January trial</span>' : it.bold ? '<span class="planner-tag">Extension / bold</span>' : subj === 'chemistry' ? '<span class="planner-tag">Core (non-bold)</span>' : subj === 'physics' ? '<span class="planner-tag">January trial list</span>' : '') + '</li>';
     }).join('');
     return '<details class="card planner-check-group" open><summary><span class="planner-check-subject">' + esc(P.SUBJECT_LABELS[subj] || subj) + '</span><span class="planner-check-count">' + items.filter(i => !i.excluded).length + ' topics</span></summary><ul class="planner-check-list">' + rows + '</ul></details>';
   }).join('') + '</div></section>';

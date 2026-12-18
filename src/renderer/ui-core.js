@@ -515,10 +515,17 @@ function lessonSummaryCardHtml(r, lessons) {
 function lessonSourceLabel(src) {
   return src === 'generated' ? 'Generated' : src === 'imported' ? 'Imported' : src === 'teacher' ? 'Class lesson' : src === 'pack' ? 'From pack' : '';
 }
+function lessonMetaBadges(l, card) {
+  let out = '';
+  if (l.specPoint) out += '<span class="' + (card ? 'lesson-card-meta' : 'll-meta-chip') + ' is-spec">' + (card ? 'Spec ' : '') + esc(l.specPoint) + '</span>';
+  if (l.trialLabel) out += '<span class="' + (card ? 'lesson-card-meta' : 'll-meta-chip') + (l.trial === false ? ' is-summer' : ' is-trial') + '">' + esc(l.trialLabel) + '</span>';
+  if (l.tierLabel) out += '<span class="' + (card ? 'lesson-card-meta' : 'll-meta-chip') + (l.bold ? ' is-ext' : ' is-core') + '">' + esc(l.tierLabel) + '</span>';
+  return out;
+}
 function lessonCardHtml(l, extraClass) {
   const src = lessonSourceLabel(l.source);
   const trackBadge = l.track ? '<span class="lesson-card-source is-olympiad">' + esc((window.OnTaskOlympiad && window.OnTaskOlympiad.trackLabel(l.track)) || String(l.track).toUpperCase()) + '</span>' : '';
-  return '<button type="button" class="lesson-card' + (extraClass ? ' ' + extraClass : '') + '" data-action="startLessonById" data-lesson-id="' + attr(l.id) + '"><span class="lesson-card-top"><span class="lesson-card-level">' + esc(l.levelLabel || lessonLevelLabel(l.level)) + '</span>' + trackBadge + (src ? '<span class="lesson-card-source' + (l.source === 'generated' ? ' is-gen' : '') + '">' + esc(src) + '</span>' : '') + '</span><span class="lesson-card-title">' + esc(l.title) + '</span><span class="lesson-card-sub">' + esc(l.subject) + ' · ' + l.stepCount + (l.stepCount === 1 ? ' step' : ' steps') + ' · about ' + Math.max(3, l.estimatedMin || 10) + ' min</span><span class="lesson-card-summary">' + esc(l.summary || '') + '</span><span class="lesson-card-go">Start lesson ' + icon('arrowRight', 15) + '</span></button>';
+  return '<button type="button" class="lesson-card' + (extraClass ? ' ' + extraClass : '') + '" data-action="startLessonById" data-lesson-id="' + attr(l.id) + '"><span class="lesson-card-top"><span class="lesson-card-level">' + esc(l.levelLabel || lessonLevelLabel(l.level)) + '</span>' + trackBadge + (src ? '<span class="lesson-card-source' + (l.source === 'generated' ? ' is-gen' : '') + '">' + esc(src) + '</span>' : '') + lessonMetaBadges(l, true) + '</span><span class="lesson-card-title">' + esc(l.title) + '</span><span class="lesson-card-sub">' + esc(l.subject) + ' · ' + l.stepCount + (l.stepCount === 1 ? ' step' : ' steps') + ' · about ' + Math.max(3, l.estimatedMin || 10) + ' min</span><span class="lesson-card-summary">' + esc(l.summary || '') + '</span><span class="lesson-card-go">Start lesson ' + icon('arrowRight', 15) + '</span></button>';
 }
 function lessonSearchHtml(q, level) {
   const query = String(q == null ? '' : q).trim();

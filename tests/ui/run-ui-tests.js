@@ -1082,7 +1082,7 @@ async function main() {
       await waitText(page, 'Lesson library');
       await waitText(page, '126 olympiad lessons');
       const libCards = await page.locator('.lesson-card').count();
-      assert.equal(libCards, 234, 'general library should exclude the 126 olympiad lessons and include the 60-lesson Spanish course (174 + 60 = 234), got ' + libCards);
+      assert.equal(libCards, 455, 'general library should exclude the 126 olympiad lessons and include the Spanish (60), Physics (107) and Chemistry (114) courses (174 + 60 + 107 + 114 = 455), got ' + libCards);
       await fill(page, '#lesson-topic', 'IMO modular arithmetic');
       await page.waitForSelector('.lesson-results .lesson-card', { timeout: 8000 });
       const resultBadges = await page.locator('.lesson-results .lesson-card-source.is-olympiad').allInnerTexts();
@@ -1487,6 +1487,68 @@ async function main() {
       await waitText(bPage, 'Question 1 of');
       assert.deepEqual(bErrors, []);
     } finally { await bApp.close(); }
+  });
+
+  await test('Physics and Chemistry courses: library filters and badges, 320 px lock layout, planner checklists and blocks open new mastery lessons', async () => {
+    const { app: sciApp, page: sciPage, errors: sciErrors } = await launch({ seed: true });
+    try {
+      await waitText(sciPage, 'An Inspector Calls');
+      await click(sciPage, '[data-action="go"][data-view="lessons"]');
+      await waitText(sciPage, 'Lesson library');
+      await waitText(sciPage, '455 built-in lessons work offline');
+      await sciPage.selectOption('.lesson-subject-select', 'physics');
+      await sciPage.waitForSelector('.lesson-card[data-lesson-id="physics-course-slg-specific-heat-capacity"]', { timeout: 10000 });
+      assert.equal(await sciPage.locator('.lesson-card[data-lesson-id^="physics-course-"]').count(), 107, 'Physics filter shows all 107 course lessons');
+      assert.ok(await sciPage.locator('.lesson-card[data-lesson-id="physics-course-forces-units-scalars-vectors"] .lesson-card-meta.is-trial').count() === 1, 'Physics trial badge on lesson card');
+      await sciPage.selectOption('.lesson-subject-select', 'chemistry');
+      await sciPage.waitForSelector('.lesson-card[data-lesson-id="chemistry-course-organic-alcohols"]', { timeout: 10000 });
+      assert.equal(await sciPage.locator('.lesson-card[data-lesson-id^="chemistry-course-"]').count(), 114, 'Chemistry filter shows all 114 course lessons');
+      assert.match(await sciPage.locator('.lesson-card[data-lesson-id="chemistry-course-organic-alcohols"]').innerText(), /Extension \(bold\)/, 'Extension (bold) badge on Chemistry card');
+      assert.match(await sciPage.locator('.lesson-card[data-lesson-id="chemistry-course-states-particles"]').innerText(), /Core \(non-bold\)/, 'Core (non-bold) badge on Chemistry card');
+      await sciPage.selectOption('.lesson-subject-select', 'physics');
+      await sciPage.waitForSelector('.lesson-card[data-lesson-id="physics-course-slg-specific-heat-capacity"]', { timeout: 10000 });
+      assert.match(await sciPage.locator('.lesson-card[data-lesson-id="physics-course-forces-units-scalars-vectors"]').innerText(), /4PH1 1\.1/, 'spec point shown on Physics card');
+      assert.match(await sciPage.locator('.lesson-card[data-lesson-id="physics-course-slg-specific-heat-capacity"]').innerText(), /Summer exams \(not in January trial\)/, 'summer-only Physics badge on lesson card');
+      await shot(sciPage, '96-physics-course-library');
+      await sciPage.locator('.lesson-card[data-lesson-id="physics-course-slg-specific-heat-capacity"]').scrollIntoViewIfNeeded();
+      await click(sciPage, '.lesson-card[data-lesson-id="physics-course-slg-specific-heat-capacity"]');
+      await sciPage.waitForSelector('.lesson-lock', { timeout: 12000 });
+      await waitText(sciPage, 'Question 1 of 20');
+      assert.match(await sciPage.locator('.ll-meta').innerText(), /4PH1 5\.12P/, 'Physics lock shows spec point');
+      assert.match(await sciPage.locator('.ll-meta').innerText(), /Summer exams \(not in January trial\)/, 'Physics lock shows summer-only tag');
+      await shot(sciPage, '97-physics-summer-lock');
+      await resize(sciApp, 320, 700);
+      await sciPage.waitForTimeout(350);
+      await noHorizontalOverflow(sciPage, '320/physics-summer-lock');
+      assert.deepEqual(sciErrors, []);
+      await sciApp.close();
+      const { app: sci2App, page: sci2Page, errors: sci2Errors } = await launch({ seed: true });
+      try {
+        await waitText(sci2Page, 'An Inspector Calls');
+        await click(sci2Page, '[data-action="go"][data-view="planner"]');
+        await waitText(sci2Page, 'Topic checklists');
+        await waitText(sci2Page, 'January trial list');
+        await waitText(sci2Page, 'Summer exams · not in January trial');
+        await waitText(sci2Page, 'Extension / bold');
+        await waitText(sci2Page, 'Core (non-bold)');
+        const sciSnap = await sci2Page.evaluate(async () => await window.ontask.getSnapshot());
+        const pyBlocks = sciSnap.derived.planner.blocks.filter(b => b.kind === 'exam' && b.subject === 'physics');
+        const chBlocks = sciSnap.derived.planner.blocks.filter(b => b.kind === 'exam' && b.subject === 'chemistry');
+        assert.ok(pyBlocks.length > 0 && pyBlocks.every(b => /^physics-course-/.test(b.resource.lessonId || '')), 'every planned Physics block opens a new Physics course lesson');
+        assert.ok(chBlocks.length > 0 && chBlocks.every(b => /^chemistry-course-/.test(b.resource.lessonId || '')), 'every planned Chemistry block opens a new Chemistry course lesson');
+        assert.ok(!pyBlocks.some(b => /summer/.test(b.topicId || '')), 'summer-only Physics topics are not scheduled before the January trial');
+        const block = chBlocks[0];
+        await click(sci2Page, '[data-action="plannerStartBlock"][data-block-id="' + block.id + '"]');
+        await sci2Page.waitForSelector('.lesson-lock', { timeout: 12000 });
+        await waitText(sci2Page, 'Question 1 of 20');
+        const sciActive = await sci2Page.evaluate(async () => await window.ontask.getSnapshot());
+        assert.equal(sciActive.activeLesson.lesson.id, block.resource.lessonId, 'planner Chemistry block opened the exact course lesson');
+        assert.match(await sci2Page.locator('.ll-meta').innerText(), /4CH1 /, 'Chemistry lock shows spec point');
+        assert.match(await sci2Page.locator('.ll-meta').innerText(), /Core \(non-bold\)|Extension \(bold\)/, 'Chemistry lock shows Core or Extension tag');
+        await waitText(sci2Page, 'Question 1 of 20');
+        assert.deepEqual(sci2Errors, []);
+      } finally { await sci2App.close(); }
+    } finally { try { await sciApp.close(); } catch (e) {} }
   });
 
   await test('whiteboard: draw ink on the local page, recognise handwriting, edit misread words, send ink to Freebuff, mark point by point and save History', async () => {
