@@ -23,10 +23,10 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Check out the repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: 24
           cache: npm
@@ -35,7 +35,19 @@ jobs:
         run: npm ci
 
       - name: Run unit tests
-        run: npm test
+        shell: pwsh
+        run: |
+          $failed = @()
+          Get-ChildItem tests/unit/*.test.js | ForEach-Object {
+            $out = & node --test --test-reporter=tap $_.FullName 2>&1
+            if ($LASTEXITCODE -ne 0) {
+              $failed += $_.Name
+              Write-Host "FAILED FILE: $($_.Name)"
+              $out | Select-String -Pattern '^not ok' | Select-String -Pattern 'not ok [0-9]+ - ' | Select-Object -First 8 | ForEach-Object { Write-Host "  $($_.Line)" }
+            }
+          }
+          Write-Host ("Test files run: " + (Get-ChildItem tests/unit/*.test.js).Count + ", failed: " + $failed.Count)
+          if ($failed.Count -gt 0) { Write-Host ("Failing files: " + ($failed -join ', ')); exit 1 }
 
       - name: Build the Windows icon
         run: npm run make:ico
