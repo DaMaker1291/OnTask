@@ -2,7 +2,7 @@
   "name": "ontask",
   "productName": "OnTask",
   "version": "1.0.0",
-  "description": "A calm focus lock and learning planner for macOS.",
+  "description": "A calm focus lock and learning planner for macOS and Windows.",
   "main": "src/main/main.js",
   "private": true,
   "license": "MIT",
@@ -15,6 +15,8 @@
     "screenshots": "node scripts/screenshots.js",
     "pack:linux": "node scripts/pack.js linux",
     "pack:mac": "node scripts/pack.js mac",
+    "pack:win": "node scripts/pack-win.js",
+    "make:ico": "node scripts/make-ico.js",
     "build:mac": "node scripts/build-mac.js",
     "smoke:packaged": "node scripts/smoke-packaged.js"
   },

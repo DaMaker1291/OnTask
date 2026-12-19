@@ -1,0 +1,95 @@
+name: Build OnTask for Windows
+
+# Runs automatically when the Windows build files change, and by hand from the Actions tab.
+# On a tag like v1.0.0 it also attaches the zip to a GitHub Release.
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+    paths:
+      - 'src/main/win-adapter.js'
+      - 'src/main/win-probe.ps1'
+      - 'scripts/pack-win.js'
+      - 'scripts/make-ico.js'
+      - '.github/workflows/windows-build.yml'
+      - 'package.json'
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - name: Check out the repo
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install packages
+        run: npm ci
+
+      - name: Run unit tests
+        run: npm test
+
+      - name: Build the Windows icon
+        run: npm run make:ico
+
+      - name: Package OnTask for Windows
+        run: npm run pack:win
+
+      - name: Check the package
+        shell: pwsh
+        run: |
+          $zip = Get-Item out/win/OnTask-win-x64.zip
+          if ($zip.Length -lt 50MB) { throw "The zip looks too small: $($zip.Length) bytes" }
+          Expand-Archive -Path $zip.FullName -DestinationPath check-extract -Force
+          $exe = Get-Item check-extract/OnTask-win32-x64/OnTask.exe
+          $txt = Get-Item check-extract/OnTask-win32-x64/OPEN-ON-WINDOWS.txt
+          $asar = Get-Item check-extract/OnTask-win32-x64/resources/app.asar
+          $ocr = Get-Item check-extract/OnTask-win32-x64/resources/app.asar.unpacked/vendor/ocr
+          Write-Host "zip: $($zip.Length) bytes"
+          Write-Host "exe: $($exe.Length) bytes"
+          Write-Host "ocr folder: $($ocr.FullName)"
+          "Size MB: " + [math]::Round($zip.Length / 1MB, 1) | Out-File -FilePath out/win/zip-size.txt
+          Get-FileHash $zip.FullName -Algorithm SHA256 | Out-File -FilePath out/win/zip-sha256.txt
+
+      - name: Start the packaged app once (smoke test)
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          $env:ONTASK_TEST_MODE = '1'
+          $env:ONTASK_DATA_DIR = Join-Path $env:RUNNER_TEMP 'ontask-smoke'
+          $p = Start-Process -FilePath check-extract/OnTask-win32-x64/OnTask.exe -PassThru
+          Start-Sleep -Seconds 12
+          $alive = -not $p.HasExited
+          "app still running after 12 s: $alive" | Out-File -FilePath out/win/smoke.txt
+          if ($alive) { Stop-Process -Id $p.Id -Force }
+          if (-not $alive) { "exit code: $($p.ExitCode)" | Out-File -FilePath out/win/smoke.txt -Append; throw "The packaged app exited early with code $($p.ExitCode)" }
+
+      - name: Upload the zip
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: OnTask-win-x64
+          path: |
+            out/win/OnTask-win-x64.zip
+            out/win/zip-size.txt
+            out/win/zip-sha256.txt
+            out/win/build-info.json
+            out/win/smoke.txt
+
+      - name: Attach the zip to a release (tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view ${{ github.ref_name }} 2>$null
+          if ($LASTEXITCODE -ne 0) { gh release create ${{ github.ref_name }} --title "OnTask ${{ github.ref_name }}" --notes "OnTask for Windows (x64). Unsigned. See OPEN-ON-WINDOWS.txt inside the zip." }
+          gh release upload ${{ github.ref_name }} out/win/OnTask-win-x64.zip out/win/zip-sha256.txt --clobber
