@@ -1200,7 +1200,7 @@
           if (x.lessonId) { try { lessonObj = this.getLessonById(x.lessonId); } catch (e) {} }
           cls = Planner.classifyWhiteboard(record, lessonObj);
         }
-        if (cls && (Planner.WEIGHTS[cls.subject] || cls.subject === 'imo' || cls.subject === 'icho' || cls.subject === 'bio')) {
+        if (cls && (Planner.WEIGHTS[cls.subject] || cls.subject === 'imo' || cls.subject === 'icho' || cls.subject === 'bio' || cls.subject === 'bbo')) {
           this._recordEvidence({
             at: t, source: 'whiteboard', subject: cls.subject, topicId: cls.topicId, lessonId: cls.lessonId || record.lessonId || '',
             topicTitle: cls.topicTitle || record.title, lessonTitle: cls.lessonTitle || record.title, correct: !!record.correct, retry: false,
@@ -1511,7 +1511,7 @@
       const entry = attempts[attempts.length - 1] || {};
       if (Planner && Planner.classifyLesson) {
         const cls = Planner.classifyLesson(pair.lesson);
-        if (cls && (Planner.WEIGHTS[cls.subject] || cls.subject === 'imo' || cls.subject === 'icho' || cls.subject === 'bio')) {
+        if (cls && (Planner.WEIGHTS[cls.subject] || cls.subject === 'imo' || cls.subject === 'icho' || cls.subject === 'bio' || cls.subject === 'bbo')) {
           const missed = (Array.isArray(fb.pointsMissed) && fb.pointsMissed.length) ? fb.pointsMissed.slice() : (!fb.correct ? [String(fb.expected || 'Correct answer')] : []);
           this._recordEvidence({
             at: t, source: 'lesson', subject: cls.subject, topicId: cls.topicId, lessonId: cls.lessonId || pair.lesson.id,
@@ -2063,7 +2063,7 @@
         const a = this.state.assignments.find(function (x) { return x.id === h.assignmentId; });
         return Object.assign({}, h, { assignmentTitle: a ? a.title : 'Task' });
       }, this).sort(function (a, b) { return b.createdAt - a.createdAt; });
-      const lessonProgress = { imo: [], icho: [], bio: [] };
+      const lessonProgress = { imo: [], icho: [], bio: [], bbo: [] };
       const lessonMap = {};
       this.availableLessons().forEach(function (l) { lessonMap[l.id] = l; });
       const seenLesson = {};

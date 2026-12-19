@@ -94,7 +94,7 @@ test('planner gives every block the right existing resource link and no dead end
       else if (r.type === 'generate') { assert.ok(r.topic && r.topic.length > 3, 'generated lesson names its topic'); }
       else if (r.type === 'paper') { assert.ok(P.validPaper(r.paperId), 'mock paper exists: ' + r.paperId); }
       else assert.fail('unknown resource type ' + r.type);
-    } else if (b.kind === 'imo' || b.kind === 'bio' || b.kind === 'icho') {
+    } else if (b.kind === 'imo' || b.kind === 'bio' || b.kind === 'icho' || b.kind === 'bbo') {
       assert.equal(r.type, 'lesson');
       assert.ok(P.validLesson(r.lessonId), b.kind + ' block points to an existing OnTask lesson: ' + r.lessonId);
     } else if (b.kind === 'mock') {

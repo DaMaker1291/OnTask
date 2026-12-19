@@ -21,6 +21,8 @@
         { id: 'imo-combinatorics', title: 'Combinatorics', prereq: [], topics: ['imo-comb-pigeonhole', 'imo-comb-counting', 'imo-comb-bijection', 'imo-comb-invariants', 'imo-comb-colouring', 'imo-comb-extremal'], hard: 'imo-hard-combinatorics' },
         { id: 'imo-geometry', title: 'Geometry', prereq: [], topics: ['imo-geo-angles', 'imo-geo-triangles', 'imo-geo-circles', 'imo-geo-trig', 'imo-geo-coords', 'imo-geo-complex'], hard: 'imo-hard-geometry' },
         { id: 'imo-proof', title: 'Proof technique and problem solving', prereq: ['imo-algebra', 'imo-combinatorics'], topics: ['imo-proof-direct', 'imo-proof-induction', 'imo-proof-extremal', 'imo-proof-infinite', 'imo-proof-construct', 'imo-proof-mixed'], hard: 'imo-hard-proof' },
+        { id: 'imo-shortlist', title: 'Real IMO Shortlist problem bank (P1–P6)', prereq: ['imo-proof'], topics: ['imo-sl-p1', 'imo-sl-p2', 'imo-sl-p3', 'imo-sl-p4', 'imo-sl-p5', 'imo-sl-p6'] },
+        { id: 'imo-handouts', title: 'Real handout lessons (Evan Chen, Yufei Zhao)', prereq: ['imo-proof'], topics: ['imo-ho-proofwriting', 'imo-ho-orders', 'imo-ho-crt', 'imo-ho-ineq', 'imo-ho-doublecount', 'imo-ho-tiling'] },
         { id: 'imo-advanced', title: 'Advanced toolkit', prereq: ['imo-number-theory', 'imo-algebra', 'imo-combinatorics'], topics: ['imo-adv-genfunc', 'imo-adv-recurrence', 'imo-adv-graphs', 'imo-adv-games', 'imo-adv-geo-advanced', 'imo-adv-mock'], hard: 'imo-hard-advanced' }
       ]
     },
@@ -35,7 +37,8 @@
         { id: 'icho-equilibria', title: 'Equilibrium and acid-base chemistry', prereq: ['icho-thermo'], topics: ['icho-eq-kc', 'icho-eq-ice', 'icho-eq-lechatelier', 'icho-eq-acids', 'icho-eq-buffers', 'icho-eq-solubility'], hard: 'icho-hard-equilibria' },
         { id: 'icho-kinetics', title: 'Kinetics and electrochemistry', prereq: ['icho-thermo'], topics: ['icho-kin-arrhenius', 'icho-kin-first-order', 'icho-kin-mechanisms', 'icho-kin-faraday', 'icho-kin-electrodes', 'icho-kin-nernst'], hard: 'icho-hard-kinetics' },
         { id: 'icho-inorganic', title: 'Inorganic and coordination chemistry', prereq: ['icho-equilibria'], topics: ['icho-inorg-periodic', 'icho-inorg-bonding', 'icho-inorg-redox', 'icho-inorg-transition', 'icho-inorg-coordination', 'icho-inorg-qual'], hard: 'icho-hard-inorganic' },
-        { id: 'icho-organic', title: 'Organic chemistry and synthesis', prereq: ['icho-stoich', 'icho-equilibria'], topics: ['icho-org-alkenes', 'icho-org-haloalkanes', 'icho-org-carbonyls', 'icho-org-acids', 'icho-org-aromatics', 'icho-org-synthesis'], hard: 'icho-hard-organic' }
+        { id: 'icho-organic', title: 'Organic chemistry and synthesis', prereq: ['icho-stoich', 'icho-equilibria'], topics: ['icho-org-alkenes', 'icho-org-haloalkanes', 'icho-org-carbonyls', 'icho-org-acids', 'icho-org-aromatics', 'icho-org-synthesis'], hard: 'icho-hard-organic' },
+        { id: 'ukcho-round1', title: 'UKChO Round 1 (real 2024 paper items)', prereq: ['icho-stoich'], topics: ['ukcho-r1-bronze', 'ukcho-r1-iodate', 'ukcho-r1-thermo', 'ukcho-r1-mri'] }
       ]
     },
     {
@@ -50,6 +53,16 @@
         { id: 'bio-greedy-dp', title: 'Greedy and dynamic programming', prereq: ['bio-algorithms', 'bio-structures'], topics: ['bio-greedy-intervals', 'bio-greedy-coins', 'bio-dp-intro', 'bio-dp-knapsack', 'bio-dp-grid', 'bio-dp-lis'], hard: 'bio-hard-greedy-dp' },
         { id: 'bio-graphs', title: 'Graph search and graph algorithms', prereq: ['bio-structures'], topics: ['bio-graph-dfs-bfs', 'bio-graph-grid', 'bio-graph-toposort', 'bio-graph-shortest', 'bio-graph-mst', 'bio-graph-trees-lca'], hard: 'bio-hard-graphs' },
         { id: 'bio-problems', title: 'BIO-style problem solving', prereq: ['bio-greedy-dp', 'bio-graphs'], topics: ['bio-prob-parsing', 'bio-prob-strings', 'bio-prob-simulation', 'bio-prob-constructive', 'bio-prob-ioi', 'bio-prob-mock'], hard: 'bio-hard-problems' }
+      ]
+    },
+    {
+      id: 'bbo', code: 'BBO', short: 'BBO Biology', name: 'British Biology Olympiad', subject: 'Biology',
+      tagline: 'Real BBO sample questions, cell biology, plant and animal physiology, genetics and exam technique for the January BBO.',
+      exam: 'BBO 2027 · 15–25 January 2027 (two 45-minute papers)',
+      prerequisites: 'GCSE and A-level biology foundations. Start with Cell biology and biochemistry, then Plant, animal and applied biology.',
+      units: [
+        { id: 'bbo-cells-biochem', title: 'Cell biology and biochemistry', prereq: [], topics: ['bbo-cell-membrane', 'bbo-cell-organelles', 'bbo-cell-transport', 'bbo-cell-genetics'] },
+        { id: 'bbo-plant-animal', title: 'Plant, animal and applied biology', prereq: ['bbo-cells-biochem'], topics: ['bbo-biochem-plant', 'bbo-plant-hormones', 'bbo-plant-photosynthesis', 'bbo-plant-anatomy'] }
       ]
     }
   ];

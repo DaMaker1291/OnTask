@@ -74,7 +74,7 @@ function play(e, startInput, startAt, opts) {
 
 test('every built-in, olympiad, GCSE and Spanish lesson is a full session with mixed types, a harder tail and 20 to 30 minutes expected', () => {
   const all = Lesson.allAvailableLessons([]);
-  assert.ok(all.length >= 1250, 'bank should include the general built-ins, the 60-lesson Spanish course, the 107-lesson Physics course, the 114-lesson Chemistry course, the 126-lesson Biology course, the 128-lesson FSMQ course, the 128-lesson Maths 4MA1 Higher course, the 147-lesson Geography course, the 140-lesson English Language and Literature courses and 126 olympiad lessons, got ' + all.length);
+  assert.ok(all.length >= 1250, 'bank should include the general built-ins, the 60-lesson Spanish course, the 107-lesson Physics course, the 114-lesson Chemistry course, the 126-lesson Biology course, the 128-lesson FSMQ course, the 128-lesson Maths 4MA1 Higher course, the 147-lesson Geography course, the 140-lesson English Language and Literature courses and 150 olympiad lessons, got ' + all.length);
   const spanishCourse = all.filter(function (l) { return l.id.indexOf('spanish-course-') === 0; });
   assert.ok(spanishCourse.length >= 50, 'Spanish course should have at least 50 lessons');
   let normal = 0, drills = 0;
@@ -82,6 +82,24 @@ test('every built-in, olympiad, GCSE and Spanish lesson is a full session with m
     const qs = l.steps.map(function (s) { return s.question; }).concat([l.finalCheck]);
     const types = new Set(qs.map(function (q) { return q.type; }));
     const min = l.minQuestions;
+    if (l.proofTrack) {
+      // Round 15 IMO Shortlist proof cycle: four written steps, try at 40–60% before help, full proof on the whiteboard.
+      assert.ok(min >= 4 && min <= 12, l.id + ' proof track needs 4–12 questions, got ' + min);
+      assert.equal(qs.length, l.steps.length + 1, l.id + ' question count');
+      assert.ok(qs.length >= min, l.id + ' has ' + qs.length + ' questions but needs at least ' + min);
+      assert.ok(l.estimatedMin >= 45 && l.estimatedMin <= 120, l.id + ' proof session should be 45–120 min, got ' + l.estimatedMin);
+      assert.ok(l.steps.every(function (s) { return s.title && s.teach && s.example; }), l.id + ' needs teaching and worked examples');
+      continue;
+    }
+    if (l.sourceOnly) {
+      // Round 15 real-question-only lessons (UKChO 2024, official BBO sample): every question is sourced, no invented practice.
+      assert.ok(min >= 4 && min <= 6, l.id + ' sourced lesson needs 4–6 questions, got ' + min);
+      assert.equal(qs.length, l.steps.length + 1, l.id + ' question count');
+      assert.equal(qs.length, min, l.id + ' has exactly its sourced questions');
+      assert.ok(l.estimatedMin >= 20 && l.estimatedMin <= 30, l.id + ' sourced session time should be 20–30 min, got ' + l.estimatedMin);
+      assert.ok(l.steps.every(function (s) { return s.title && s.teach && s.example; }), l.id + ' needs teaching and worked examples');
+      continue;
+    }
     assert.ok(min >= 12, l.id + ' needs at least 12 questions');
     assert.equal(qs.length, l.steps.length + 1, l.id + ' question count');
     assert.ok(qs.length >= min, l.id + ' has ' + qs.length + ' questions but needs at least ' + min);

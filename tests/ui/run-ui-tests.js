@@ -1111,22 +1111,22 @@ async function main() {
     return await pg.locator('#ll-ask-result').innerText();
   }
 
-  await test('olympiad hub: three tracks, progress, ordered units and topics, general library excludes olympiad', async () => {
+  await test('olympiad hub: four tracks, progress, ordered units and topics, general library excludes olympiad', async () => {
     const { app, page, errors } = await launch({ seed: true });
     try {
       await page.waitForSelector('.app-shell');
       await click(page, '[data-action="go"][data-view="olympiad"]');
       await waitText(page, 'Olympiad hub');
-      assert.equal(await page.locator('.oly-track-card').count(), 3, 'hub should show three track cards');
+      assert.equal(await page.locator('.oly-track-card').count(), 4, 'hub should show four track cards');
       const hubText = await text(page);
-      for (const s of ['IMO', 'IChO', 'BIO', 'Number theory', 'Prerequisite:', '0 / 42 lessons complete', 'STUDY TODAY', 'NEAREST MOCK PAPER', 'Timed IMO mock papers']) assert.ok(hubText.includes(s), 'hub missing: ' + s);
-      assert.equal(await page.locator('.oly-topic').count(), 36, 'IMO track should list 36 ordered topics');
+      for (const s of ['IMO', 'IChO', 'BIO', 'BBO', 'Number theory', 'Prerequisite:', '0 / 54 lessons complete', 'STUDY TODAY', 'NEAREST MOCK PAPER', 'Timed IMO mock papers', '112 planned hours before BMO2 (25 Jan 2028)', 'Missed rubric rows saved for later', 'No missed proof rubric rows saved yet']) assert.ok(hubText.includes(s), 'hub missing: ' + s);
+      assert.equal(await page.locator('.oly-topic').count(), 48, 'IMO track should list 48 ordered topics (36 core + 6 Shortlist proof bands + 6 handout lessons)');
       assert.equal(await page.locator('.oly-hard').count(), 6, 'IMO track should list one hard set per unit');
       assert.equal(await page.locator('.oly-mock-card').count(), 4, 'IMO track should list 4 mock papers');
       await shot(page, '81-olympiad-hub');
       await click(page, '.oly-track-card[data-track="icho"]');
       await waitText(page, 'Stoichiometry and analytical calculations');
-      assert.equal(await page.locator('.oly-topic').count(), 36, 'IChO track should list 36 topics');
+      assert.equal(await page.locator('.oly-topic').count(), 40, 'IChO track should list 40 topics (36 core + 4 UKChO Round 1 lessons)');
       assert.equal(await page.locator('.oly-hard').count(), 6, 'IChO track should list 6 hard sets');
       assert.equal(await page.locator('.oly-mock-card').count(), 4, 'IChO track should list 4 mock papers');
       assert.match(await text(page), /Titration|titration/);
@@ -1137,11 +1137,20 @@ async function main() {
       assert.equal(await page.locator('.oly-mock-card').count(), 4, 'BIO track should list 4 mock papers');
       assert.ok((await page.locator('.oly-quick-row').innerText()).includes('number bases'), 'BIO hub should offer BIO generator practice');
       assert.match(await text(page), /Python|C\+\+/);
+      await click(page, '.oly-track-card[data-track="bbo"]');
+      await waitText(page, 'Cell biology and biochemistry');
+      assert.equal(await page.locator('.oly-topic').count(), 8, 'BBO track should list 8 real sample-paper lessons');
+      assert.equal(await page.locator('.oly-hard').count(), 0, 'BBO track has no hard sets');
+      assert.equal(await page.locator('.oly-mock-card').count(), 0, 'BBO track has no auto-marked mock papers');
+      assert.equal(await page.locator('.oly-quick').count(), 0, 'BBO track does not offer a random generator');
+      await waitText(page, 'BBO 2027 runs 15–25 January 2027');
+      await waitText(page, '32 real official BBO sample questions');
+      assert.match(await text(page), /official BBO sample paper|official BBO <strong>sample paper<\/strong>/i);
       await click(page, '[data-action="go"][data-view="lessons"]');
       await waitText(page, 'Lesson library');
-      await waitText(page, '126 olympiad lessons');
+      await waitText(page, '150 olympiad lessons');
       const libCards = await page.locator('.lesson-card').count();
-      assert.equal(libCards, 1380, 'general library should exclude the 126 olympiad lessons and include the Spanish (76, 60 core + 16 Quizlet vocabulary decks), Physics (107), Chemistry (114), Biology (126), FSMQ (128), Geography (147), English (140), Maths (128), Computer Science (128) and Design and Technology (112) courses (174 + 76 + 107 + 114 + 126 + 128 + 147 + 140 + 128 + 128 + 112 = 1380), got ' + libCards);
+      assert.equal(libCards, 1380, 'general library should exclude the 150 olympiad lessons and include the Spanish (76, 60 core + 16 Quizlet vocabulary decks), Physics (107), Chemistry (114), Biology (126), FSMQ (128), Geography (147), English (140), Maths (128), Computer Science (128) and Design and Technology (112) courses (174 + 76 + 107 + 114 + 126 + 128 + 147 + 140 + 128 + 128 + 112 = 1380), got ' + libCards);
       await fill(page, '#lesson-topic', 'IMO modular arithmetic');
       await page.waitForSelector('.lesson-results .lesson-card', { timeout: 8000 });
       const resultBadges = await page.locator('.lesson-results .lesson-card-source.is-olympiad').allInnerTexts();
@@ -1209,7 +1218,7 @@ async function main() {
       await page.waitForSelector('.lessons-page', { timeout: 10000 });
       await click(page, '[data-action="go"][data-view="olympiad"]');
       await waitText(page, 'Olympiad hub');
-      await waitText(page, '1 / 42 lessons complete');
+      await waitText(page, '1 / 54 lessons complete');
       assert.equal(await page.locator('.oly-topic.is-done').count(), 1, 'completed IMO lesson should show as done');
       const hist = await page.evaluate(async () => (await window.ontask.getSnapshot()).data.lessonSessions);
       assert.equal(hist[hist.length - 1].track, 'imo');
@@ -1474,7 +1483,13 @@ async function main() {
       await waitText(pPage, 'Weighted study time outside school lessons');
       await waitText(pPage, 'Competition caps');
       await waitText(pPage, 'What your answers changed');
-      assert.equal(await pPage.locator('.planner-cap-list li').count(), 3, 'three competition cap lines shown');
+      assert.equal(await pPage.locator('.planner-cap-list li').count(), 4, 'four competition cap lines shown (BIO, BBO, UKChO and caps)');
+      await waitText(pPage, 'BBO Biology');
+      await waitText(pPage, 'IMO 2028 · UKChO · BBO roadmap');
+      await waitText(pPage, '112 planned hours across 112 one-hour sessions');
+      await waitText(pPage, 'Saved missed proof rubric rows');
+      await waitText(pPage, 'No missed proof rubric rows saved yet');
+      assert.ok(await pPage.locator('.planner-roadmap-list .planner-roadmap-row').count() >= 1, 'roadmap lists upcoming one-hour sessions');
       await waitText(pPage, 'Week A / Week B timetable editor');
       await waitText(pPage, 'Topic checklists');
       await waitText(pPage, 'Every block and its exact resource');

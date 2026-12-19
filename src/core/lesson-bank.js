@@ -45,6 +45,10 @@
       require('./lessons/olympiad-icho-b'),
       require('./lessons/olympiad-bio-a'),
       require('./lessons/olympiad-bio-b'),
+      require('./lessons/olympiad-shortlist'),
+      require('./lessons/olympiad-handouts'),
+      require('./lessons/olympiad-ukcho'),
+      require('./lessons/olympiad-bbo'),
       require('./lessons/olympiad-hard-imo'),
       require('./lessons/olympiad-hard-icho'),
       require('./lessons/olympiad-hard-bio')

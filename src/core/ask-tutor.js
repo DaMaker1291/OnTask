@@ -302,6 +302,11 @@
     const cur = currentStep(lesson, ctx);
     const track = lesson.track || '';
     const answerRequest = /\b(give me (?:the )?answer|what(?:'s| is) the answer|tell me the answer|answer to (?:this|the) question|solve (?:it|this) for me|just tell me|show me the answer)\b/.test(intentText);
+    const proofSolutionRequest = /\b(full solution|worked solution|show (?:me )?(?:the )?(?:full )?(?:solution|proof)|give me the full solution|solution to (?:this|the problem)|prove (?:it|this) for me|final answer)\b/.test(intentText);
+    if (lesson.proofTrack && (proofSolutionRequest || answerRequest)) {
+      const h = safeHint(lesson, ctx);
+      return makeAnswer('hint', 'Hints only on proof-track problems', 'I only give hints here. I will not show the full solution upfront: try at 40–60% of your time first, write your full proof on the whiteboard, and use the rubric to check it. If I am unsure about a specialist result I will say so rather than invent one. ' + h.hint, '', 'lesson', h.step.title, h.index, { hint: h.hint, isFinal: h.isFinal, stepTitle: h.step.title, stepIndex: h.index, hintLevel: h.hintLevel, socratic: !!h.socratic, proofTrack: true });
+    }
     const altRequest = !answerRequest && /\b(another way|another method|different way|different method|alternative (?:way|method|approach)|explain (?:it )?(?:differently|another way|in another way)|simpler way|easier way|other method|show me (?:a|another) way)\b/.test(intentText);
     if (altRequest) {
       const alt = anotherWay(lesson, ctx);

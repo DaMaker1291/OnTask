@@ -45,7 +45,7 @@
     if (raw == null) return null;
     let s = String(raw).trim().toLowerCase();
     if (!s) return null;
-    s = s.replace(/\u2212/g, '-').replace(/,/g, '').replace(/^£|\$|€/g, '').replace(/\s+/g, ' ').trim();
+    s = s.replace(/\u2212/g, '-').replace(/,/g, '').replace(/^£|\$|€/g, '').replace(/\s+/g, ' ').trim().replace(/^\+\s*/, '').replace(/\s*[×x]\s*10\s*\^?\s*([+-]?\d+)/g, 'e$1');
     // Mixed number: "3 3/4"
     let m = /^(-?\d+)\s+(\d+)\s*\/\s*(\d+)/.exec(s);
     if (m) { const d = Number(m[3]); if (d) return (Number(m[1]) < 0 ? -1 : 1) * (Math.abs(Number(m[1])) + Number(m[2]) / d); }
@@ -59,7 +59,10 @@
   }
   function displayAnswer(q) {
     if (q.type === 'choice') return (q.options || [])[q.answer] != null ? String(q.options[q.answer]) : '';
-    if (q.type === 'numeric') return ((q.display != null && String(q.display).trim()) ? String(q.display) : String(q.answer)) + (q.unit ? ' ' + q.unit : '');
+    if (q.type === 'numeric') {
+      const base = (q.display != null && String(q.display).trim()) ? String(q.display).trim() : String(q.answer);
+      return q.unit && base.slice(-String(q.unit).length).toLowerCase() !== String(q.unit).toLowerCase() ? base + ' ' + q.unit : base;
+    }
     if (q.type === 'typed') return (q.accept && q.accept[0]) || String(q.answer || '');
     if (q.type === 'written') return q.model || '';
     return '';
@@ -235,6 +238,7 @@
     }
   }
   function expandLessonSteps(meta, steps, finalCheck, target) {
+    meta = meta || {};
     var out = steps.slice();
     var needed = Math.max(0, target - 1 - out.length);
     if (needed > 0) {
@@ -247,18 +251,23 @@
       while (out.length < target - 1 && guard++ < 120) {
         var srcStep = sourceSteps[extraIndex % sourceSteps.length] || { title: meta.title || 'Practice', teach: meta.summary || 'Practise the key idea from the worked example.', example: '', question: finalCheck };
         var srcQ = srcStep.question || finalCheck;
+        var pfx = meta.practicePrefix || (extraIndex >= sourceQs.length ? 'Practice: ' : '');
         var q = practiceQuestionFor(srcQ, sourceQs, rng, extraIndex);
         if (Object.keys(madeTypes).length < 2) {
           // Force a different type early so every session is mixed.
-          if (!madeTypes.choice && srcQ.type !== 'written') q = choiceFrom(srcQ, sourceQs, rng, extraIndex >= sourceQs.length ? 'Practice: ' : '');
-          else if (!madeTypes.choice && srcQ.type === 'written') q = typedKeyFromWritten(srcQ, extraIndex >= sourceQs.length ? 'Practice: ' : '');
-          else if (!madeTypes.typed) q = typedFrom(srcQ, rng, extraIndex >= sourceQs.length ? 'Practice: ' : '');
+          if (!madeTypes.choice && srcQ.type !== 'written') q = choiceFrom(srcQ, sourceQs, rng, pfx);
+          else if (!madeTypes.choice && srcQ.type === 'written') q = typedKeyFromWritten(srcQ, pfx);
+          else if (!madeTypes.typed) q = typedFrom(srcQ, rng, pfx);
+        }
+        if (q && meta.practicePrefix) {
+          var pp = /\s$/.test(meta.practicePrefix) ? meta.practicePrefix : meta.practicePrefix + ' ';
+          q.prompt = pp + String(q.prompt || '').replace(/^Practice:\s*/, '');
         }
         madeTypes[q.type] = true;
         var baseTitle = srcStep.title || 'key idea';
         out.push({
           title: 'Practice: ' + baseTitle,
-          teach: (extraIndex < sourceSteps.length ? '' : 'This is a fresh practice question on the same idea. ') + (srcStep.teach || 'Use the worked example to answer.'),
+          teach: (extraIndex < sourceSteps.length ? '' : (meta.practicePrefix ? 'This is an OnTask exam-style practice question generated from the sourced item, not a real past-paper question. ' : 'This is a fresh practice question on the same idea. ')) + (srcStep.teach || 'Use the worked example to answer.'),
           example: srcStep.example || '',
           question: q,
           analogy: '', formal: '', faded: null, flow: null, exampleReveal: null,
@@ -279,6 +288,7 @@
   }
   function targetQuestionsFor(lesson) {
     var n = Math.round(Number(lesson && lesson.minQuestions));
+    if (lesson && (lesson.proofTrack || lesson.sourceOnly) && Number.isFinite(n) && n >= 1) return Math.min(40, n);
     if (Number.isFinite(n) && n >= MIN_NORMAL_QUESTIONS) return Math.min(40, n);
     return isDrillLesson(lesson) ? MIN_DRILL_QUESTIONS : MIN_NORMAL_QUESTIONS;
   }
@@ -351,10 +361,15 @@
   function cleanLesson(raw, opts) {
     const o = opts || {};
     const l = raw || {};
-    const targetQuestions = minQuestionsFor(l);
+    const proofTrack = l.proofTrack === true;
+    const sourceOnly = l.sourceOnly === true;
+    const proofBaseCount = (Array.isArray(l.steps) ? l.steps.length : 0) + 1;
+    const targetQuestions = (proofTrack || sourceOnly) ? Math.max(1, Math.min(40, proofBaseCount)) : minQuestionsFor(l);
     const baseSteps = (Array.isArray(l.steps) ? l.steps : []).map(normalizeStep).filter(function (s) { return s && s.question; }).slice(0, 40);
     const baseFinal = normalizeQuestion(l.finalCheck || l.finalQuestion || (baseSteps.length ? baseSteps[baseSteps.length - 1].question : null), 'final check');
-    const expanded = baseSteps.length ? expandLessonSteps({ id: str(l.id, 80) || '', title: str(l.title, 160) || '', summary: str(l.summary, 600) || '' }, baseSteps, baseFinal, targetQuestions) : { steps: baseSteps, finalCheck: baseFinal };
+    const expanded = baseSteps.length
+      ? ((proofTrack || sourceOnly) ? { steps: baseSteps, finalCheck: baseFinal } : expandLessonSteps({ id: str(l.id, 80) || '', title: str(l.title, 160) || '', summary: str(l.summary, 600) || '', practicePrefix: str(l.practicePrefix, 140) || '' }, baseSteps, baseFinal, targetQuestions))
+      : { steps: baseSteps, finalCheck: baseFinal };
     const steps = expanded.steps;
     const finalCheck = expanded.finalCheck;
     const level = normLevel(l.level);
@@ -372,13 +387,20 @@
       topicKey: str(l.topicKey, 120).toLowerCase() || str(l.title, 120).toLowerCase(),
       keywords: keywords,
       summary: str(l.summary, 600),
-      estimatedMin: Math.max(20, Math.min(30, Math.round(Number(l.estimatedMin) || (targetQuestions >= MIN_DRILL_QUESTIONS ? 30 : 20)))),
+      estimatedMin: proofTrack ? Math.max(45, Math.min(120, Math.round(Number(l.estimatedMin) || 90))) : sourceOnly ? Math.max(20, Math.min(30, Math.round(Number(l.estimatedMin) || 20))) : Math.max(20, Math.min(30, Math.round(Number(l.estimatedMin) || (targetQuestions >= MIN_DRILL_QUESTIONS ? 30 : 20)))),
       minQuestions: targetQuestions,
-      drill: isDrillLesson(l),
+      drill: (proofTrack || sourceOnly) ? false : isDrillLesson(l),
       source: source,
       generator: str(l.generator, 80),
       accuracyNote: str(l.accuracyNote, 600),
-      track: ['imo', 'icho', 'bio'].includes(String(l.track || '').toLowerCase()) ? String(l.track).toLowerCase() : '',
+      track: ['imo', 'icho', 'bio', 'bbo'].includes(String(l.track || '').toLowerCase()) ? String(l.track).toLowerCase() : '',
+      proofTrack: proofTrack,
+      sourceOnly: sourceOnly,
+      proofBand: proofTrack ? str(l.proofBand, 10) : '',
+      sourceNote: str(l.sourceNote, 700),
+      sourceUrl: str(l.sourceUrl, 400),
+      handoutSource: str(l.handoutSource, 300),
+      practicePrefix: str(l.practicePrefix, 140),
       unit: str(l.unit, 60),
       unitTitle: str(l.unitTitle, 180),
       section: str(l.section, 60),
@@ -1120,14 +1142,14 @@
   function cleanHistoryRecord(r) {
     const s = r || {};
     return {
-      id: s.id || uid('lsess'), lessonId: str(s.lessonId, 80), title: str(s.title, 160) || 'Lesson', subject: str(s.subject, 60), level: normLevel(s.level), track: ['imo', 'icho', 'bio'].includes(String(s.track || '').toLowerCase()) ? String(s.track).toLowerCase() : '',
+      id: s.id || uid('lsess'), lessonId: str(s.lessonId, 80), title: str(s.title, 160) || 'Lesson', subject: str(s.subject, 60), level: normLevel(s.level), track: ['imo', 'icho', 'bio', 'bbo'].includes(String(s.track || '').toLowerCase()) ? String(s.track).toLowerCase() : '',
       studentName: str(s.studentName, 80) || 'Student', startedAt: Number(s.startedAt) || 0, endedAt: Number(s.endedAt) || 0, seconds: Math.max(0, Math.round(Number(s.seconds) || 0)),
       kind: s.kind === 'mock' ? 'mock' : 'lesson', paperId: str(s.paperId, 80),
       mock: cleanMockRecord(s.mock),
       endReason: ['completed', 'time-up', 'unlocked'].includes(s.endReason) ? s.endReason : 'unlocked', completed: !!s.completed, totalSteps: Math.max(1, Math.round(Number(s.totalSteps) || 1)),
       totalQuestions: Math.max(1, Math.round(Number(s.totalQuestions) || 1)), questionsCompleted: Math.max(0, Math.round(Number(s.questionsCompleted) || 0)),
       firstTryCorrect: Math.max(0, Math.round(Number(s.firstTryCorrect) || 0)), reteachCount: Math.max(0, Math.round(Number(s.reteachCount) || 0)),
-      minQuestions: Math.max(MIN_NORMAL_QUESTIONS, Math.round(Number(s.minQuestions) || MIN_NORMAL_QUESTIONS)),
+      minQuestions: Math.max(1, Math.round(Number(s.minQuestions) || MIN_NORMAL_QUESTIONS)),
       mastery: s.mastery && typeof s.mastery === 'object' ? {
         total: Math.max(0, Math.round(Number(s.mastery.total) || 0)), correct: Math.max(0, Math.round(Number(s.mastery.correct) || 0)),
         percent: Math.max(0, Math.min(100, Math.round(Number(s.mastery.percent) || 0))), last3Correct: !!s.mastery.last3Correct, met: !!s.mastery.met

@@ -42,7 +42,9 @@
       recap: { points: Array.isArray(s.recap) ? s.recap : [] },
       finalCheck: s.final || s.finalCheck,
       track: s.track || '', unit: s.unit || '', unitTitle: s.unitTitle || '',
-      glossary: Array.isArray(s.glossary) ? s.glossary : []
+      glossary: Array.isArray(s.glossary) ? s.glossary : [],
+      minQuestions: s.minQuestions, proofTrack: s.proofTrack === true, proofBand: s.proofBand || '', sourceOnly: s.sourceOnly === true,
+      sourceNote: s.sourceNote || '', sourceUrl: s.sourceUrl || '', handoutSource: s.handoutSource || '', practicePrefix: s.practicePrefix || ''
     };
   }
   return { typed: typed, numeric: numeric, choice: choice, written: written, step: step, lesson: lesson };

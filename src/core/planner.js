@@ -20,7 +20,7 @@
   const SUBJECT_LABELS = {
     'english-language': 'English Language', 'english-literature': 'English Literature', 'spanish': 'Spanish', 'physics': 'Physics',
     'chemistry': 'Chemistry', 'biology': 'Biology', 'geography': 'Geography', 'maths': 'Maths + FSMQ',
-    'computer-science': 'Computer Science', 'design-technology': 'Design and Technology', 'imo': 'IMO training', 'icho': 'IChO / UKChO', 'bio': 'BIO Round 1'
+    'computer-science': 'Computer Science', 'design-technology': 'Design and Technology', 'imo': 'IMO training', 'icho': 'IChO / UKChO', 'bio': 'BIO Informatics Round 1', 'bbo': 'BBO Biology'
   };
   const EXAM_DATES = [
     { id: 'english-language', subject: 'english-language', title: 'English Language', y: 2027, m: 0, d: 7, h: 9, min: 0, durationMin: 120, paper: 'Trial exam' },
@@ -37,6 +37,7 @@
   ];
   const COMPETITIONS = [
     { id: 'bio-round-1', title: 'BIO Round 1', y: 2027, m: 0, d: 6, h: 9, min: 0, note: 'British Informatics Olympiad Round 1.' },
+    { id: 'bbo-2027', title: 'British Biology Olympiad 2027', y: 2027, m: 0, d: 15, h: 9, min: 0, note: 'BBO 2027 runs 15–25 January 2027: two 45-minute multiple-choice papers. Separate from BIO Informatics Round 1 on 6 Jan.' },
     { id: 'ukcho-round-1', title: 'UKChO Round 1', y: 2027, m: 0, d: 21, h: 9, min: 0, note: 'UK Chemistry Olympiad Round 1.' },
     { id: 'bmo2-2028', title: 'BMO2 checkpoint', y: 2028, m: 0, d: 25, h: 9, min: 0, note: 'IMO 2028 track checkpoint (BMO2, January 2028). Keep IMO training going daily.' }
   ];
@@ -388,10 +389,11 @@
     ]
   };
 
-  const IMO_TOPICS = ['imo-nt-modular', 'imo-nt-congruences', 'imo-alg-amgm', 'imo-comb-pigeonhole', 'imo-geo-angles', 'imo-proof-induction', 'imo-nt-fermat-euler', 'imo-comb-invariants', 'imo-alg-quadratics', 'imo-proof-extremal', 'imo-comb-colouring', 'imo-geo-circles', 'imo-hard-number-theory', 'imo-hard-algebra', 'imo-hard-combinatorics', 'imo-proof-mixed'];
+  const IMO_TOPICS = ['imo-sl-p1', 'imo-ho-proofwriting', 'imo-sl-p2', 'imo-ho-orders', 'imo-sl-p3', 'imo-ho-crt', 'imo-sl-p4', 'imo-ho-ineq', 'imo-sl-p5', 'imo-ho-doublecount', 'imo-sl-p6', 'imo-ho-tiling', 'imo-nt-modular', 'imo-nt-congruences', 'imo-alg-amgm', 'imo-comb-pigeonhole', 'imo-geo-angles', 'imo-proof-induction', 'imo-nt-fermat-euler', 'imo-comb-invariants', 'imo-alg-quadratics', 'imo-proof-extremal', 'imo-comb-colouring', 'imo-geo-circles', 'imo-hard-number-theory', 'imo-hard-algebra', 'imo-hard-combinatorics', 'imo-proof-mixed'];
   const IMO_SHORTLIST = ['IMO shortlist P1 (Evan Chen / Yufei Zhao)', 'IMO shortlist P2 (Evan Chen / Yufei Zhao)', 'IMO shortlist P3 (Evan Chen / Yufei Zhao)', 'IMO shortlist P4 (Evan Chen / Yufei Zhao)', 'IMO shortlist P5 (Evan Chen / Yufei Zhao)', 'IMO shortlist P6 (Evan Chen / Yufei Zhao)'];
   const BIO_TOPICS = ['bio-alg-binary', 'bio-alg-number-theory', 'bio-alg-complexity', 'bio-ds-stacks-queues', 'bio-dp-intro', 'bio-graph-dfs-bfs', 'bio-greedy-intervals', 'bio-prob-strings', 'bio-hard-programming', 'bio-hard-algorithms'];
-  const ICHO_TOPICS = ['icho-stoich-moles', 'icho-stoich-titration', 'icho-thermo-hess', 'icho-eq-ice', 'icho-kin-first-order', 'icho-org-alkenes', 'icho-inorg-periodic', 'icho-hard-stoichiometry', 'icho-hard-organic'];
+  const ICHO_TOPICS = ['ukcho-r1-bronze', 'ukcho-r1-iodate', 'ukcho-r1-thermo', 'ukcho-r1-mri', 'icho-stoich-moles', 'icho-stoich-titration', 'icho-thermo-hess', 'icho-eq-ice', 'icho-kin-first-order', 'icho-org-alkenes', 'icho-inorg-periodic', 'icho-hard-stoichiometry', 'icho-hard-organic'];
+  const BBO_TOPICS = ['bbo-cell-membrane', 'bbo-cell-organelles', 'bbo-cell-transport', 'bbo-cell-genetics', 'bbo-biochem-plant', 'bbo-plant-hormones', 'bbo-plant-photosynthesis', 'bbo-plant-anatomy'];
   // Replace any missing IChO hard id with a real one at runtime.
   const ICHO_FALLBACK = ['icho-hard-stoich', 'icho-hard-thermo', 'icho-hard-equilibria', 'icho-hard-kinetics', 'icho-hard-inorganic', 'icho-hard-organic'];
 
@@ -438,6 +440,39 @@
     return out.sort(function (a, b) { return a.start - b.start; });
   }
 
+  // Round 15 olympiad checklists. These are extra checklist topics for the IMO proof track,
+  // UKChO Round 1 and British Biology Olympiad; they do not change the 10 exam-subject weights.
+  CHECKLISTS.imo = [
+    topic('imo-sl-p1', 'IMO Shortlist P1 bank: 4 real problems (2023–2024)', 'imo-sl-p1'),
+    topic('imo-sl-p2', 'IMO Shortlist P2 bank: 4 real problems (2023–2024)', 'imo-sl-p2'),
+    topic('imo-sl-p3', 'IMO Shortlist P3 bank: 4 real problems (2023–2024)', 'imo-sl-p3'),
+    topic('imo-sl-p4', 'IMO Shortlist P4 bank: 4 real problems (2023–2024)', 'imo-sl-p4'),
+    topic('imo-sl-p5', 'IMO Shortlist P5 bank: 4 real problems (2023–2024)', 'imo-sl-p5'),
+    topic('imo-sl-p6', 'IMO Shortlist P6 bank: 4 real problems (2023–2024)', 'imo-sl-p6'),
+    topic('imo-ho-proofwriting', 'Proof writing (Evan Chen handout)', 'imo-ho-proofwriting'),
+    topic('imo-ho-orders', 'Orders modulo a prime (Evan Chen handout)', 'imo-ho-orders'),
+    topic('imo-ho-crt', 'Chinese Remainder Theorem (Evan Chen handout)', 'imo-ho-crt'),
+    topic('imo-ho-ineq', 'Olympiad inequalities (Evan Chen handout)', 'imo-ho-ineq'),
+    topic('imo-ho-doublecount', 'Counting in two ways (Yufei Zhao handout)', 'imo-ho-doublecount'),
+    topic('imo-ho-tiling', 'Tiling: colouring and weights (Yufei Zhao handout)', 'imo-ho-tiling')
+  ];
+  CHECKLISTS.icho = [
+    topic('ukcho-r1-bronze', 'UKChO Round 1: bronze, electronic configuration and unit cells (real 2024 Q1)', 'ukcho-r1-bronze'),
+    topic('ukcho-r1-iodate', 'UKChO Round 1: iodate salts, redox and titration (real 2024 Q2)', 'ukcho-r1-iodate'),
+    topic('ukcho-r1-thermo', 'UKChO Round 1: enthalpy and ring strain (real 2024 Q3)', 'ukcho-r1-thermo'),
+    topic('ukcho-r1-mri', 'UKChO Round 1: gadopiclenol and MRI relaxation (real 2024 Q4)', 'ukcho-r1-mri')
+  ];
+  CHECKLISTS.bbo = [
+    topic('bbo-cell-membrane', 'BBO: cell membranes, proteins and ATP (real sample Q1–Q4)', 'bbo-cell-membrane'),
+    topic('bbo-cell-organelles', 'BBO: organelles, respiration and endocytosis (real sample Q5–Q8)', 'bbo-cell-organelles'),
+    topic('bbo-cell-transport', 'BBO: DNA, fermentation and transport (real sample Q9–Q12)', 'bbo-cell-transport'),
+    topic('bbo-cell-genetics', 'BBO: antibiotics, redox, osmosis and genes (real sample Q13–Q16)', 'bbo-cell-genetics'),
+    topic('bbo-biochem-plant', 'BBO: energetics, nucleic acids and plant groups (real sample Q17–Q20)', 'bbo-biochem-plant'),
+    topic('bbo-plant-hormones', 'BBO: plant hormones and storage organs (real sample Q21–Q24)', 'bbo-plant-hormones'),
+    topic('bbo-plant-photosynthesis', 'BBO: pollen, DCPIP, phytochrome and C4 (real sample Q25–Q28)', 'bbo-plant-photosynthesis'),
+    topic('bbo-plant-anatomy', 'BBO: plant tissues, ferns and kidney filtration (real sample Q29–Q32)', 'bbo-plant-anatomy')
+  ];
+
   function checklistsForSubject(subject) {
     // Summer-only Physics points (specific heat capacity, gas law equations, transformers)
     // are listed on the checklist with a summer tag but are not scheduled before the January trial.
@@ -476,7 +511,8 @@
   const COMP_CAPS = {
     imoDailyMinutes: 15,
     bioBlockMinutes: 20, bioBlocksPerWeek: 2, bioBefore: dateMs(2027, 0, 6, 0, 0),
-    ukchoWeekendMinutes: 30, ukchoFocusStart: dateMs(2027, 0, 15, 0, 0), ukchoFocusEnd: dateMs(2027, 0, 21, 23, 59)
+    ukchoWeekendMinutes: 30, ukchoFocusStart: dateMs(2027, 0, 15, 0, 0), ukchoFocusEnd: dateMs(2027, 0, 21, 23, 59),
+    bboBlockMinutes: 20, bboBlocksPerWeek: 3, bboStart: dateMs(2027, 0, 8, 0, 0), bboEnd: dateMs(2027, 0, 21, 23, 59)
   };
   const SUBJECT_ALIASES = {
     'physics': 'physics', 'chemistry': 'chemistry', 'biology': 'biology', 'maths': 'maths', 'mathematics': 'maths', 'maths + fsmq': 'maths', 'maths and fsmq': 'maths',
@@ -511,7 +547,7 @@
   function classifyLesson(lesson) {
     const l = lesson || {};
     const track = String(l.track || '').toLowerCase();
-    if (track === 'imo' || track === 'icho' || track === 'bio') {
+    if (track === 'imo' || track === 'icho' || track === 'bio' || track === 'bbo') {
       return { subject: track, topicId: null, topicTitle: l.title || track, lessonId: l.id || '', lessonTitle: l.title || '' };
     }
     if (l.category === 'fsmq' || l.subject === 'FSMQ Additional Maths') {
@@ -734,7 +770,7 @@
     });
 
     // Competition weak topics from real mock/whiteboard/lesson answers (used inside caps).
-    const compWeak = { imo: [], bio: [], icho: [] };
+    const compWeak = { imo: [], bio: [], icho: [], bbo: [] };
     const compGroups = {};
     evidence.filter(function (e) { return e.retry !== true && compWeak[e.subject]; }).forEach(function (e) {
       const k = e.subject + '|' + (e.lessonId || e.topicTitle);
@@ -877,7 +913,7 @@
       if (!sl) return;
       const weakComp = nextCompWeak('imo', sl.start);
       const id = weakComp ? weakComp.lessonId : IMO_TOPICS[imoIndex % IMO_TOPICS.length];
-      const shortlist = (!weakComp && imoIndex % 3 === 2) ? IMO_SHORTLIST[Math.floor(imoIndex / 3) % IMO_SHORTLIST.length] : '';
+      const shortlist = (!weakComp && /^imo-sl-p[1-6]$/.test(id)) ? ('real IMO Shortlist P' + id.slice(-1) + ' bank') : '';
       const title = weakComp ? 'IMO weak topic: ' + lessonTitle(id) + ' (' + id + ')' : (shortlist ? 'IMO training: ' + shortlist + ' · OnTask lesson ' + id : 'IMO training: ' + lessonTitle(id) + ' (' + id + ')');
       const resource = { type: 'lesson', lessonId: id };
       const label = shortlist ? 'OnTask lesson ' + lessonTitle(id) + ' (' + id + ') · source: ' + shortlist : 'OnTask lesson: ' + lessonTitle(id) + ' (' + id + ')';
@@ -921,7 +957,7 @@
     function addIcho(sl) {
       const weakComp = nextCompWeak('icho', sl.start);
       const id = weakComp ? weakComp.lessonId : (validLesson(ICHO_TOPICS[ichoIndex % ICHO_TOPICS.length]) ? ICHO_TOPICS[ichoIndex % ICHO_TOPICS.length] : ICHO_FALLBACK[ichoIndex % ICHO_FALLBACK.length]);
-      const source = ichoIndex % 2 === 0 ? 'UKChO Foundations book' : 'UKChO past paper question';
+      const source = /^ukcho-r1-/.test(id) ? 'RSC UKChO 2024 Round 1 past paper + mark scheme' : 'UKChO Foundations book / past paper';
       const b = makeSpecialBlock(sl, 'icho', 'icho', (weakComp ? 'UKChO weak topic: ' : 'UKChO Round 1: ' + source + ' + ') + lessonTitle(id) + ' (' + id + ')', { type: 'lesson', lessonId: id }, source + ' · OnTask lesson ' + id);
       b.cap = sl.start >= COMP_CAPS.ukchoFocusStart ? 'UKChO full focus 15-21 Jan' : 'UKChO: one 30 min block each weekend before 15 Jan';
       markCompWeak(b, weakComp);
@@ -977,6 +1013,32 @@
         break;
       }
     }
+
+    // British Biology Olympiad 2027 (15–25 Jan): short 20 min blocks in January, 8–21 Jan.
+    // This is a separate competition from BIO Informatics Round 1 on 6 Jan.
+    const bboWeeks = {};
+    days.forEach(function (dk) {
+      const ms = dateMs(Number(dk.slice(0, 4)), Number(dk.slice(5, 7)) - 1, Number(dk.slice(8, 10)), 0, 0);
+      if (ms < COMP_CAPS.bboStart || ms > COMP_CAPS.bboEnd) return;
+      if (examsOn(new Date(ms)).length) return;
+      const wk = weekKey(ms);
+      (bboWeeks[wk] = bboWeeks[wk] || []).push(dk);
+    });
+    let bboIndex = 0;
+    Object.keys(bboWeeks).sort().forEach(function (wk) {
+      const list = bboWeeks[wk];
+      const tryDays = list.concat(list);
+      let count = 0;
+      for (let i = 0; i < tryDays.length && count < COMP_CAPS.bboBlocksPerWeek; i++) {
+        const sl = takeSlot(tryDays[i], { minutes: COMP_CAPS.bboBlockMinutes });
+        if (!sl) continue;
+        const id = BBO_TOPICS[bboIndex % BBO_TOPICS.length];
+        const b = makeSpecialBlock(sl, 'bbo', 'bbo', 'BBO 2027: ' + lessonTitle(id) + ' (' + id + ')', { type: 'lesson', lessonId: id }, 'Real BBO sample paper questions + OnTask BBO lesson ' + id + ' · BBO runs 15–25 Jan 2027');
+        b.cap = 'BBO: max 3 × 20 min a week, 8–21 Jan, before the 15–25 Jan window';
+        blocks.push(b);
+        bboIndex += 1; count += 1;
+      }
+    });
 
     // 3. All other free time goes to the 10 trial subjects, using the dynamic weights.
     const examSlots = [];
@@ -1063,6 +1125,7 @@
     const capSummary = {
       imo: { maxMinutesPerDay: COMP_CAPS.imoDailyMinutes, blocks: 0, minutes: 0, maxDayMinutes: 0 },
       bio: { maxMinutes: COMP_CAPS.bioBlockMinutes, maxBlocksPerWeek: COMP_CAPS.bioBlocksPerWeek, blocks: 0, weeks: {} },
+      bbo: { maxMinutes: COMP_CAPS.bboBlockMinutes, maxBlocksPerWeek: COMP_CAPS.bboBlocksPerWeek, blocks: 0, weeks: {} },
       ukcho: { weekendMinutes: COMP_CAPS.ukchoWeekendMinutes, focusStart: keyOf(COMP_CAPS.ukchoFocusStart), focusEnd: '2027-01-21', before: 0, focus: 0 }
     };
     const imoByDay = {};
@@ -1070,6 +1133,7 @@
       const minutes = Math.round((b.end - b.start) / 60000);
       if (b.kind === 'imo') { capSummary.imo.blocks += 1; capSummary.imo.minutes += minutes; imoByDay[b.dateKey] = (imoByDay[b.dateKey] || 0) + minutes; }
       else if (b.kind === 'bio') { capSummary.bio.blocks += 1; const wk = weekKey(b.start); capSummary.bio.weeks[wk] = (capSummary.bio.weeks[wk] || 0) + 1; }
+      else if (b.kind === 'bbo') { capSummary.bbo.blocks += 1; const wk = weekKey(b.start); capSummary.bbo.weeks[wk] = (capSummary.bbo.weeks[wk] || 0) + 1; }
       else if (b.kind === 'icho' || (b.kind === 'mock' && b.subject === 'icho')) { if (b.start >= COMP_CAPS.ukchoFocusStart && b.start <= COMP_CAPS.ukchoFocusEnd) capSummary.ukcho.focus += 1; else capSummary.ukcho.before += 1; }
     });
     capSummary.imo.maxDayMinutes = Object.keys(imoByDay).reduce(function (m, k) { return Math.max(m, imoByDay[k]); }, 0);
@@ -1080,7 +1144,88 @@
       weights: WEIGHTS, adjustedWeights: weights, weightShifts: adj.shifts, weightReasons: adj.reasons, weightStats: adj.stats,
       weakSubjects: adj.weakSubjects, secureTopics: Object.keys(secureKeys), weakTopics: weakEntries.map(function (w) { return { subject: w.subject, topicId: w.topicId, topicTitle: w.topicTitle, latestAt: w.latest ? w.latest.at : 0, source: w.latest ? w.latest.source : 'mastery' }; }).concat(Object.keys(compWeak).reduce(function (arr, sub) { return arr.concat(compWeak[sub].map(function (w) { return { subject: sub, topicId: '', lessonId: w.lessonId, topicTitle: w.topicTitle, latestAt: w.latest ? w.latest.at : 0, source: w.latest ? w.latest.source : 'answer' }; })); }, [])),
       capSummary: capSummary, caps: COMP_CAPS,
+      olympiadRoadmap: buildOlympiadRoadmap(evidence, now),
       evidence: evidence.slice(-60), timetable: timetable, checked: checked, completed: completed, missed: missed
+    };
+  }
+
+  // Round 15: long-term olympiad roadmap from January 2027 to before BMO2 (25 Jan 2028).
+  // 112 one-hour sessions = 112 planned hours, all tied to a real sourced lesson and a checklist topic.
+  function buildOlympiadRoadmap(evidence, now) {
+    const ev = cleanEvidenceList(evidence || []);
+    const reviewQueue = [], seenReview = {};
+    ev.forEach(function (e) {
+      if (e.correct !== false) return;
+      if (!e.missedPoints || !e.missedPoints.length) return;
+      const subj = e.subject || '';
+      if (!(subj === 'imo' || subj === 'icho' || subj === 'bbo' || /^imo-|^ukcho-|^bbo-/.test(e.lessonId || ''))) return;
+      const key = (e.lessonId || e.topicTitle || 'review') + '|' + e.missedPoints.join('|');
+      if (seenReview[key]) return;
+      seenReview[key] = true;
+      reviewQueue.push({ lessonId: e.lessonId || '', topicTitle: e.topicTitle || e.lessonTitle || 'Proof review', missedPoints: e.missedPoints.slice(), at: e.at || 0, source: e.source || 'answer', checklistSubject: subj || 'imo' });
+    });
+    reviewQueue.sort(function (a, b) { return (b.at || 0) - (a.at || 0); });
+    const sessions = [];
+    const add = function (at, lessonId, tag) {
+      const subj = /^ukcho-/.test(lessonId) ? 'icho' : /^bbo-/.test(lessonId) ? 'bbo' : 'imo';
+      sessions.push({
+        at: at, dateKey: keyOf(at), minutes: 60, weekMinutes: 60, kind: 'olympiad-roadmap',
+        lessonId: lessonId, lessonTitle: lessonTitle(lessonId), checklistSubject: subj, checklistId: lessonId,
+        title: lessonTitle(lessonId) + ' (' + lessonId + ')', resource: { type: 'lesson', lessonId: lessonId },
+        reason: tag || (subj === 'imo' ? 'IMO 2028 proof track before BMO2' : subj === 'icho' ? 'UKChO Round 1 before 21 Jan 2027' : 'British Biology Olympiad January 2027'),
+        spacedReview: false, reviewItems: []
+      });
+    };
+    const d = function (y, m, day, h) { return dateMs(y, m, day, h == null ? 18 : h, 0); };
+    const jan = [
+      [d(2027,0,2), 'bbo-cell-membrane', 'BBO Jan 2027: real sample Q1–Q4'],
+      [d(2027,0,3), 'bbo-cell-organelles', 'BBO Jan 2027: real sample Q5–Q8'],
+      [d(2027,0,4), 'ukcho-r1-bronze', 'UKChO Round 1 (21 Jan): real 2024 Q1'],
+      [d(2027,0,5), 'bbo-cell-transport', 'BBO Jan 2027: real sample Q9–Q12'],
+      [d(2027,0,6), 'bbo-cell-genetics', 'BBO Jan 2027: real sample Q13–Q16'],
+      [d(2027,0,7), 'ukcho-r1-iodate', 'UKChO Round 1: real 2024 Q2'],
+      [d(2027,0,8), 'bbo-biochem-plant', 'BBO Jan 2027: real sample Q17–Q20'],
+      [d(2027,0,9), 'bbo-plant-hormones', 'BBO Jan 2027: real sample Q21–Q24'],
+      [d(2027,0,10), 'bbo-plant-photosynthesis', 'BBO Jan 2027: real sample Q25–Q28'],
+      [d(2027,0,11), 'ukcho-r1-thermo', 'UKChO Round 1: real 2024 Q3'],
+      [d(2027,0,12), 'bbo-plant-anatomy', 'BBO Jan 2027: real sample Q29–Q32'],
+      [d(2027,0,13), 'imo-ho-proofwriting', 'IMO proof writing: Evan Chen handout'],
+      [d(2027,0,14), 'imo-sl-p1', 'IMO Shortlist P1 bank (4 real problems)'],
+      [d(2027,0,16), 'imo-sl-p2', 'IMO Shortlist P2 bank (4 real problems)'],
+      [d(2027,0,18), 'ukcho-r1-mri', 'UKChO Round 1: real 2024 Q4'],
+      [d(2027,0,20), 'ukcho-r1-thermo', 'UKChO final review: real 2024 Q3 enthalpy']
+    ];
+    jan.forEach(function (x) { add(x[0], x[1], x[2]); });
+    const imoCycle = ['imo-sl-p1', 'imo-ho-orders', 'imo-sl-p2', 'imo-ho-crt', 'imo-sl-p3', 'imo-ho-ineq', 'imo-sl-p4', 'imo-ho-doublecount', 'imo-sl-p5', 'imo-ho-tiling', 'imo-sl-p6', 'imo-ho-proofwriting'];
+    let idx = 0;
+    // 48 weeks from Mon 1 Feb 2027, two 1-hour sessions per week (Mon and Wed 18:00), 96 hours.
+    const febStart = dateMs(2027, 1, 1, 18, 0);
+    for (let w = 0; w < 48; w++) {
+      for (let j = 0; j < 2; j++) {
+        const at = febStart + (w * 7 + j * 2) * DAY;
+        if (at >= dateMs(2028, 0, 25, 9, 0)) break;
+        const id = imoCycle[idx % imoCycle.length];
+        const isReview = (w % 4 === 3 && j === 1);
+        add(at, id, isReview ? 'Spaced review week: retry a previous proof band and your missed rubric rows' : 'IMO 2028 proof track before BMO2 (25 Jan 2028)');
+        const s = sessions[sessions.length - 1];
+        if (isReview) { s.spacedReview = true; s.reviewItems = [imoCycle[(idx + 4) % imoCycle.length], imoCycle[(idx + 10) % imoCycle.length]]; }
+        idx += 1;
+      }
+    }
+    sessions.sort(function (a, b) { return a.at - b.at; });
+    if (reviewQueue.length) {
+      let first = null;
+      for (let i = 0; i < sessions.length; i++) { if (sessions[i].at >= (now || sessions[0].at)) { first = sessions[i]; break; } }
+      if (first) { first.spacedReview = true; first.reviewItems = [reviewQueue[0].lessonId || reviewQueue[0].topicTitle]; first.reviewQueue = reviewQueue; }
+    }
+    const totalMinutes = sessions.reduce(function (sum, x) { return sum + x.minutes; }, 0);
+    return {
+      sessions: sessions, totalSessions: sessions.length, totalMinutes: totalMinutes, totalHours: Math.round(totalMinutes / 60),
+      plannedHours: Math.round(totalMinutes / 60), startsOn: sessions.length ? sessions[0].dateKey : '', endsOn: sessions.length ? sessions[sessions.length - 1].dateKey : '',
+      bmo2Checkpoint: '2028-01-25', bmo2At: dateMs(2028, 0, 25, 9, 0),
+      allBeforeBmo2: sessions.every(function (s) { return s.at < dateMs(2028, 0, 25, 9, 0); }),
+      reviewQueue: reviewQueue,
+      sourceNote: '112 one-hour real olympiad sessions (112 planned hours): real IMO Shortlist banks (2023–2024) and Evan Chen / Yufei Zhao handouts, real UKChO 2024 Round 1 parts (RSC) and real BBO sample-paper questions (official UKBC answer key). Missing a proof rubric row saves it here and schedules a spaced review.'
     };
   }
 
@@ -1105,6 +1250,13 @@
         const wk = weekKey(sl.start);
         const count = sched.filter(function (x) { return x.kind === 'bio' && weekKey(x.start) === wk; }).length;
         return count < COMP_CAPS.bioBlocksPerWeek && (b.minutes || COMP_CAPS.bioBlockMinutes) <= COMP_CAPS.bioBlockMinutes;
+      }
+      if (b.kind === 'bbo') {
+        if (sl.start < COMP_CAPS.bboStart || sl.start > COMP_CAPS.bboEnd) return false;
+        if (examsOn(d).length) return false;
+        const wk = weekKey(sl.start);
+        const count = sched.filter(function (x) { return x.kind === 'bbo' && weekKey(x.start) === wk; }).length;
+        return count < COMP_CAPS.bboBlocksPerWeek && (b.minutes || COMP_CAPS.bboBlockMinutes) <= COMP_CAPS.bboBlockMinutes;
       }
       if (b.kind === 'icho' || (b.kind === 'mock' && b.subject === 'icho')) {
         if (sl.start >= COMP_CAPS.ukchoFocusStart && sl.start <= COMP_CAPS.ukchoFocusEnd) return true;
@@ -1203,7 +1355,7 @@
     classifyLesson: classifyLesson, classifyPaperQuestion: classifyPaperQuestion, classifyWhiteboard: classifyWhiteboard, normSubject: normSubject, weekKey: weekKey, dayLabel: dayLabel,
     DEFAULT_TIMETABLE: DEFAULT_TIMETABLE, SLOT_TIMES: SLOT_TIMES, cloneTimetable: cloneTimetable, weekLetter: weekLetter,
     isHoliday: isHoliday, examsOn: examsOn, competitionsOn: competitionsOn, schoolBlocksOn: schoolBlocksOn,
-    buildPlan: buildPlan, reflowPlan: reflowPlan, summariseWeights: summariseWeights, todayCard: todayCard, countdowns: countdowns,
+    buildPlan: buildPlan, reflowPlan: reflowPlan, summariseWeights: summariseWeights, buildOlympiadRoadmap: buildOlympiadRoadmap, todayCard: todayCard, countdowns: countdowns,
     startDay: startDay, endDay: endDay, keyOf: keyOf, dateMs: dateMs, examDate: examDate, fmtTime: fmtTime,
     checklistsForSubject: checklistsForSubject, checklists: CHECKLISTS, validLesson: validLesson, validPaper: validPaper,
     allAvailableSlots: function (tt) { return allAvailableSlots(tt || DEFAULT_TIMETABLE); }

@@ -58,8 +58,16 @@ test('built-in bank has real lessons across at least 15 subjects and 7 subject g
     assert.ok(['KS3', 'GCSE', 'A'].includes(l.level), l.id + ' has invalid level ' + l.level);
     assert.ok(l.title && l.subject && l.summary && l.keywords.length, l.id + ' needs title, subject, summary and keywords');
     assert.ok(l.steps.length >= 2, l.id + ' should have at least 2 teaching steps');
-    assert.ok(l.minQuestions >= 12 && l.steps.length + 1 >= l.minQuestions, l.id + ' should be a full session');
-    assert.ok(l.estimatedMin >= 20 && l.estimatedMin <= 30, l.id + ' should expect 20 to 30 minutes');
+    if (l.proofTrack) {
+      assert.ok(l.minQuestions >= 4 && l.steps.length + 1 >= l.minQuestions, l.id + ' proof session should have 4 written questions');
+      assert.ok(l.estimatedMin >= 45 && l.estimatedMin <= 120, l.id + ' proof session should expect 45 to 120 minutes');
+    } else if (l.sourceOnly) {
+      assert.ok(l.minQuestions >= 4 && l.minQuestions <= 6 && l.steps.length + 1 === l.minQuestions, l.id + ' sourced session should have 4 to 6 real questions');
+      assert.ok(l.estimatedMin >= 20 && l.estimatedMin <= 30, l.id + ' sourced session should expect 20 to 30 minutes');
+    } else {
+      assert.ok(l.minQuestions >= 12 && l.steps.length + 1 >= l.minQuestions, l.id + ' should be a full session');
+      assert.ok(l.estimatedMin >= 20 && l.estimatedMin <= 30, l.id + ' should expect 20 to 30 minutes');
+    }
     for (const s of l.steps) {
       assert.ok(s.title && s.teach.length > 30, l.id + ': step needs a title and real teaching text');
       assert.ok(s.example.length > 10, l.id + ': step needs a worked example');
