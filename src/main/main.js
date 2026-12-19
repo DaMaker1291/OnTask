@@ -6,6 +6,7 @@ const os = require('os');
 
 const TEST_MODE = process.env.ONTASK_TEST_MODE === '1';
 const IS_MAC = process.platform === 'darwin';
+const IS_WIN = process.platform === 'win32';
 const DATA_DIR = process.env.ONTASK_DATA_DIR || null;
 if (DATA_DIR) app.setPath('userData', DATA_DIR);
 app.setName('OnTask');
@@ -19,6 +20,7 @@ app.commandLine.appendSwitch('autoplay-policy', 'user-gesture-required');
 const Engine = require('../core/engine');
 const { OnTaskService } = require('./service');
 const { MacAdapter, NullAdapter, TestAdapter } = require('./mac-adapter');
+const { WindowsAdapter } = require('./win-adapter');
 const guard = require('./guard');
 const { shouldBlockShortcut } = require('./shortcuts');
 const { buildSeed } = require('../core/seed');
@@ -43,7 +45,9 @@ if (!TEST_MODE) {
 }
 
 function trayIconPath() {
-  const p = path.join(__dirname, '..', '..', 'assets', 'trayTemplate.png');
+  const p = IS_WIN
+    ? path.join(__dirname, '..', '..', 'assets', 'icon.png')
+    : path.join(__dirname, '..', '..', 'assets', 'trayTemplate.png');
   return fs.existsSync(p) ? p : null;
 }
 function createTray() {
@@ -124,6 +128,7 @@ function ensureFront() {
       win.setAlwaysOnTop(true, 'screen-saver', 1);
       try { win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true }); } catch (e) {}
       if (IS_MAC) app.focus({ steal: true });
+      if (IS_WIN) { try { win.moveTop(); } catch (e) {} }
       win.show();
       win.focus();
     } else {
@@ -152,6 +157,7 @@ function setLockMode(lock, opts) {
       buildMenu();
       win.show();
       if (IS_MAC) app.focus({ steal: true });
+      if (IS_WIN) { try { win.moveTop(); } catch (e) {} }
       win.focus();
     } catch (e) { console.error('[ontask] lock window:', e.message); }
   } else {
@@ -372,7 +378,7 @@ app.whenReady().then(() => {
   buildMenu();
   const dataDir = DATA_DIR || app.getPath('userData');
   const seedState = process.env.ONTASK_SEED === 'demo' ? buildSeed(Date.now()) : null;
-  const adapter = TEST_MODE ? new TestAdapter() : (IS_MAC ? new MacAdapter() : new NullAdapter());
+  const adapter = TEST_MODE ? new TestAdapter() : (IS_MAC ? new MacAdapter() : (IS_WIN ? new WindowsAdapter() : new NullAdapter()));
   service = new OnTaskService({
     dataDir: dataDir, adapter: adapter, testMode: TEST_MODE, platform: process.platform, seedState: seedState,
     callbacks: {
