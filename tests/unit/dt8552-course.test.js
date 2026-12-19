@@ -214,19 +214,20 @@ test('DT 8552 mastery with wrong answers: below 80% adds new questions and finis
   assert.ok(m.record.mastery.percent >= 80 && m.record.mastery.last3Correct, 'finishes only at mastery');
 });
 
-test('DT 8552 past paper step: no real AQA 8552 questions yet, all 112 lessons clearly labelled Original exam-style - Not a past paper', function () {
+test('DT 8552 past paper step: all 112 lessons end with 8 real AQA 8552 questions', function () {
   const cov = PastPapers.coverage(dt);
   assert.equal(cov.bySubject['design-technology'].lessons, 112);
-  assert.equal(cov.bySubject['design-technology'].withReal, 0, 'no real AQA 8552 questions in the bank yet');
-  assert.equal(cov.bySubject['design-technology'].originalOnly, 112, 'all DT lessons use labelled originals');
+  assert.equal(cov.bySubject['design-technology'].withReal, 112, 'all 112 DT lessons have real AQA 8552 questions');
+  assert.equal(cov.bySubject['design-technology'].originalOnly, 0, 'no DT lesson uses original questions');
   assert.equal(cov.bySubject['design-technology'].withReal + cov.bySubject['design-technology'].originalOnly, 112);
   dt.forEach(function (l) {
     const qs = PastPapers.questionsForLesson(l);
-    assert.ok(qs.length >= 2, l.id + ' gets 2+ past-paper-step questions');
+    assert.equal(qs.length, 8, l.id + ' gets 8 past-paper-step questions');
     qs.forEach(function (q) {
-      assert.equal(q.real, false, l.id + ' fallback real flag');
-      assert.equal(q.sourceLabel, 'Original exam-style');
-      assert.match(q.sourceNote, /Not a past paper/);
+      assert.equal(q.real, true, l.id + ' real flag');
+      assert.equal(q.board, 'AQA');
+      assert.equal(q.code, '8552');
+      assert.ok(q.url && q.markSchemeUrl && q.keyPoints && q.keyPoints.length);
     });
   });
   const e = freshEngine();
@@ -235,11 +236,11 @@ test('DT 8552 past paper step: no real AQA 8552 questions yet, all 112 lessons c
   const l = e.getLessonById('dt8552-tolerances');
   const pp = Lesson.ensurePastPaper(s, l);
   assert.ok(pp && pp.question, 'past paper step exists');
-  assert.equal(pp.question.real, false, 'DT past paper step is clearly original');
-  assert.equal(pp.question.sourceLabel, 'Original exam-style');
-  assert.match(pp.question.sourceNote, /Not a past paper/);
+  assert.equal(pp.question.real, true, 'DT past paper step is a real AQA 8552 question');
+  assert.equal(pp.question.board, 'AQA');
+  assert.equal(pp.question.code, '8552');
   const done = play(freshEngine(), 'dt8552-tolerances', NOW + 5000, {});
-  assert.ok(done.record.pastPaper && done.record.pastPaper.attempted >= 2, 'past paper step still records marks');
+  assert.ok(done.record.pastPaper && done.record.pastPaper.attempted >= 8, 'past paper step records marks for 8 questions');
   assert.ok(done.record.pastPaper.maxMarks > 0, 'past paper step marks are numeric, not 0 / 0');
 });
 

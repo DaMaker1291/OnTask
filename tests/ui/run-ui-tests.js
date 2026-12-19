@@ -2124,7 +2124,7 @@ async function main() {
       await startMaths('maths4ma1-simultaneous-linear-quadratic');
       let teachBackChecked = false, sawRealPP = false;
       let guard = 0;
-      while (guard++ < 180) {
+      while (guard++ < 300) {
         const cur = await lessonCurrent(mPage);
         if (!cur) throw new Error('Maths rich lesson ended unexpectedly');
         if (cur.stage === 'done') break;
@@ -2323,7 +2323,7 @@ async function main() {
       await startCs('cs8525-binary-search');
       let teachBackChecked = false, sawRealPP = false;
       let guard = 0;
-      while (guard++ < 180) {
+      while (guard++ < 300) {
         const cur = await lessonCurrent(cPage);
         if (!cur) throw new Error('CS rich lesson ended unexpectedly');
         if (cur.stage === 'done') break;
@@ -2374,7 +2374,7 @@ async function main() {
     } finally { await cApp.close(); }
   });
 
-  await test('DT 8552 course: library filter and badges, checked lesson in each section, robot NEA, rich teach-back, 320 px layout and labelled Original exam-style past paper step', async () => {
+  await test('DT 8552 course: library filter and badges, checked lesson in each section, robot NEA, rich teach-back, 320 px layout and real AQA 8552 past paper step', async () => {
     const { app: dApp, page: dPage, errors: dErrors } = await launch({ seed: true });
     const zeroErrors = () => assert.deepEqual(dErrors, []);
     try {
@@ -2472,12 +2472,12 @@ async function main() {
       }
       assert.ok(firstFadedChecked, 'rich DT faded example was checked');
 
-      // Complete a full rich lesson: teach-back, numbered questions, labelled Original exam-style past paper step and summary counts.
+      // Complete a full rich lesson: teach-back, numbered questions, real AQA 8552 past paper step and summary counts.
       await resize(dApp, 1320, 880);
       await startDt('dt8552-gears-and-pulleys');
-      let teachBackChecked = false, sawOriginalPP = false;
+      let teachBackChecked = false, sawRealPP = false;
       let guard = 0;
-      while (guard++ < 220) {
+      while (guard++ < 320) {
         const cur = await lessonCurrent(dPage);
         if (!cur) throw new Error('DT rich lesson ended unexpectedly');
         if (cur.stage === 'done') break;
@@ -2497,14 +2497,15 @@ async function main() {
         if (cur.stage === 'question' || cur.stage === 'final') { await answerLessonQuestion(dPage, cur.q, 'right'); continue; }
         if (cur.stage === 'feedback' || cur.stage === 'finalFeedback') { await click(dPage, '[data-action="lessonAdvance"]'); continue; }
         if (cur.stage === 'pastpaper') {
-          if (!sawOriginalPP) {
-            assert.equal(await dPage.locator('.pp-card[data-past-paper="original"]').count(), 1, 'DT lesson shows an Original exam-style past paper step');
-            await waitText(dPage, 'Original exam-style');
+          if (!sawRealPP) {
+            assert.equal(await dPage.locator('.pp-card[data-past-paper="real"]').count(), 1, 'DT lesson shows a real AQA 8552 past paper step');
+            await waitText(dPage, 'Real past paper');
             const ppText = await dPage.locator('.pp-card').innerText();
-            assert.match(ppText, /Original exam-style/, 'past paper step labelled Original exam-style');
-            assert.match(ppText, /not a published past paper/i, 'past paper step labelled Not a past paper');
-            await shot(dPage, '136-dt8552-original-past-paper');
-            sawOriginalPP = true;
+            assert.match(ppText, /Real past paper/, 'past paper step labelled Real past paper');
+            assert.match(ppText, /AQA 8552/, 'past paper step names AQA 8552');
+            assert.ok(!/not a published past paper/i.test(ppText), 'real DT question is not labelled Not a past paper');
+            await shot(dPage, '136-dt8552-real-past-paper');
+            sawRealPP = true;
           }
           if (!cur.pastPaper || !cur.pastPaper.attempted) { await submitPastPaperAttempt(dPage); continue; }
           await click(dPage, '.pp-card [data-action="lessonAdvance"]');
@@ -2515,10 +2516,10 @@ async function main() {
       }
       await dPage.waitForSelector('.ll-done', { timeout: 10000 });
       assert.ok(teachBackChecked, 'rich DT teach-back was checked');
-      assert.ok(sawOriginalPP, 'labelled DT original past paper question was seen');
+      assert.ok(sawRealPP, 'real DT AQA 8552 past paper question was seen');
       const doneText = await dPage.locator('.ll-done').innerText();
       assert.match(doneText, /Past paper questions/, 'done screen lists past paper questions');
-      assert.match(doneText, /Original exam-style/, 'done screen marks the original exam-style question');
+      assert.match(doneText, /Real past paper/, 'done screen marks the real past paper questions');
       assert.match(doneText, /\d+ of \d+ attempted/i, 'done screen shows numeric attempted count');
       const ppNoteText = await dPage.locator('.ll-pp-note').innerText();
       assert.match(ppNoteText, /\d+ of \d+ done/i, 'progress path note shows numeric done count');
@@ -2790,7 +2791,7 @@ async function main() {
         }
         // Move through any remaining past paper questions with a real typed attempt, then finish the lesson.
         let guard = 0;
-        while (guard++ < 10) {
+        while (guard++ < 16) {
           const snap = await ppPage.evaluate(async () => await window.ontask.getSnapshot());
           const p = snap.activeLesson;
           if (!p) break;

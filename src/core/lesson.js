@@ -117,7 +117,20 @@
           found = (k.any || []).some(function (a) {
             const n = normalizeText(a);
             if (!n) return false;
-            if (n === '?' || n.length <= 2) return phraseInAssertedClause(clause, n, safeSpans);
+            // Round 18: short answers such as an option letter or a value like 45
+            // must match a whole token, not a letter inside another word.
+            if (n.length <= 2) {
+              const tokens = clause.split(' ');
+              let pos = 0;
+              for (let ti = 0; ti < tokens.length; ti += 1) {
+                const tok = tokens[ti];
+                const suffix = tok.slice(n.length);
+                const match = tok === n || (tok.indexOf(n) === 0 && /^[⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻₀₁₂₃₄₅₆₇₈₉]/.test(suffix));
+                if (match && !hasDenialCue(clause, 0, pos, safeSpans)) return true;
+                pos += tok.length + 1;
+              }
+              return false;
+            }
             return phraseInAssertedClause(clause, n, safeSpans);
           });
         }
@@ -640,7 +653,18 @@
       lesson.tier = l.bold ? 'Extension' : 'Core';
       lesson.tierLabel = str(l.tierLabel || (l.bold ? 'Extension (bold)' : 'Core (non-bold)'), 80);
     }
-    lesson.teachBack = Array.isArray(l.teachBack) ? l.teachBack.slice(0, 5) : [];
+    // Round 18: every lesson has a teach-back check at the end. Lessons without
+    // their own teach-back points use their recap points (or glossary/title).
+    let teachBack = Array.isArray(l.teachBack) ? l.teachBack.filter(function (x) { return x && String(x).trim(); }).slice(0, 5) : [];
+    if (!teachBack.length) {
+      const rp = lesson.recap && Array.isArray(lesson.recap.points) ? lesson.recap.points.filter(function (p) { return p && String(p).trim(); }).slice(0, 4) : [];
+      if (rp.length) teachBack = rp.map(function (p) { return String(p); });
+      else {
+        const gl = Array.isArray(lesson.glossary) ? lesson.glossary.slice(0, 3) : [];
+        teachBack = gl.length ? gl.map(function (g) { return String(g.term || '') + ' means ' + String(g.definition || g.meaning || ''); }) : [String(lesson.title || 'the main idea')];
+      }
+    }
+    lesson.teachBack = teachBack;
     if (Teaching) {
       lesson.steps.forEach(function (st) {
         st.styles = Teaching.buildStyles(st, lesson);

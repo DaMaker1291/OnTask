@@ -226,25 +226,25 @@ test('Maths 4MA1 mastery sessions: all right finishes at 20; misses add new ques
   assert.ok(m.record.mastery.percent >= 80 && m.record.mastery.last3Correct, 'finishes only at mastery');
 });
 
-test('Maths 4MA1 past paper step: real matches where available and clearly labelled Original exam-style (not a past paper) elsewhere', function () {
+test('Maths 4MA1 past paper step: all 128 lessons end with 8 real Edexcel/OCR/AQA maths questions', function () {
   const cov = PastPapers.coverage(maths);
   assert.equal(cov.bySubject.maths.lessons, 128);
-  assert.equal(cov.bySubject.maths.withReal, 12, 'explicit lesson-id matches cover 12 Maths lessons, got ' + cov.bySubject.maths.withReal);
-  assert.equal(cov.bySubject.maths.originalOnly, 116, 'topics without a real match use labelled originals, got ' + cov.bySubject.maths.originalOnly);
+  assert.equal(cov.bySubject.maths.withReal, 128, 'all 128 Maths lessons have real questions, got ' + cov.bySubject.maths.withReal);
+  assert.equal(cov.bySubject.maths.originalOnly, 0, 'no Maths lesson uses original questions, got ' + cov.bySubject.maths.originalOnly);
   assert.equal(cov.bySubject.maths.withReal + cov.bySubject.maths.originalOnly, 128);
   // Explicitly mapped real question appears on its matching lesson.
   const ratio = maths.find(function (l) { return l.id === 'maths4ma1-ratio-problem-solving-maps'; });
   const pq = PastPapers.questionsForLesson(ratio);
   assert.ok(pq.some(function (q) { return q.real && q.id === 'edexcel-4ma1-jan2020-1h-q5'; }), 'ratio lesson has the real 4MA1 ratio question');
-  // Fallback question is clearly labelled Not a past paper.
+  // Every lesson, including calculus, gets 8 real maths questions from the same tier.
   const calc = maths.find(function (l) { return l.id === 'maths4ma1-differentiation-powers'; });
   const cq = PastPapers.questionsForLesson(calc);
-  assert.equal(cq.filter(function (q) { return q.real; }).length, 0, 'calculus lesson has no real bank match yet');
-  assert.ok(cq.length >= 2, 'fallback still gives 2+ questions');
+  assert.equal(cq.length, 8, 'calculus lesson has 8 real questions');
+  assert.equal(cq.filter(function (q) { return q.real; }).length, 8, 'calculus lesson uses only real questions');
   cq.forEach(function (q) {
-    assert.equal(q.real, false);
-    assert.equal(q.sourceLabel, 'Original exam-style');
-    assert.match(q.sourceNote, /Not a past paper/);
+    assert.equal(q.real, true);
+    assert.ok(/Edexcel|OCR|AQA/.test(q.board));
+    assert.ok(q.url && q.markSchemeUrl && (q.questionType === 'numeric' ? Number.isFinite(Number(q.answer)) : q.keyPoints && q.keyPoints.length));
   });
   // Engine past paper step carries real flag and source labels.
   const e = freshEngine();
@@ -253,11 +253,11 @@ test('Maths 4MA1 past paper step: real matches where available and clearly label
   const l = e.getLessonById('maths4ma1-differentiation-powers');
   const pp = Lesson.ensurePastPaper(s, l);
   assert.ok(pp && pp.question, 'past paper step exists');
-  assert.equal(pp.question.real, false, 'calculus fallback is original');
-  assert.match(pp.question.sourceLabel, /Original exam-style/);
+  assert.equal(pp.question.real, true, 'calculus lesson past paper question is real');
+  assert.match(pp.question.board, /Edexcel|OCR|AQA/);
   const p = play(freshEngine(), 'maths4ma1-differentiation-powers', NOW + 5000, {});
   assert.ok(p.record && p.record.completed, 'lesson with fallback past paper finishes');
-  assert.ok(p.record.pastPaper && p.record.pastPaper.attempted >= 2, 'past paper questions were attempted and counted');
+  assert.ok(p.record.pastPaper && p.record.pastPaper.attempted >= 8, 'all 8 past paper questions were attempted and counted');
 });
 
 test('Maths 4MA1 planner: trial date and weighting, 9 new checklist topics, blocks, aliases and classification', function () {

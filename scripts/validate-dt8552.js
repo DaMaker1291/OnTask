@@ -84,15 +84,16 @@ if (neaRobotMentions !== 12) { console.error('Expected 12 NEA robot lessons, got
 const PP = require('../src/core/past-papers');
 let cov = { total: 0, realLessons: 0, originalOnlyLessons: 0 };
 try { cov = PP.coverage(cleanList); } catch (e) { console.error('coverage check failed:', e.message); bad++; }
-if (cov.total !== 112 || cov.realLessons !== 0 || cov.originalOnlyLessons !== 112) {
-  console.error('Unexpected past-paper coverage (no real AQA 8552 questions are in the bank yet):', JSON.stringify(cov)); bad++;
+if (cov.total !== 112 || cov.realLessons !== 112 || cov.originalOnlyLessons !== 0) {
+  console.error('Unexpected past-paper coverage (Round 18: all 112 lessons need 8 real AQA 8552 questions):', JSON.stringify(cov)); bad++;
 }
 cleanList.forEach(function (l) {
   const qs = PP.questionsForLesson(l);
-  if (qs.length < 2) { console.error('Not enough past-paper questions for', l.id); bad++; return; }
+  if (qs.length < 8) { console.error('Not enough past-paper questions for', l.id, qs.length); bad++; return; }
+  if (!qs.every(function (q) { return q.real; })) { console.error('DT lesson has an original question', l.id); bad++; }
   qs.forEach(function (q) {
-    if (q.real) { console.error('DT lesson has a real past paper question without an explicit AQA 8552 source', l.id, q.id); bad++; }
-    if (q.sourceLabel !== 'Original exam-style' || !/Not a past paper/.test(q.sourceNote || '')) { console.error('DT fallback question not clearly labelled original', l.id, q.id); bad++; }
+    if (q.board !== 'AQA' || q.code !== '8552') { console.error('DT question is not AQA 8552', l.id, q.id, q.board, q.code); bad++; }
+    if (!q.url || !q.markSchemeUrl || !q.questionRef || !q.year) { console.error('DT question lacks source details', l.id, q.id); bad++; }
   });
 });
 
@@ -130,6 +131,6 @@ console.log('Sections:', JSON.stringify(sections));
 console.log('Spec refs covered:', Object.keys(seenRefs).length, '/', expectedRefs.length);
 console.log('Difficulty:', raw.reduce(function (a, l) { a[l.difficulty] = (a[l.difficulty] || 0) + 1; return a; }, {}));
 console.log('Rich lessons with styled/faded content:', withFaded, '| NEA lessons with robot context:', neaRobotMentions);
-console.log('Real past-paper matches: ' + cov.realLessons + ' / ' + cov.total + ' lessons (' + cov.originalOnlyLessons + ' use clearly labelled Original exam-style - Not a past paper)');
+console.log('Real past-paper matches: ' + cov.realLessons + ' / ' + cov.total + ' lessons (Round 18: all have 8 real AQA 8552 questions, ' + cov.originalOnlyLessons + ' original-only)');
 console.log('Planner DT weight:', Planner.WEIGHTS['design-technology'], '| DT topics:', dtTopics.length, '| scheduled DT blocks:', scheduled.length, '| all before trial:', scheduled.every(function (b) { return b.start < new Date(2027, 0, 14, 13, 30).getTime(); }));
 if (bad) process.exit(1);

@@ -78,15 +78,19 @@ if (rich < 18) { console.error('Expected at least 18 rich lessons, got ' + rich)
 const PP = require('../src/core/past-papers');
 let cov = { total: 0, realLessons: 0, originalOnlyLessons: 0 };
 try { cov = PP.coverage(cleanList); } catch (e) { console.error('coverage check failed:', e.message); bad++; }
-if (cov.total !== 128 || cov.realLessons !== 12 || cov.originalOnlyLessons !== 116) {
-  console.error('Unexpected past-paper coverage:', JSON.stringify(cov)); bad++;
+if (cov.total !== 128 || cov.realLessons !== 128 || cov.originalOnlyLessons !== 0) {
+  console.error('Unexpected past-paper coverage (Round 18: all 128 lessons need 8 real questions):', JSON.stringify(cov)); bad++;
 }
 const realIds = ['cs8525-binary-denary-conversions', 'cs8525-boolean-expressions-circuits', 'cs8525-operating-system-functions', 'cs8525-compilers-interpreters-assemblers', 'cs8525-ram-rom-cache-registers', 'cs8525-comparing-file-units', 'cs8525-cpu-components', 'cs8525-network-protocols-intro', 'cs8525-sql-delete', 'cs8525-cyber-security-fundamentals', 'cs8525-type-conversion-casting', 'cs8525-binary-search'];
 realIds.forEach(function (id) {
   const l = cleanList.find(function (x) { return x.id === id; });
   if (!l) { console.error('Missing mapped real-paper lesson', id); bad++; return; }
   const qs = PP.questionsForLesson(l);
-  if (!qs.some(function (q) { return q.real; })) { console.error('No real question for mapped lesson', id); bad++; }
+  if (qs.length < 8 || !qs.every(function (q) { return q.real; })) { console.error('Mapped lesson does not have 8 real questions', id, qs.length); bad++; }
+});
+cleanList.forEach(function (l) {
+  const qs = PP.questionsForLesson(l);
+  if (qs.length < 8 || !qs.every(function (q) { return q.real; })) { console.error('CS lesson does not end with 8 real questions', l.id, qs.length); bad++; }
 });
 
 const Planner = require('../src/core/planner');
@@ -116,6 +120,6 @@ console.log('Sections:', JSON.stringify(sections));
 console.log('Spec refs covered:', Object.keys(seenRefs).length, '/', expectedRefs.length);
 console.log('Difficulty:', raw.reduce(function (a, l) { a[l.difficulty] = (a[l.difficulty] || 0) + 1; return a; }, {}));
 console.log('Rich lessons with styled/faded content:', withFaded, '| Lessons with C# code:', withCSharp, '| with code blocks:', withCode, '| with tables:', withTable);
-console.log('Real past-paper matches: ' + cov.realLessons + ' / ' + cov.total + ' lessons (' + cov.originalOnlyLessons + ' use clearly labelled original exam-style)');
+console.log('Real past-paper matches: ' + cov.realLessons + ' / ' + cov.total + ' lessons (Round 18: all have 8 real questions, ' + cov.originalOnlyLessons + ' original-only)');
 console.log('Planner CS weight:', Planner.WEIGHTS['computer-science'], '| CS topics:', csTopics.length, '| scheduled CS blocks:', scheduled.length, '| all before trial:', scheduled.every(function (b) { return b.start < new Date(2027, 0, 15, 9, 0).getTime(); }));
 if (bad) process.exit(1);

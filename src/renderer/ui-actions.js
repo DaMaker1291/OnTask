@@ -838,7 +838,8 @@ function richStepExtrasHtml(lesson, step, session) {
   return html;
 }
 function richTeachBackHtml(lesson) {
-  const points = Array.isArray(lesson.teachBack) ? lesson.teachBack : [];
+  let points = Array.isArray(lesson.teachBack) ? lesson.teachBack : [];
+  if (!points.length && lesson.recap && Array.isArray(lesson.recap.points)) points = lesson.recap.points;
   const need = Math.max(1, Math.ceil(points.length * 0.6));
   return '<div class="rich-teachback" data-rich-teachback><p class="eyebrow">' + icon('spark', 15) + ' Teach it back</p><h2 class="rich-teachback-title">Explain it in your own words</h2><p class="ll-teach-text">Imagine you are teaching a friend. Write a full sentence or two that includes at least ' + need + ' key idea' + (need === 1 ? '' : 's') + ' from this lesson. OnTask checks the ideas, not the exact words.</p>' +
     '<form class="rich-teachback-form" data-form="richTeachBack" novalidate><div class="field"><label class="sr-only" for="rich-teachback-input">Your explanation</label><textarea class="textarea" id="rich-teachback-input" name="teachBack" rows="4" maxlength="1500" placeholder="Explain the main idea as if you were teaching a friend." required></textarea></div><p class="form-error" role="alert" hidden></p><div class="ll-actions"><button type="submit" class="btn btn-secondary">' + icon('check', 16) + ' Check my explanation</button></div></form><div class="rich-teachback-result" aria-live="polite" hidden></div></div>';
@@ -919,7 +920,7 @@ function lessonLockHtml() {
   } else if (stage === 'recap') {
     section = '<section class="ll-card ll-recap" aria-labelledby="ll-heading"><p class="eyebrow">' + icon('spark', 15) + ' Question ' + num + ' of ' + total + ' · Recap</p><h1 class="ll-heading" id="ll-heading">Let us bring it together.</h1><p class="ll-teach-text">Read each point once more before the final check. This is where it clicks.</p>' +
       '<ul class="ll-recap-list">' + ((lesson.recap && lesson.recap.points) || []).map(p => '<li>' + icon('check', 16) + '<span>' + ((lesson.mathsCourse || lesson.csCourse) ? (lesson.csCourse ? csHtml(p) : mathHtml(p)) : plainSourceHtml(p)) + '</span></li>').join('') + '</ul>' +
-      ((lesson.mathsCourse || lesson.csCourse || lesson.dtCourse) && lesson.rich ? richTeachBackHtml(lesson) : '') +
+      richTeachBackHtml(lesson) +
       '<div class="ll-actions"><button type="button" class="btn btn-primary btn-lg" data-action="lessonAdvance" data-autofocus>Start final check ' + icon('arrowRight', 18) + '</button></div></section>';
   } else if (stage === 'pastpaper' && ppView && ppView.current) {
     section = pastPaperPanelHtml(lesson, view, payload);

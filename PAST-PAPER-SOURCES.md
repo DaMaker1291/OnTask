@@ -2,7 +2,7 @@
 
 This list covers the real published exam-board past-paper questions used by the "Past paper questions" step in OnTask lessons. Every question is stored with its board, paper code, exam series/year, question reference and official question paper and mark scheme links. Questions marked "Original exam-style" in the app are written for OnTask and are not past papers.
 
-Total real questions: 140 from 55 papers across 19 subjects.
+Total real questions: 305 from 70 papers across 24 subjects.
 
 ## Art and Design
 
@@ -14,9 +14,33 @@ Total real questions: 140 from 55 papers across 19 subjects.
 
 ### AQA 8202, Jan 2024 (8202/X)
 - **Paper:** AQA GCSE Art and Design (Fine Art) Component 2 Externally Set Assignment (8202/X)
-- **Questions used:** Q05
+- **Questions used:** Q05, Q01, Q02, Q03, Q04, Q06, Q07
 - **Question paper:** https://www.aqa.org.uk/files/sample-papers-and-mark-schemes.2024.january.AQA-8202X-QP-JAN24_PDF/e0c16cf7c751a3d0a63b95d3e5d5fbe9b07a8668.pdf
 - **Mark scheme:** https://www.aqa.org.uk/files/resources.art-and-design.specifications.AQA-ART-GCSE-SP-2016_PDF/86e3fd18dc31114f8fd0bfc77260ca151ca0a421.pdf
+
+
+## bbo-olympiad
+
+### UKBC BBO Sample, Sample paper (BBO sample paper)
+- **Paper:** British Biology Olympiad official sample paper and answer key
+- **Questions used:** Q1, Q2, Q3, Q4, Q5, Q6, Q7, Q8, Q9, Q10, Q11, Q12, Q13, Q14, Q15, Q16, Q17, Q18, Q19, Q20, Q21, Q22, Q23, Q24, Q25, Q26, Q27, Q28, Q29, Q30, Q31, Q32
+- **Question paper:** https://british-biology-olympiad.s3.amazonaws.com/media/medialibrary/2017/11/BBO_sample_paper.pdf
+- **Mark scheme:** https://british-biology-olympiad.s3.amazonaws.com/media/medialibrary/2017/10/BBO_sample_paper_answers.pdf
+
+
+## bio-olympiad
+
+### BIO BIO Round 1, 2023 Round 1 (BIO 2023 Round 1)
+- **Paper:** 2023 British Informatics Olympiad Round One exam and marking scheme
+- **Questions used:** Q1(b), Q1(c), Q1(d)
+- **Question paper:** https://www.olympiad.org.uk/papers/2023/bio/bio23-exam.pdf
+- **Mark scheme:** https://www.olympiad.org.uk/papers/2023/bio/bio23-marks.pdf
+
+### BIO BIO Round 1, 2024 Round 1 (BIO 2024 Round 1)
+- **Paper:** 2024 British Informatics Olympiad Round One exam and marking scheme
+- **Questions used:** Q1(b), Q1(c), Q2(b), Q2(c), Q3(b), Q3(c), Q3(d)
+- **Question paper:** https://www.olympiad.org.uk/papers/2024/bio/bio24-exam.pdf
+- **Mark scheme:** https://www.olympiad.org.uk/papers/2024/bio/bio24-marks.pdf
 
 
 ## Biology
@@ -41,6 +65,18 @@ Total real questions: 140 from 55 papers across 19 subjects.
 
 
 ## Business
+
+### AQA 8132, Jun 2022 (8132/1)
+- **Paper:** AQA GCSE Business Paper 1: Influences of operations and HRM on business activity (8132/1)
+- **Questions used:** Q1.1, Q1.2, Q1.3, Q1.4, Q1.5, Q1.6
+- **Question paper:** https://filestore.aqa.org.uk/sample-papers-and-mark-schemes/2022/june/AQA-81321-QP-JUN22.PDF
+- **Mark scheme:** https://filestore.aqa.org.uk/sample-papers-and-mark-schemes/2022/june/AQA-81321-MS-JUN22.PDF
+
+### AQA 8132, Jun 2022 (8132/2)
+- **Paper:** AQA GCSE Business Paper 2: Influences of marketing and finance on business activity (8132/2)
+- **Questions used:** Q1.1, Q1.2, Q1.3, Q1.4, Q1.5, Q1.6
+- **Question paper:** https://filestore.aqa.org.uk/sample-papers-and-mark-schemes/2022/june/AQA-81322-QP-JUN22.PDF
+- **Mark scheme:** https://filestore.aqa.org.uk/sample-papers-and-mark-schemes/2022/june/AQA-81322-MS-JUN22.PDF
 
 ### AQA 8132, June 2022 (8132/1)
 - **Paper:** AQA GCSE Business Paper 1: Influences of operations and HRM on business activity (8132/1), June 2022
@@ -91,13 +127,34 @@ Total real questions: 140 from 55 papers across 19 subjects.
 - **Mark scheme:** https://www.ocr.org.uk/Images/677962-mark-scheme-computational-thinking-algorithms-and-programming.pdf
 
 
+## design-technology
+
+### AQA 8552, Jun 2023 (8552/W)
+- **Paper:** AQA GCSE Design and Technology Unit 1 Written Paper (8552/W)
+- **Questions used:** Q01, Q02, Q03, Q04, Q05, Q06, Q07, Q08, Q09, Q10, Q11.1, Q11.2, Q12, Q13, Q15, Q16
+- **Question paper:** https://filestore.aqa.org.uk/sample-papers-and-mark-schemes/2023/june/AQA-8552W-QP-JUN23.PDF
+- **Mark scheme:** https://filestore.aqa.org.uk/sample-papers-and-mark-schemes/2023/june/AQA-8552W-MS-JUN23.PDF
+
+
 ## Economics
+
+### AQA 8136, Jun 2022 (8136/1)
+- **Paper:** AQA GCSE Economics Paper 1: How markets work (8136/1)
+- **Questions used:** Q01, Q02, Q03, Q04, Q05, Q06
+- **Question paper:** https://filestore.aqa.org.uk/sample-papers-and-mark-schemes/2022/june/AQA-81361-QP-JUN22.PDF
+- **Mark scheme:** https://filestore.aqa.org.uk/sample-papers-and-mark-schemes/2022/june/AQA-81361-MS-JUN22.PDF
 
 ### AQA 8136, June 2022 (8136/1)
 - **Paper:** AQA GCSE Economics Paper 1: How markets work (8136/1), June 2022
 - **Questions used:** Q13, Q17
 - **Question paper:** https://filestore.aqa.org.uk/sample-papers-and-mark-schemes/2022/june/AQA-81361-QP-JUN22.PDF
 - **Mark scheme:** https://filestore.aqa.org.uk/sample-papers-and-mark-schemes/2022/june/AQA-81361-MS-JUN22.PDF
+
+### AQA 8136, Jun 2023 (8136/2)
+- **Paper:** AQA GCSE Economics Paper 2: How the economy works (8136/2)
+- **Questions used:** Q01, Q02, Q03
+- **Question paper:** https://filestore.aqa.org.uk/sample-papers-and-mark-schemes/2023/june/AQA-81362-QP-JUN23.PDF
+- **Mark scheme:** https://filestore.aqa.org.uk/sample-papers-and-mark-schemes/2023/june/AQA-81362-MS-JUN23.PDF
 
 ### AQA 8136, June 2023 (8136/2)
 - **Paper:** AQA GCSE Economics Paper 2: How the economy works (8136/2), June 2023
@@ -152,7 +209,7 @@ Total real questions: 140 from 55 papers across 19 subjects.
 
 ### AQA 8658, Jun 2022 (8658/RH)
 - **Paper:** AQA GCSE French Paper 3 Reading Higher Tier (8658/RH)
-- **Questions used:** Q8
+- **Questions used:** Q8, Q02.1, Q02.2, Q03.1, Q03.2, Q03.3, Q03.4, Q03.5
 - **Question paper:** https://filestore.aqa.org.uk/sample-papers-and-mark-schemes/2022/june/AQA-8658RH-QP-JUN22.PDF
 - **Mark scheme:** https://filestore.aqa.org.uk/sample-papers-and-mark-schemes/2022/june/AQA-8658RH-MS-JUN22.PDF
 
@@ -221,13 +278,13 @@ Total real questions: 140 from 55 papers across 19 subjects.
 
 ### AQA 8145, Jun 2022 (8145/1A/C)
 - **Paper:** AQA GCSE History Paper 1 Section A/C: Russia, 1894–1945: Tsardom and communism
-- **Questions used:** Q06
+- **Questions used:** Q06, Q04
 - **Question paper:** https://filestore.aqa.org.uk/sample-papers-and-mark-schemes/2022/june/AQA-81451AC-QP-JUN22.PDF
 - **Mark scheme:** https://filestore.aqa.org.uk/sample-papers-and-mark-schemes/2022/june/AQA-81451AC-MS-JUN22.PDF
 
 ### AQA 8145, Jun 2023 (8145/1B/A)
 - **Paper:** AQA GCSE History Paper 1 Section B/A: Conflict and tension: the First World War, 1894–1918
-- **Questions used:** Q04
+- **Questions used:** Q04, Q03
 - **Question paper:** https://filestore.aqa.org.uk/sample-papers-and-mark-schemes/2023/june/AQA-81451BA-QP-JUN23.PDF
 - **Mark scheme:** https://filestore.aqa.org.uk/sample-papers-and-mark-schemes/2023/june/AQA-81451BA-MS-JUN23.PDF
 
@@ -239,9 +296,33 @@ Total real questions: 140 from 55 papers across 19 subjects.
 
 ### AQA 8145, Jun 2023 (8145/2B/A)
 - **Paper:** AQA GCSE History Paper 2 Section B/A: Norman England, c1066–c1100
-- **Questions used:** Q02
+- **Questions used:** Q02, Q03
 - **Question paper:** https://filestore.aqa.org.uk/sample-papers-and-mark-schemes/2023/june/AQA-81452BA-QP-JUN23.PDF
 - **Mark scheme:** https://filestore.aqa.org.uk/sample-papers-and-mark-schemes/2023/june/AQA-81452BA-MS-JUN23.PDF
+
+
+## icho-olympiad
+
+### RSC UKChO, 2024 Round 1 (UKChO 2024 Round 1)
+- **Paper:** UK Chemistry Olympiad 2024 Round 1 (official RSC paper and mark scheme)
+- **Questions used:** Q1(a), Q1(b), Q1(c), Q1(d), Q1(g), Q2(a), Q2(c), Q2(d), Q2(e)(i), Q2(g), Q3(a), Q3(b)(ii), Q3(b)(iii), Q3(b)(iv), Q3(d), Q4(d), Q4(f), Q4(g), Q4(h), Q4(d)
+- **Question paper:** https://edu.rsc.org/download?ac=533932
+- **Mark scheme:** https://edu.rsc.org/download?ac=533929
+
+
+## imo-olympiad
+
+### IMO 2023 Shortlist, 2023 Shortlist (IMO 2023 SL)
+- **Paper:** IMO 2023 Shortlist (official PDF with official solution)
+- **Questions used:** N1, N2, C3, C1, A1, A6, G1, C2, N4, A4
+- **Question paper:** https://www.imo-official.org/problems/IMO2023SL.pdf
+- **Mark scheme:** https://www.imo-official.org/problems/IMO2023SL.pdf
+
+### IMO 2024 Shortlist, 2024 Shortlist (IMO 2024 SL)
+- **Paper:** IMO 2024 Shortlist (official PDF with official solution)
+- **Questions used:** N1, N4, N3, N2, A2, C1, A4, C3, A5, C2, G1, A7, C5, N7
+- **Question paper:** https://www.imo-official.org/problems/IMO2024SL.pdf
+- **Mark scheme:** https://www.imo-official.org/problems/IMO2024SL.pdf
 
 
 ## Mathematics
@@ -275,7 +356,7 @@ Total real questions: 140 from 55 papers across 19 subjects.
 
 ### AQA 8271, Jun 2022 (8271/W)
 - **Paper:** AQA GCSE Music Component 1 Understanding Music (8271/W)
-- **Questions used:** Q05.3, Q05.5
+- **Questions used:** Q05.3, Q05.5, Q01.2, Q01.4, Q02.1, Q02.3, Q02.4, Q02.5, Q02.7
 - **Question paper:** https://www.aqa.org.uk/files/sample-papers-and-mark-schemes.2022.june.AQA-8271W-QP-JUN22-CR_PDF/e31690cf1a4a81be535e0783ac36a548aa42790e.pdf
 - **Mark scheme:** https://www.aqa.org.uk/files/sample-papers-and-mark-schemes.2022.june.AQA-8271W-MS-JUN22-CR_PDF/fc23afd2cfa8a9d2df8f3a05657a30801d0e35e4.pdf
 
@@ -309,11 +390,23 @@ Total real questions: 140 from 55 papers across 19 subjects.
 
 ## Psychology
 
+### AQA 8182, Jun 2022 (8182/1)
+- **Paper:** AQA GCSE Psychology Paper 1: Cognition and behaviour (8182/1)
+- **Questions used:** Q01, Q13, Q18
+- **Question paper:** https://filestore.aqa.org.uk/sample-papers-and-mark-schemes/2022/june/AQA-81821-QP-JUN22.PDF
+- **Mark scheme:** https://filestore.aqa.org.uk/sample-papers-and-mark-schemes/2022/june/AQA-81821-MS-JUN22.PDF
+
 ### AQA 8182, June 2022 (8182/1)
 - **Paper:** AQA GCSE Psychology Paper 1: Cognition and behaviour (8182/1), June 2022
 - **Questions used:** Q02
 - **Question paper:** https://filestore.aqa.org.uk/sample-papers-and-mark-schemes/2022/june/AQA-81821-QP-JUN22.PDF
 - **Mark scheme:** https://filestore.aqa.org.uk/sample-papers-and-mark-schemes/2022/june/AQA-81821-MS-JUN22.PDF
+
+### AQA 8182, Jun 2023 (8182/2)
+- **Paper:** AQA GCSE Psychology Paper 2: Social context and behaviour (8182/2)
+- **Questions used:** Q01, Q02
+- **Question paper:** https://filestore.aqa.org.uk/sample-papers-and-mark-schemes/2023/june/AQA-81822-QP-JUN23.PDF
+- **Mark scheme:** https://filestore.aqa.org.uk/sample-papers-and-mark-schemes/2023/june/AQA-81822-MS-JUN23.PDF
 
 ### AQA 8182, June 2023 (8182/1)
 - **Paper:** AQA GCSE Psychology Paper 1: Cognition and behaviour (8182/1), June 2023
@@ -338,30 +431,42 @@ Total real questions: 140 from 55 papers across 19 subjects.
 
 ### AQA 8062, Jun 2023 (8062/11)
 - **Paper:** AQA GCSE Religious Studies A Paper 1: Buddhism (8062/11)
-- **Questions used:** Q01.3
+- **Questions used:** Q01.3, Q01.2, Q02.2
 - **Question paper:** https://filestore.aqa.org.uk/sample-papers-and-mark-schemes/2023/june/AQA-806211-QP-JUN23.PDF
 - **Mark scheme:** https://filestore.aqa.org.uk/sample-papers-and-mark-schemes/2023/june/AQA-806211-MS-JUN23.PDF
 
 ### AQA 8062, Jun 2023 (8062/13)
 - **Paper:** AQA GCSE Religious Studies A Paper 1: Christianity (8062/13)
-- **Questions used:** Q01.2
+- **Questions used:** Q01.2, Q02.2
 - **Question paper:** https://filestore.aqa.org.uk/sample-papers-and-mark-schemes/2023/june/AQA-806213-QP-JUN23.PDF
 - **Mark scheme:** https://filestore.aqa.org.uk/sample-papers-and-mark-schemes/2023/june/AQA-806213-MS-JUN23.PDF
 
 ### AQA 8062, Jun 2023 (8062/15)
 - **Paper:** AQA GCSE Religious Studies A Paper 1: Islam (8062/15)
-- **Questions used:** Q01.3
+- **Questions used:** Q01.3, Q01.2, Q02.2
 - **Question paper:** https://filestore.aqa.org.uk/sample-papers-and-mark-schemes/2023/june/AQA-806215-QP-JUN23.PDF
 - **Mark scheme:** https://filestore.aqa.org.uk/sample-papers-and-mark-schemes/2023/june/AQA-806215-MS-JUN23.PDF
 
 ### AQA 8062, Jun 2023 (8062/2A)
 - **Paper:** AQA GCSE Religious Studies A Paper 2A: Thematic Studies (8062/2A) — Theme B: Religion and life
-- **Questions used:** Q02.5
+- **Questions used:** Q02.5, Q01.2
 - **Question paper:** https://filestore.aqa.org.uk/sample-papers-and-mark-schemes/2023/june/AQA-80622A-QP-JUN23.PDF
 - **Mark scheme:** https://filestore.aqa.org.uk/sample-papers-and-mark-schemes/2023/june/AQA-80622A-MS-JUN23.PDF
 
 
 ## Sociology
+
+### AQA 8192, Jun 2022 (8192/1)
+- **Paper:** AQA GCSE Sociology Paper 1: The sociology of families and education (8192/1)
+- **Questions used:** Q01, Q02, Q12, Q13
+- **Question paper:** https://filestore.aqa.org.uk/sample-papers-and-mark-schemes/2022/june/AQA-81921-QP-JUN22.PDF
+- **Mark scheme:** https://filestore.aqa.org.uk/sample-papers-and-mark-schemes/2022/june/AQA-81921-MS-JUN22.PDF
+
+### AQA 8192, Jun 2022 (8192/2)
+- **Paper:** AQA GCSE Sociology Paper 2: The sociology of crime and deviance and social stratification (8192/2)
+- **Questions used:** Q01, Q02, Q12, Q13
+- **Question paper:** https://filestore.aqa.org.uk/sample-papers-and-mark-schemes/2022/june/AQA-81922-QP-JUN22.PDF
+- **Mark scheme:** https://filestore.aqa.org.uk/sample-papers-and-mark-schemes/2022/june/AQA-81922-MS-JUN22.PDF
 
 ### AQA 8192, June 2022 (8192/1)
 - **Paper:** AQA GCSE Sociology Paper 1: The sociology of families and education (8192/1), June 2022

@@ -15,6 +15,26 @@
   const OCR_NOTE = 'OnTask reads your handwriting offline with Tesseract. Handwriting can misread words, so check the recognised text and fix any misread words before marking. The ink image is kept with the marked answer.';
   const GAP = 'OnTask did not get any text from the handwriting. It will not guess a mark from ink. Type the answer you wrote on the whiteboard, or send the ink image to Freebuff.';
   function clean(v, max) { return String(v == null ? '' : v).replace(/\r\n/g, '\n').trim().slice(0, max || 8000); }
+  function normUnitText(u) { return String(u == null ? '' : u).toLowerCase().replace(/²/g, '^2').replace(/³/g, '^3').replace(/·/g, '.').replace(/\s+/g, '').replace(/[.,;]+$/g, ''); }
+  // Round 18: read the value in an answer that may contain commas, a unicode minus,
+  // scientific notation (9.01 x 10^-4) or a unit with digits (cm3, g cm-3).
+  function readNumericAnswer(text, unit) {
+    let scan = String(text == null ? '' : text).replace(/[−–]/g, '-');
+    const u = String(unit || '').trim();
+    if (u) {
+      const esc = function (s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s*'); };
+      scan = scan.replace(new RegExp(esc(u), 'gi'), ' ');
+      const bare = u.replace(/[\d^]+/g, '').trim();
+      if (bare && bare !== u) scan = scan.replace(new RegExp(esc(bare) + '\\s*[234]?', 'gi'), ' ');
+    }
+    const re = /-?\d[\d,]*(?:\.\d+)?(?:\s*(?:[×xX*]\s*10\s*(?:\^|\*\*)?\s*-?\d+))?/g;
+    const matches = scan.match(re) || [];
+    if (!matches.length) return NaN;
+    const token = matches[matches.length - 1].replace(/,/g, '');
+    const sci = token.match(/^(-?\d+(?:\.\d+)?)\s*[×xX*]\s*10\s*(?:\^|\*\*)?\s*(-?\d+)$/);
+    if (sci) return Number(sci[1]) * Math.pow(10, Number(sci[2]));
+    return Number(token);
+  }
   function recognitionInfo() {
     return { available: true, reliable: 'needs-check', automatic: true, label: 'Offline handwriting reader', engine: OCR_ENGINE, gap: OCR_NOTE, note: 'Handwriting reading can misread words. Check and fix the text before marking.', fallbacks: ['edit-ocr', 'type', 'freebuff'] };
   }
@@ -79,16 +99,11 @@
       });
       if (pq.questionType === 'numeric' || pq.type === 'numeric') {
         const nq = Lesson.normalizeQuestion({ type: 'numeric', prompt: pq.prompt, answer: pq.answer, tolerance: pq.tolerance, unit: pq.unit, why: pq.why, reteach: pq.reteach }, o.title);
-        const normUnit = function (u) { return String(u == null ? '' : u).toLowerCase().replace(/²/g, '^2').replace(/³/g, '^3').replace(/·/g, '.').replace(/\s+/g, '').replace(/[.,;]+$/g, ''); };
-        const scanText = text.replace(/²/g, '^2').replace(/³/g, '^3').replace(/\^\s*-?\d+/g, '^');
-        const nums = scanText.match(/-?\d+(?:\.\d+)?/g) || [];
-        const given = nums.length ? Number(nums[nums.length - 1]) : NaN;
-        const last = nums.length ? text.lastIndexOf(nums[nums.length - 1]) + nums[nums.length - 1].length : text.length;
-        const tail = text.slice(last).trim();
         const tol = Math.abs(Number(nq.tolerance) || 0);
-        const valueOk = Number.isFinite(given) && Math.abs(given - Number(nq.answer)) <= tol + 1e-12;
         const needUnit = nq.unit ? String(nq.unit) : '';
-        const unitOk = needUnit ? (normUnit(tail).indexOf(normUnit(needUnit)) >= 0 || normUnit(tail) === normUnit(needUnit)) : true;
+        const given = readNumericAnswer(text, needUnit);
+        const valueOk = Number.isFinite(given) && Math.abs(given - Number(nq.answer)) <= tol + 1e-12;
+        const unitOk = needUnit ? normUnitText(text).indexOf(normUnitText(needUnit)) >= 0 : true;
         const points = [{ label: 'Correct value' + (Number.isFinite(given) ? ' (got ' + given + ')' : ''), earned: valueOk, marks: 1 }];
         if (needUnit) points.push({ label: 'Correct unit (' + needUnit + ')', earned: unitOk, marks: 1 });
         const total = points.length;
@@ -121,16 +136,11 @@
     if (!o.question) return { ok: false, marked: false, error: 'The question was not found.' };
     const q = Lesson.normalizeQuestion(o.question, o.title);
     if (q.type === 'numeric') {
-      const normUnit = function (u) { return String(u == null ? '' : u).toLowerCase().replace(/²/g, '^2').replace(/³/g, '^3').replace(/·/g, '.').replace(/\s+/g, '').replace(/[.,;]+$/g, ''); };
-      const scanText = text.replace(/²/g, '^2').replace(/³/g, '^3').replace(/\^\s*-?\d+/g, '^');
-      const nums = scanText.match(/-?\d+(?:\.\d+)?/g) || [];
-      const given = nums.length ? Number(nums[nums.length - 1]) : NaN;
-      const last = nums.length ? text.lastIndexOf(nums[nums.length - 1]) + nums[nums.length - 1].length : text.length;
-      const tail = text.slice(last).trim();
       const tol = Math.abs(Number(q.tolerance) || 0);
-      const valueOk = Number.isFinite(given) && Math.abs(given - Number(q.answer)) <= tol + 1e-12;
       const needUnit = q.unit ? String(q.unit) : '';
-      const unitOk = needUnit ? (normUnit(tail).indexOf(normUnit(needUnit)) >= 0 || normUnit(tail) === normUnit(needUnit)) : true;
+      const given = readNumericAnswer(text, needUnit);
+      const valueOk = Number.isFinite(given) && Math.abs(given - Number(q.answer)) <= tol + 1e-12;
+      const unitOk = needUnit ? normUnitText(text).indexOf(normUnitText(needUnit)) >= 0 : true;
       const points = [{ label: 'Correct value' + (Number.isFinite(given) ? ' (got ' + given + ')' : ''), earned: valueOk, marks: 1 }];
       if (needUnit) points.push({ label: 'Correct unit (' + needUnit + ')', earned: unitOk, marks: 1 });
       const total = points.length;

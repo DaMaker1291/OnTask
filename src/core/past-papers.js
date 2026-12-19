@@ -46,6 +46,11 @@
     sociology: 'Sociology', music: 'Music', art: 'Art and Design'
   };
   const FALLBACK_NOTE = 'Original exam-style question written for OnTask on this lesson. Not a past paper.';
+  // Round 18 hard rule: every built-in lesson ends with at least 8 real, traceable
+  // past-paper or competition questions. Where a subtopic has fewer than 8 real
+  // questions in the offline bank, the rest come from the same subject/track at
+  // the same tier, so the count always reaches 8.
+  const MIN_PER_LESSON = 8;
 
   function str(v, max) { return String(v == null ? '' : v).replace(/\r\n/g, '\n').trim().slice(0, max || 12000); }
   function norm(v) { return str(v).toLowerCase().replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim(); }
@@ -118,7 +123,7 @@
     const cat = str(l.category, 40).toLowerCase();
     const sub = str(l.subject, 40).toLowerCase();
     let keys = SUBJECT_ALIASES[cat] || SUBJECT_ALIASES[sub] || (cat ? [cat] : []);
-    if (l.track) return []; // Olympiad lessons have no GCSE/IGCSE board past paper in this bank.
+    if (l.track) return [String(l.track).toLowerCase() + '-olympiad']; // Real olympiad competition questions.
     // FSMQ is a maths qualification: allow FSMQ questions first, then maths questions.
     if (cat === 'fsmq') keys = ['fsmq', 'maths'];
     return keys.slice();
@@ -175,14 +180,8 @@
       const strongHits = topicHit(q, strongHay, rawHay);
       const allHits = topicHit(q, hay, rawHay);
       const weakHits = Math.max(0, allHits - strongHits);
-      if (!idHit && strongHits < 1) return;
-      // Round 11: for the 4MA1 Higher course, only explicit lesson-id mappings are used.
-      // Broad topic keywords would attach loosely related questions (for example an
-      // expanding-brackets question to completing the square). Unmapped lessons get
-      // clearly labelled Original exam-style questions instead.
-      if (l.mathsCourse && !idHit) return;
-      if (l.csCourse && !idHit) return;
-      if (l.dtCourse && !idHit) return;
+      // Round 18: keep every same-subject real question as a candidate so a lesson
+      // can be filled to 8. Topic matches still score much higher than unrelated ones.
       let score = strongHits * 5 + weakHits + (idHit ? 15 : 0);
       if (l.category === 'fsmq') score += q.subject === 'fsmq' ? 8 : 0;
       scored.push({ q: q, score: score, idHit: idHit, strongHits: strongHits });
@@ -325,21 +324,23 @@
     const key = [l.id || '', l.title || '', l.contentHash || '', (l.steps || []).length, l.category || '', l.track || ''].join('|');
     if (cache[key]) return clone(cache[key]);
     let out = [];
-    if (!l.track) {
-      const allCands = candidatesForLesson(l);
+    const allCands = candidatesForLesson(l);
+    if (allCands.length >= MIN_PER_LESSON) {
+      // Round 18: pick 8 real questions. Explicit lesson-id matches and topic matches
+      // rank first; the rest of the 8 come from the same subject/track at the same tier.
+      out = pickDiverse(allCands, MIN_PER_LESSON);
+    } else {
       const idCands = allCands.filter(function (c) { return c.idHit; });
-      // If a question was explicitly mapped to this lesson id, use those first: they are
-      // the closest real questions to this exact lesson. Otherwise use topic matches.
       const cands = idCands.length ? idCands : allCands.filter(function (c) { return c.strongHits >= 1; });
       if (cands.length >= 2) {
-        out = pickDiverse(cands, 4);
+        out = pickDiverse(cands, Math.min(4, cands.length));
       } else if (cands.length === 1) {
         out = [cands[0].q];
         const fb = fallbackQuestions(l, 2).filter(function (f) { return norm(f.prompt) !== norm(out[0].prompt); });
         if (fb.length) out.push(fb[0]); else out.push.apply(out, fallbackQuestions(l, 2));
       }
     }
-    if (out.length < 2) {
+    if (out.length < MIN_PER_LESSON) {
       const fb = fallbackQuestions(l, 2);
       const have = {};
       out.forEach(function (q) { have[q.id] = true; have[norm(q.prompt)] = true; });
@@ -354,8 +355,8 @@
         }
       }
     }
-    if (out.length > 4) out = out.slice(0, 4);
-    if (out.length < 2) {
+    if (out.length > MIN_PER_LESSON) out = out.slice(0, MIN_PER_LESSON);
+    if (out.length < MIN_PER_LESSON && out.length < 2) {
       // This should not happen for valid lessons; add a safe labelled original question.
       out.push(Object.assign({
         id: (l.id || 'lesson') + '-original-extra', real: false, questionRef: '', sourceLabel: 'Original exam-style', sourceNote: FALLBACK_NOTE,
@@ -421,7 +422,7 @@
   }
 
   return {
-    ALL_QUESTIONS: ALL_QUESTIONS, SUBJECT_LABELS: SUBJECT_LABELS, FALLBACK_NOTE: FALLBACK_NOTE,
+    ALL_QUESTIONS: ALL_QUESTIONS, SUBJECT_LABELS: SUBJECT_LABELS, FALLBACK_NOTE: FALLBACK_NOTE, MIN_PER_LESSON: MIN_PER_LESSON,
     sourceLabel: sourceLabel, fullSourceLabel: fullSourceLabel, paperKey: paperKey,
     subjectsForLesson: subjectsForLesson, candidatesForLesson: candidatesForLesson,
     questionsForLesson: questionsForLesson, fallbackQuestions: fallbackQuestions,

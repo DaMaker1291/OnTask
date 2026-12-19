@@ -205,11 +205,11 @@ test('CS 8525 mastery sessions: all right finishes at 20; misses add new questio
   assert.ok(m.record.mastery.percent >= 80 && m.record.mastery.last3Correct, 'finishes only at mastery');
 });
 
-test('CS 8525 past paper step: 12 explicit real matches and clearly labelled Original exam-style (not a past paper) elsewhere', function () {
+test('CS 8525 past paper step: all 128 lessons end with 8 real AQA/OCR questions', function () {
   const cov = PastPapers.coverage(cs);
   assert.equal(cov.bySubject['computer-science'].lessons, 128);
-  assert.equal(cov.bySubject['computer-science'].withReal, 12, 'explicit lesson-id matches cover 12 CS lessons');
-  assert.equal(cov.bySubject['computer-science'].originalOnly, 116, 'topics without a real match use labelled originals');
+  assert.equal(cov.bySubject['computer-science'].withReal, 128, 'all 128 CS lessons have real questions');
+  assert.equal(cov.bySubject['computer-science'].originalOnly, 0, 'no CS lesson uses original questions');
   assert.equal(cov.bySubject['computer-science'].withReal + cov.bySubject['computer-science'].originalOnly, 128);
   // Real question mapped to units lesson and to binary search lesson.
   const units = cs.find(function (l) { return l.id === 'cs8525-comparing-file-units'; });
@@ -218,15 +218,15 @@ test('CS 8525 past paper step: 12 explicit real matches and clearly labelled Ori
   const bs = cs.find(function (l) { return l.id === 'cs8525-binary-search'; });
   const bq = PastPapers.questionsForLesson(bs);
   assert.ok(bq.some(function (q) { return q.real && q.id === 'cs-ocr-j27702-jun2022-q3b'; }), 'binary search lesson has the real OCR J277 question');
-  // Fallback question is clearly labelled Not a past paper.
+  // Every lesson, including topics without a direct lesson-id mapping, gets 8 real questions.
   const fallback = cs.find(function (l) { return l.id === 'cs8525-fetch-execute-cycle'; });
   const fq = PastPapers.questionsForLesson(fallback);
-  assert.equal(fq.filter(function (q) { return q.real; }).length, 0, 'fetch-execute lesson has no real bank match yet');
-  assert.ok(fq.length >= 2, 'fallback still gives 2+ questions');
+  assert.equal(fq.length, 8, 'fetch-execute lesson has 8 real questions');
+  assert.equal(fq.filter(function (q) { return q.real; }).length, 8, 'fetch-execute lesson uses only real questions');
   fq.forEach(function (q) {
-    assert.equal(q.real, false);
-    assert.equal(q.sourceLabel, 'Original exam-style');
-    assert.match(q.sourceNote, /Not a past paper/);
+    assert.equal(q.real, true);
+    assert.match(q.board, /AQA|OCR/);
+    assert.ok(q.url && q.markSchemeUrl && (q.questionType === 'numeric' ? Number.isFinite(Number(q.answer)) : q.keyPoints && q.keyPoints.length));
   });
   // Engine past paper step carries real flag and labels.
   const e = freshEngine();
@@ -242,8 +242,8 @@ test('CS 8525 past paper step: 12 explicit real matches and clearly labelled Ori
   const fs = fallbackEngine.state.activeSession.lesson;
   const fl = fallbackEngine.getLessonById('cs8525-fetch-execute-cycle');
   const fpp = Lesson.ensurePastPaper(fs, fl);
-  assert.equal(fpp.question.real, false, 'unmapped lesson fallback is original');
-  assert.match(fpp.question.sourceLabel, /Original exam-style/);
+  assert.equal(fpp.question.real, true, 'unmapped lesson uses a real same-subject question');
+  assert.match(fpp.question.board, /AQA|OCR/);
 });
 
 test('lesson summary after the past paper step reads the past paper summary counts, not the true/false view flag', function () {
