@@ -18,13 +18,15 @@ function shQuote(s) { return "'" + String(s).replace(/'/g, "'\\''") + "'"; }
 function pathsFor(homeDir, dataDir, uid) {
   const home = homeDir || process.env.HOME || '/tmp';
   const data = dataDir || path.join(home, 'Library', 'Application Support', 'OnTask');
+  // These are macOS paths, so join them with POSIX rules on every system. That keeps the
+  // same strings in tests that run on Windows or Linux.
   return {
     label: LABEL,
     dataDir: data,
-    markerPath: path.join(data, 'session-guard.json'),
-    scriptPath: path.join(data, 'guard.sh'),
-    logPath: path.join(data, 'guard.log'),
-    plistPath: path.join(home, 'Library', 'LaunchAgents', LABEL + '.plist'),
+    markerPath: path.posix.join(data, 'session-guard.json'),
+    scriptPath: path.posix.join(data, 'guard.sh'),
+    logPath: path.posix.join(data, 'guard.log'),
+    plistPath: path.posix.join(home, 'Library', 'LaunchAgents', LABEL + '.plist'),
     uid: uid == null ? (typeof process.getuid === 'function' ? process.getuid() : 501) : uid
   };
 }
