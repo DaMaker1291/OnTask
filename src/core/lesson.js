@@ -5,9 +5,9 @@
  * Works with the built-in bank and with custom teacher/parent lessons.
  */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('./lesson-bank'), require('./teaching'), require('./past-papers'));
-  else root.OnTaskLesson = factory(root.OnTaskLessonBank, root.OnTaskTeaching, root.OnTaskPastPapers);
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (bank, Teaching, PastPapers) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./lesson-bank'), require('./teaching'), require('./past-papers'), require('./vocab-deck'));
+  else root.OnTaskLesson = factory(root.OnTaskLessonBank, root.OnTaskTeaching, root.OnTaskPastPapers, root.OnTaskVocabDeck);
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (bank, Teaching, PastPapers, VocabDeck) {
   'use strict';
 
   const LEVELS = bank ? bank.LEVELS : ['KS3', 'GCSE', 'A'];
@@ -271,7 +271,8 @@
     return { steps: out, finalCheck: finalCheck };
   }
   function effectiveSteps(lesson, session) {
-    return (lesson && lesson.steps ? lesson.steps : []).concat((session && session.extraSteps) || []);
+    var base = (session && Array.isArray(session.deckBaseSteps)) ? session.deckBaseSteps : (lesson && lesson.steps ? lesson.steps : []);
+    return base.concat((session && session.extraSteps) || []);
   }
   function finalQuestionFor(lesson, session) {
     return (session && session.finalQuestion) || (lesson && lesson.finalCheck) || null;
@@ -446,6 +447,19 @@
         lesson.qualification = str(l.qualification || 'AQA GCSE Design and Technology 8552', 140);
         lesson.papersLabel = str(l.papersLabel || ('Paper ' + lesson.dtPaper + ' · 8552'), 80);
         lesson.misconception = str(l.misconception || '', 80);
+      }
+    }
+    if (l.vocabDeck && typeof l.vocabDeck === 'object' && Array.isArray(l.vocabDeck.terms) && VocabDeck) {
+      var cleanedDeck = VocabDeck.normalizeDeck(l.vocabDeck);
+      if (cleanedDeck && cleanedDeck.terms.length) {
+        lesson.vocabDeck = cleanedDeck;
+        lesson.vocabCourse = true;
+        lesson.quizletId = str(l.quizletId || cleanedDeck.quizletId, 40);
+        lesson.quizletUrl = str(l.quizletUrl || cleanedDeck.quizletUrl, 200);
+        lesson.deckTitle = str(l.deckTitle || cleanedDeck.title, 200);
+        lesson.deckTermCount = cleanedDeck.terms.length;
+        lesson.deckShortTitle = str(l.deckShortTitle || cleanedDeck.shortTitle, 120);
+        lesson.deckSection = str(l.deckSection || cleanedDeck.section, 40);
       }
     }
     if (typeof l.paper === 'number' && l.paper >= 1 && l.paper <= 3) {
@@ -625,13 +639,15 @@
   }
 
   function pastPaperCount(lesson, session) {
+    if (lesson && lesson.vocabDeck) return 0;
     if (!PastPapers) return 0;
     if (session && session.pastPaper && Number.isFinite(Number(session.pastPaper.total)) && Number(session.pastPaper.total) > 0) return Number(session.pastPaper.total);
     try { return PastPapers.questionsForLesson(lesson).length; } catch (e) { return 0; }
   }
   function baseTotalSteps(lesson, session) {
     // Each mastery cycle adds two new questions plus a new final check.
-    return ((lesson && lesson.steps ? lesson.steps.length : 0) + 1) + 3 * ((session && session.cycle) || 0);
+    var baseSteps = (session && Array.isArray(session.deckBaseSteps)) ? session.deckBaseSteps : (lesson && lesson.steps ? lesson.steps : []);
+    return (baseSteps.length + 1) + 3 * ((session && session.cycle) || 0);
   }
   function totalSteps(lesson, session) {
     // Lesson questions only. Past paper questions are additional steps shown in the
@@ -657,7 +673,7 @@
     if (!session.pastPaper || typeof session.pastPaper !== 'object') session.pastPaper = { index: 0, results: [], attempts: 0, done: false, total: 0 };
     const pp = session.pastPaper;
     if (!Array.isArray(pp.results)) pp.results = [];
-    const questions = PastPapers ? PastPapers.questionsForLesson(lesson) : [];
+    const questions = (lesson && lesson.vocabDeck) ? [] : (PastPapers ? PastPapers.questionsForLesson(lesson) : []);
     pp.total = questions.length;
     pp.index = Math.max(0, Math.min(Math.max(0, questions.length - 1), Math.round(Number(pp.index) || 0)));
     return { state: pp, questions: questions, index: pp.index, question: questions[pp.index] || null };
@@ -713,6 +729,7 @@
   }
   function lessonForSession(lesson, session) {
     const out = clone(lesson);
+    delete out.vocabDeck;
     out.steps = effectiveSteps(lesson, session);
     out.finalCheck = finalQuestionFor(lesson, session);
     out.totalQuestions = totalSteps(lesson, session);
@@ -969,9 +986,14 @@
           const status = masteryStatus(session, lesson);
           session.mastery = status;
           if (status.met) {
-            const ppQuestions = PastPapers ? PastPapers.questionsForLesson(lesson) : [];
-            session.pastPaper = { index: 0, results: [], attempts: 0, done: false, total: ppQuestions.length };
-            session.stage = 'pastpaper';
+            if (lesson && lesson.vocabDeck) {
+              session.pastPaper = { index: 0, results: [], attempts: 0, done: false, total: 0 };
+              session.stage = 'done';
+            } else {
+              const ppQuestions = PastPapers ? PastPapers.questionsForLesson(lesson) : [];
+              session.pastPaper = { index: 0, results: [], attempts: 0, done: false, total: ppQuestions.length };
+              session.stage = 'pastpaper';
+            }
           } else {
             // Not at mastery yet: give new questions on the missed points and keep going.
             const ext = buildMasteryExtension(lesson, session);
@@ -1135,7 +1157,17 @@
     };
   }
 
+  function startDeckSession(session, lesson, progressMap, now) {
+    if (!lesson || !lesson.vocabDeck || !VocabDeck) return session;
+    return VocabDeck.startSession(session, lesson, progressMap || {}, nowMs(now));
+  }
+  function recordDeckSession(progressMap, lesson, session, now) {
+    if (!lesson || !lesson.vocabDeck || !VocabDeck) return progressMap || {};
+    return VocabDeck.updateProgress(progressMap || {}, lesson, session, nowMs(now));
+  }
+
   return {
+    startDeckSession: startDeckSession, recordDeckSession: recordDeckSession,
     LEVELS: LEVELS, LEVEL_LABELS: LEVEL_LABELS, MAX_TRIES: MAX_TRIES,
     normLevel: normLevel, levelLabel: levelLabel, normalizeText: normalizeText, stripPunctTight: stripPunctTight, parseNumber: parseNumber,
     normalizeQuestion: normalizeQuestion, normalizeStep: normalizeStep, cleanLesson: cleanLesson, hashLesson: hashLesson,

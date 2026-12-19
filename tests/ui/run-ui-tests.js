@@ -1141,7 +1141,7 @@ async function main() {
       await waitText(page, 'Lesson library');
       await waitText(page, '126 olympiad lessons');
       const libCards = await page.locator('.lesson-card').count();
-      assert.equal(libCards, 1364, 'general library should exclude the 126 olympiad lessons and include the Spanish (60), Physics (107), Chemistry (114), Biology (126), FSMQ (128), Geography (147), English (140), Maths (128), Computer Science (128) and Design and Technology (112) courses (174 + 60 + 107 + 114 + 126 + 128 + 147 + 140 + 128 + 128 + 112 = 1364), got ' + libCards);
+      assert.equal(libCards, 1380, 'general library should exclude the 126 olympiad lessons and include the Spanish (76, 60 core + 16 Quizlet vocabulary decks), Physics (107), Chemistry (114), Biology (126), FSMQ (128), Geography (147), English (140), Maths (128), Computer Science (128) and Design and Technology (112) courses (174 + 76 + 107 + 114 + 126 + 128 + 147 + 140 + 128 + 128 + 112 = 1380), got ' + libCards);
       await fill(page, '#lesson-topic', 'IMO modular arithmetic');
       await page.waitForSelector('.lesson-results .lesson-card', { timeout: 8000 });
       const resultBadges = await page.locator('.lesson-results .lesson-card-source.is-olympiad').allInnerTexts();
@@ -1554,7 +1554,7 @@ async function main() {
       await waitText(sciPage, 'An Inspector Calls');
       await click(sciPage, '[data-action="go"][data-view="lessons"]');
       await waitText(sciPage, 'Lesson library');
-      await waitText(sciPage, '1364 built-in lessons work offline');
+      await waitText(sciPage, '1380 built-in lessons work offline');
       await sciPage.selectOption('.lesson-subject-select', 'physics');
       await sciPage.waitForSelector('.lesson-card[data-lesson-id="physics-course-slg-specific-heat-capacity"]', { timeout: 10000 });
       assert.equal(await sciPage.locator('.lesson-card[data-lesson-id^="physics-course-"]').count(), 107, 'Physics filter shows all 107 course lessons');
@@ -1616,7 +1616,7 @@ async function main() {
       await waitText(bioPage, 'An Inspector Calls');
       await click(bioPage, '[data-action="go"][data-view="lessons"]');
       await waitText(bioPage, 'Lesson library');
-      await waitText(bioPage, '1364 built-in lessons work offline');
+      await waitText(bioPage, '1380 built-in lessons work offline');
       await bioPage.selectOption('.lesson-subject-select', 'biology');
       await bioPage.waitForSelector('.lesson-card[data-lesson-id="biology-course-hydrogencarbonate-practical"]', { timeout: 10000 });
       assert.equal(await bioPage.locator('.lesson-card[data-lesson-id^="biology-course-"]').count(), 126, 'Biology filter shows all 126 course lessons');
@@ -1686,7 +1686,7 @@ async function main() {
       await waitText(geoPage, 'An Inspector Calls');
       await click(geoPage, '[data-action="go"][data-view="lessons"]');
       await waitText(geoPage, 'Lesson library');
-      await waitText(geoPage, '1364 built-in lessons work offline');
+      await waitText(geoPage, '1380 built-in lessons work offline');
       await geoPage.selectOption('.lesson-subject-select', 'geography');
       await geoPage.waitForSelector('.lesson-card[data-lesson-id="geography-course-chile-earthquake-case-study"]', { timeout: 10000 });
       assert.equal(await geoPage.locator('.lesson-card[data-lesson-id^="geography-course-"]').count(), 147, 'Geography filter shows all 147 course lessons');
@@ -1759,7 +1759,7 @@ async function main() {
       await waitText(engPage, 'An Inspector Calls');
       await click(engPage, '[data-action="go"][data-view="lessons"]');
       await waitText(engPage, 'Lesson library');
-      await waitText(engPage, '1364 built-in lessons work offline');
+      await waitText(engPage, '1380 built-in lessons work offline');
       await engPage.selectOption('.lesson-subject-select', 'english-language');
       await engPage.waitForSelector('.lesson-card[data-lesson-id="english-language-course-lang-p1-anthology-dangers-single-story"]', { timeout: 10000 });
       assert.equal(await engPage.locator('.lesson-card[data-lesson-id^="english-language-course-"]').count(), 56, 'English Language filter shows all 56 course lessons');
@@ -1849,7 +1849,7 @@ async function main() {
       await waitText(fPage, 'An Inspector Calls');
       await click(fPage, '[data-action="go"][data-view="lessons"]');
       await waitText(fPage, 'Lesson library');
-      await waitText(fPage, '1364 built-in lessons work offline');
+      await waitText(fPage, '1380 built-in lessons work offline');
       await waitText(fPage, 'across 18 subjects plus FSMQ Additional Maths');
       await fPage.selectOption('.lesson-subject-select', 'fsmq');
       await fPage.waitForSelector('.lesson-card[data-lesson-id="fsmq-algebra-notation"]', { timeout: 10000 });
@@ -1907,7 +1907,7 @@ async function main() {
       await waitText(mPage, 'An Inspector Calls');
       await click(mPage, '[data-action="go"][data-view="lessons"]');
       await waitText(mPage, 'Lesson library');
-      await waitText(mPage, '1364 built-in lessons work offline');
+      await waitText(mPage, '1380 built-in lessons work offline');
       await mPage.selectOption('.lesson-subject-select', 'maths');
       await mPage.waitForSelector('.lesson-card[data-lesson-id="maths4ma1-differentiation-powers"]', { timeout: 10000 });
       assert.equal(await mPage.locator('.lesson-card[data-lesson-id^="maths4ma1-"]').count(), 128, 'Maths filter shows all 128 4MA1 Higher lessons');
@@ -2097,7 +2097,7 @@ async function main() {
       await waitText(cPage, 'An Inspector Calls');
       await click(cPage, '[data-action="go"][data-view="lessons"]');
       await waitText(cPage, 'Lesson library');
-      await waitText(cPage, '1364 built-in lessons work offline');
+      await waitText(cPage, '1380 built-in lessons work offline');
       await cPage.selectOption('.lesson-subject-select', 'computer-science');
       await cPage.waitForSelector('.lesson-card[data-lesson-id="cs8525-binary-search"]', { timeout: 10000 });
       assert.equal(await cPage.locator('.lesson-card[data-lesson-id^="cs8525-"]').count(), 128, 'CS filter shows all 128 AQA 8525 lessons');
@@ -2302,7 +2302,7 @@ async function main() {
       await waitText(dPage, 'An Inspector Calls');
       await click(dPage, '[data-action="go"][data-view="lessons"]');
       await waitText(dPage, 'Lesson library');
-      await waitText(dPage, '1364 built-in lessons work offline');
+      await waitText(dPage, '1380 built-in lessons work offline');
       await dPage.selectOption('.lesson-subject-select', 'design-technology');
       await dPage.waitForSelector('.lesson-card[data-lesson-id="dt8552-tolerances"]', { timeout: 10000 });
       assert.equal(await dPage.locator('.lesson-card[data-lesson-id^="dt8552-"]').count(), 112, 'DT filter shows all 112 AQA 8552 lessons');
@@ -2741,6 +2741,67 @@ async function main() {
       assert.match(await ppPage.locator('.lesson-summary-pp').innerText(), /Real past paper/);
       assert.deepEqual(ppErrors, []);
     } finally { await ppApp.close(); }
+  });
+
+  await test('Spanish vocabulary decks: Quizlet deck card, teach step, 20-question mastery session with wrong-answer retry and saved spaced progress', async () => {
+    const { app: vApp, page: vPage, errors: vErrors } = await launch({ seed: true });
+    try {
+      await vPage.waitForSelector('.app-shell');
+      await click(vPage, '[data-action="go"][data-view="lessons"]');
+      await waitText(vPage, '1380 built-in lessons work offline');
+      await fill(vPage, '#lesson-topic', 'Minimum Core Vocabulary');
+      await vPage.waitForSelector('.lesson-results .lesson-card', { timeout: 8000 });
+      const card = vPage.locator('.lesson-results .lesson-card').filter({ hasText: /Minimum Core Vocabulary/i }).first();
+      const cardText = await card.innerText();
+      assert.match(cardText, /Quizlet deck · 1721 terms/, 'vocab deck card should show the Quizlet deck badge and term count');
+      await card.click();
+      await vPage.waitForSelector('.lesson-lock', { timeout: 10000 });
+      await waitText(vPage, 'Worked example');
+      assert.match(await text(vPage), /Quizlet deck/, 'deck lesson should show the Quizlet deck label');
+      let snap = await vPage.evaluate(async () => await window.ontask.getSnapshot());
+      assert.equal(snap.activeLesson.lesson.deckTermCount, 1721, 'deck lesson should expose all 1,721 core terms');
+      assert.equal(snap.activeLesson.session.deckSelected.length, 20, 'a deck session should select 20 terms');
+      assert.equal(snap.activeLesson.session.deckBaseSteps.length, 19, 'a deck session should build 19 taught questions plus the final check');
+      assert.ok(snap.activeLesson.session.finalQuestion, 'a deck session should include the 20th final-check question');
+      await shot(vPage, '138-spanish-vocab-teach');
+      // Advance to the first question, answer wrong, and check the feedback/retry path.
+      await vPage.evaluate(async () => { await window.ontask.advanceLesson(); });
+      await vPage.waitForSelector('.ll-answer-form', { timeout: 8000 });
+      await vPage.evaluate(async () => { await window.ontask.submitLessonAnswer('zzzz-not-the-answer'); });
+      snap = await vPage.evaluate(async () => await window.ontask.getSnapshot());
+      assert.ok(['feedback', 'finalFeedback', 'question', 'final'].includes(snap.activeLesson.view.stage), 'wrong answer should move to feedback or retry');
+      assert.ok(snap.activeLesson.session.results.some(r => !r.firstTryCorrect), 'wrong answer should be recorded for mastery retry');
+      // Finish the session through the real engine with correct answers, then finish from the done screen.
+      await vPage.evaluate(async () => {
+        for (let i = 0; i < 600; i++) {
+          const s = await window.ontask.getSnapshot();
+          const a = s.activeLesson;
+          if (!a) break;
+          const st = a.view.stage;
+          if (st === 'done') return;
+          if (st === 'teach' || st === 'recap' || st === 'feedback' || st === 'finalFeedback') { await window.ontask.advanceLesson(); continue; }
+          if (st === 'question' || st === 'final') {
+            const sess = a.session || {}, L = a.lesson || {};
+            const q = sess.retry && sess.retry.question ? sess.retry.question : (st === 'final' ? L.finalCheck : (((L.steps || [])[sess.stepIndex] || {}).question));
+            await window.ontask.submitLessonAnswer(window.OnTaskLesson.displayAnswer(window.OnTaskLesson.normalizeQuestion(q)));
+            continue;
+          }
+          throw new Error('unexpected vocab lesson stage: ' + st);
+        }
+        throw new Error('vocab deck session did not reach done');
+      });
+      await vPage.waitForSelector('.ll-done', { timeout: 10000 });
+      await waitText(vPage, 'Quizlet');
+      await shot(vPage, '139-spanish-vocab-done');
+      await click(vPage, '[data-action="lessonFinish"]');
+      await vPage.waitForSelector('.lessons-page', { timeout: 10000 });
+      const saved = await vPage.evaluate(async () => await window.ontask.getSnapshot());
+      const prog = saved.data.vocabProgress['spanish-vocab-core'];
+      assert.ok(prog && prog.sessions >= 1, 'deck session progress should be saved under vocabProgress');
+      assert.ok(Object.keys(prog.terms).length >= 20, 'due dates should be saved for the selected terms');
+      assert.ok(Object.values(prog.terms).every(t => t.dueAt > Date.now()), 'mastered/due terms should get future spaced review dates');
+      assert.deepEqual(vErrors, []);
+    } finally { await vApp.close(); }
   });
 
   const failed = results.filter(r => !r.ok);

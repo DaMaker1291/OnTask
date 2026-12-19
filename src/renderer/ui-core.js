@@ -638,6 +638,7 @@ function lessonMetaBadges(l, card) {
   if (l.mathsCourse) out += '<span class="' + chip + ' is-maths">4MA1 Higher</span>';
   if (l.csCourse) out += '<span class="' + chip + ' is-cs">AQA 8525A</span>';
   if (l.dtCourse) out += '<span class="' + chip + ' is-dt">AQA 8552</span>';
+  if (l.deckTermCount) out += '<span class="' + chip + ' is-spanish">Quizlet deck · ' + l.deckTermCount + ' terms</span>';
   if (l.papersLabel) out += '<span class="' + chip + ' is-paper">' + esc(l.papersLabel) + '</span>';
   if (l.higherOnly) out += '<span class="' + chip + ' is-higher">' + esc(l.higherOnlyLabel || 'Higher tier only') + '</span>';
   if ((l.mathsCourse || l.csCourse || l.dtCourse || l.rich) && l.rich) out += '<span class="' + chip + ' is-rich">Rich teaching</span>';

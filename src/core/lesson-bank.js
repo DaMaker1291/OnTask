@@ -22,6 +22,7 @@
       require('./lessons/languages'),
       require('./lessons/languages-extra'),
       require('./lessons/spanish-course'),
+      require('./lessons/spanish-vocab-course'),
       require('./lessons/physics-course'),
       require('./lessons/chemistry-course'),
       require('./lessons/biology-course'),

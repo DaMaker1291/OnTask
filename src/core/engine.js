@@ -357,7 +357,7 @@
         blockedApps: defaultApps(DEFAULT_BLOCKED_IDS)
       },
       assignments: [], cards: [], cardProgress: {}, submissions: [], sessions: [], reviews: [], helpRequests: [], weeklyChecks: {}, activeSession: null,
-      customLessons: [], lessonSessions: [],
+      customLessons: [], lessonSessions: [], vocabProgress: {},
       planner: { timetable: null, checked: {}, completed: {}, missed: {}, evidence: [] },
       whiteboardAttempts: []
     };
@@ -390,6 +390,7 @@
     state.helpRequests = (Array.isArray(raw.helpRequests) ? raw.helpRequests : []).map(cleanHelp);
     state.weeklyChecks = raw.weeklyChecks && typeof raw.weeklyChecks === 'object' ? raw.weeklyChecks : {};
     state.activeSession = raw.activeSession && typeof raw.activeSession === 'object' ? raw.activeSession : null;
+    state.vocabProgress = (raw.vocabProgress && typeof raw.vocabProgress === 'object' && !Array.isArray(raw.vocabProgress)) ? raw.vocabProgress : {};
     state.customLessons = (Array.isArray(raw.customLessons) ? raw.customLessons : []).map(function (l) {
       try {
         const src = ['teacher', 'pack', 'generated', 'imported'].includes(l && l.source) ? l.source : 'teacher';
@@ -1323,6 +1324,10 @@
         repeatMistakes = recent.filter(function (e) { return !e.correct; }).length >= 2 && !!recent.length && !recent[recent.length - 1].correct;
       } catch (e) {}
       const lessonSession = Lesson.createSession(lesson, t, { levelNote: note, requestedLevel: requestedLevel, topic: x.topic || lesson.title, reteachFirst: repeatMistakes });
+      if (lesson.vocabDeck) {
+        this.state.vocabProgress = this.state.vocabProgress || {};
+        Lesson.startDeckSession(lessonSession, lesson, this.state.vocabProgress, t);
+      }
       const active = {
         id: lessonSession.id, mode: 'lesson', kind: 'lesson', assignmentId: '', stepId: null, lessonId: lesson.id, lesson: lessonSession,
         studentName: this.studentName(), plannedMin: plannedMin, plannedSeconds: plannedMin * 60,
@@ -1538,6 +1543,7 @@
         if (pp.questions.length && pp.questions.some(function (q, i) { return !pp.state.results[i]; })) throw new Error('Answer all the past paper questions first.');
       }
       const summary = Lesson.summary(active.lesson, lesson, t, 'completed');
+      if (lesson.vocabDeck) this.state.vocabProgress = Lesson.recordDeckSession(this.state.vocabProgress, lesson, active.lesson, t);
       const record = Lesson.cleanHistoryRecord(Object.assign({}, summary, { id: active.id, studentName: active.studentName || this.studentName(), completed: true, endReason: 'completed' }));
       this.state.lessonSessions.push(record);
       this.state.activeSession = null;
@@ -2082,7 +2088,7 @@
         plan: { dueToday: dueToday, overdue: overdue, revisionsToday: revisionsToday, openTasks: openTasks, noDueDate: noDueDate, todayLoad: todayLoad, dayLoad: dayLoadMap, nextUp: openTasks.filter(function (v) { return !rec || v.id !== rec.task.id; }).sort(function (a, b) { const ad = a.dueAt == null ? Infinity : a.dueAt; const bd = b.dueAt == null ? Infinity : b.dueAt; return ad - bd || (b.priority === 'high' ? 1 : 0) - (a.priority === 'high' ? 1 : 0); }), eveningReview: eveningReview },         weekly: { thisWeek: thisWeek, prevWeek: prevWeek, days: days, weekStart: weekStart, focusByDate: focusByDate, reviewsByDate: reviewsByDate, weekCheck: weeklyCheck },
         teacher: { assignments: teacherRows, students: students, helpRequests: helpRequests },
         lessons: this.availableLessons().map(function (l) {
-          return { id: l.id, title: l.title, subject: l.subject, category: l.category, level: l.level, levelLabel: l.levelLabel || Lesson.levelLabel(l.level), source: l.source, generator: l.generator || '', accuracyNote: l.accuracyNote || '', estimatedMin: l.estimatedMin, stepCount: l.steps.length, summary: l.summary, track: l.track || '', unit: l.unit || '', unitTitle: l.unitTitle || '', glossary: (l.glossary || []).slice(), specPoint: l.specPoint || '', specCodes: (l.specCodes || []).slice(), difficulty: l.difficulty || '', difficultyLabel: l.difficultyLabel || '', beyond: typeof l.beyond === 'boolean' ? l.beyond : false, beyondNote: l.beyondNote || '', triple: typeof l.triple === 'boolean' ? l.triple : false, tripleLabel: l.tripleLabel || '', practical: typeof l.practical === 'boolean' ? l.practical : false, practicalLabel: l.practicalLabel || '', rich: typeof l.rich === 'boolean' ? l.rich : false, paper: typeof l.paper === 'number' ? l.paper : 0, paperLabel: l.paperLabel || '', paperTitle: l.paperTitle || '', caseStudy: typeof l.caseStudy === 'boolean' ? l.caseStudy : false, caseStudyName: l.caseStudyName || '', caseStudyLabel: l.caseStudyLabel || '', skills: typeof l.skills === 'boolean' ? l.skills : false, skillsLabel: l.skillsLabel || '', englishSubject: l.englishSubject || '', englishSubjectLabel: l.englishSubjectLabel || '', trial: typeof l.trial === 'boolean' ? l.trial : null, trialLabel: l.trialLabel || '', tier: l.tier || '', tierLabel: l.tierLabel || '', bold: typeof l.bold === 'boolean' ? l.bold : null, core: typeof l.core === 'boolean' ? l.core : null, extension: typeof l.extension === 'boolean' ? l.extension : null, section: l.section || '', sectionTitle: l.sectionTitle || '', mathsCourse: l.mathsCourse === true, csCourse: l.csCourse === true, csPaper: l.csPaper || 0, dtCourse: l.dtCourse === true, dtPaper: l.dtPaper || 0, dtSection: l.dtSection || '', schoolSubject: l.schoolSubject || '', examBoard: l.examBoard || '', qualification: l.qualification || '', mathsTier: l.mathsTier || '', papersLabel: l.papersLabel || '', higherOnly: l.higherOnly === true, higherOnlyLabel: l.higherOnlyLabel || '' };
+          return { id: l.id, title: l.title, subject: l.subject, category: l.category, level: l.level, levelLabel: l.levelLabel || Lesson.levelLabel(l.level), source: l.source, generator: l.generator || '', accuracyNote: l.accuracyNote || '', estimatedMin: l.estimatedMin, stepCount: l.steps.length, summary: l.summary, track: l.track || '', unit: l.unit || '', unitTitle: l.unitTitle || '', glossary: (l.glossary || []).slice(), specPoint: l.specPoint || '', specCodes: (l.specCodes || []).slice(), difficulty: l.difficulty || '', difficultyLabel: l.difficultyLabel || '', beyond: typeof l.beyond === 'boolean' ? l.beyond : false, beyondNote: l.beyondNote || '', triple: typeof l.triple === 'boolean' ? l.triple : false, tripleLabel: l.tripleLabel || '', practical: typeof l.practical === 'boolean' ? l.practical : false, practicalLabel: l.practicalLabel || '', rich: typeof l.rich === 'boolean' ? l.rich : false, paper: typeof l.paper === 'number' ? l.paper : 0, paperLabel: l.paperLabel || '', paperTitle: l.paperTitle || '', caseStudy: typeof l.caseStudy === 'boolean' ? l.caseStudy : false, caseStudyName: l.caseStudyName || '', caseStudyLabel: l.caseStudyLabel || '', skills: typeof l.skills === 'boolean' ? l.skills : false, skillsLabel: l.skillsLabel || '', englishSubject: l.englishSubject || '', englishSubjectLabel: l.englishSubjectLabel || '', trial: typeof l.trial === 'boolean' ? l.trial : null, trialLabel: l.trialLabel || '', tier: l.tier || '', tierLabel: l.tierLabel || '', bold: typeof l.bold === 'boolean' ? l.bold : null, core: typeof l.core === 'boolean' ? l.core : null, extension: typeof l.extension === 'boolean' ? l.extension : null, section: l.section || '', sectionTitle: l.sectionTitle || '', mathsCourse: l.mathsCourse === true, csCourse: l.csCourse === true, csPaper: l.csPaper || 0, dtCourse: l.dtCourse === true, dtPaper: l.dtPaper || 0, dtSection: l.dtSection || '', schoolSubject: l.schoolSubject || '', examBoard: l.examBoard || '', qualification: l.qualification || '', mathsTier: l.mathsTier || '', papersLabel: l.papersLabel || '', higherOnly: l.higherOnly === true, higherOnlyLabel: l.higherOnlyLabel || '', vocabCourse: l.vocabCourse === true, deckTermCount: l.deckTermCount || 0, deckTitle: l.deckTitle || '', deckShortTitle: l.deckShortTitle || '', deckSection: l.deckSection || '', quizletId: l.quizletId || '', quizletUrl: l.quizletUrl || '' };
         }),
         lessonHistory: this.state.lessonSessions.filter(function (r) { return r.studentName === who; }).sort(function (a, b) { return b.endedAt - a.endedAt; }).slice(0, 40),
         mockHistory: this.state.lessonSessions.filter(function (r) { return r.studentName === who && r.kind === 'mock'; }).sort(function (a, b) { return b.endedAt - a.endedAt; }).slice(0, 30),
