@@ -64,7 +64,7 @@ const questions = [
     why: 'The official mark scheme awards method marks for sharing 120 in 3 : 5, finding the girls and boys, working out boys climbing (or sailing), working out girls sailing (or climbing), and combining the two sailing groups.',
     reteach: 'Share 120 in the ratio 3 : 5 first, then work out the boys and girls groups separately before adding the two sailing numbers.',
     topics: ['ratio', 'fractions', 'sharing in a ratio', 'proportion', 'word problem'],
-    lessonIds: ['maths-ratio-ks3', 'maths-fractions-gcse', 'maths-fractions-ks3', 'fsmq-equations-from-context']
+    lessonIds: ['maths-ratio-ks3', 'maths-fractions-gcse', 'maths-fractions-ks3', 'fsmq-equations-from-context', 'maths4ma1-ratio-problem-solving-maps', 'maths4ma1-ratio-sharing']
   },
   {
     id: 'edexcel-4ma1-jan2020-1h-q6a', subject: 'maths', ...EdexcelJan2020_1H,
@@ -75,7 +75,7 @@ const questions = [
     why: '10⁻⁴ means divide by 10 000, so 7.8 × 10⁻⁴ = 0.00078.',
     reteach: 'Move the decimal point four places to the left for a negative power of ten.',
     topics: ['standard form', 'ordinary number', 'powers of ten', 'place value'],
-    lessonIds: ['physics-course-math-standard-form', 'maths-place-value-ks3']
+    lessonIds: ['physics-course-math-standard-form', 'maths-place-value-ks3', 'maths4ma1-standard-form']
   },
   {
     id: 'edexcel-4ma1-jan2020-1h-q7a', subject: 'maths', ...EdexcelJan2020_1H,
@@ -90,7 +90,7 @@ const questions = [
     why: 'Expand all four products from the brackets and then collect the two like terms 5m and −8m.',
     reteach: 'Use the grid or FOIL method: first, outside, inside, last. Then collect like terms.',
     topics: ['expanding brackets', 'expand and simplify', 'quadratics', 'algebra'],
-    lessonIds: ['maths-expanding-brackets-gcse', 'maths-quadratics-gcse', 'fsmq-expanding-brackets']
+    lessonIds: ['maths-expanding-brackets-gcse', 'maths-quadratics-gcse', 'fsmq-expanding-brackets', 'maths4ma1-expanding-triple-brackets']
   },
   {
     id: 'edexcel-4ma1-jan2020-1h-q11', subject: 'maths', ...EdexcelJan2020_1H,
@@ -106,7 +106,7 @@ const questions = [
     why: 'The mark scheme awards M1 for the amount/multiplier after two years, M1 for finding the third-year multiplier, and A1 for 2.1%.',
     reteach: 'First apply 1.5% twice with multipliers, then divide the final amount by the two-year amount to find the third multiplier.',
     topics: ['percentages', 'compound interest', 'percentage change', 'multipliers', 'growth'],
-    lessonIds: ['maths-percentages-ks3', 'fsmq-growth-decay']
+    lessonIds: ['maths-percentages-ks3', 'fsmq-growth-decay', 'maths4ma1-compound-interest-depreciation']
   },
   {
     id: 'edexcel-4ma1-jan2020-2h-q9', subject: 'maths', ...EdexcelJan2020_2H,
@@ -117,7 +117,7 @@ const questions = [
     why: 'Mass = density × volume = 19.3 × 150 = 2895 g.',
     reteach: 'Use the formula mass = density × volume, then check the units are grams.',
     topics: ['density', 'compound measures', 'mass', 'volume', 'formula'],
-    lessonIds: ['physics-course-slg-density']
+    lessonIds: ['physics-course-slg-density', 'maths4ma1-units-and-compound-measures']
   },
   {
     id: 'edexcel-4ma1-jan2020-2h-q17', subject: 'maths', ...EdexcelJan2020_2H,
@@ -133,7 +133,7 @@ const questions = [
     why: 'The mark scheme awards M1 for a correct algebraic expression, M1 for correct expansion/simplification, and A1 for reaching an expression of the form 2n ± 1 with a conclusion.',
     reteach: 'Call the consecutive numbers n and n − 1 (or n and n + 1), square them, subtract, and simplify.',
     topics: ['proof', 'algebraic proof', 'consecutive numbers', 'odd and even', 'expanding brackets'],
-    lessonIds: ['fsmq-proof-reasoning', 'fsmq-proof-identities', 'maths-expanding-brackets-gcse']
+    lessonIds: ['fsmq-proof-reasoning', 'fsmq-proof-identities', 'maths-expanding-brackets-gcse', 'maths4ma1-algebraic-proof-identities']
   },
   {
     id: 'edexcel-4ma1-jan2021-1h-q9b', subject: 'maths', ...EdexcelJan2021_1H,
@@ -149,7 +149,7 @@ const questions = [
     why: 'The mark scheme awards M1 for a correct factor pair, A1 for the correct factorisation, and B1 for both solutions.',
     reteach: 'Look for two numbers with product −36 and sum +5: those are +9 and −4.',
     topics: ['quadratics', 'factorising', 'solving quadratics', 'factorise', 'algebra'],
-    lessonIds: ['maths-quadratics-gcse', 'maths-factorising-gcse', 'fsmq-factorising-monic-quadratics', 'fsmq-quadratic-formula']
+    lessonIds: ['maths-quadratics-gcse', 'maths-factorising-gcse', 'fsmq-factorising-monic-quadratics', 'fsmq-quadratic-formula', 'maths4ma1-quadratic-factorising-solve']
   },
   {
     id: 'edexcel-4ma1-jan2021-1h-q19', subject: 'maths', ...EdexcelJan2021_1H,
@@ -167,7 +167,7 @@ const questions = [
     why: 'The mark scheme awards M1 for substitution, A1 for the correct quadratic, M1 for a complete method to solve it, A1 for both x- or y-values, and A1 for correctly paired coordinates.',
     reteach: 'Rearrange the linear equation to make x the subject, substitute into the quadratic equation, solve for y, then substitute back to find each x.',
     topics: ['simultaneous equations', 'linear and quadratic', 'substitution', 'quadratics', 'algebra'],
-    lessonIds: ['maths-simultaneous-equations-gcse', 'fsmq-simultaneous-linear-quadratic', 'fsmq-simultaneous-linear-substitution']
+    lessonIds: ['maths-simultaneous-equations-gcse', 'fsmq-simultaneous-linear-quadratic', 'fsmq-simultaneous-linear-substitution', 'maths4ma1-simultaneous-linear-quadratic']
   },
   {
     id: 'edexcel-4ma1-jan2021-1h-q24', subject: 'maths', ...EdexcelJan2021_1H,
@@ -184,7 +184,7 @@ const questions = [
     why: 'The mark scheme awards M1 for a correct S₂ₙ expression, M1 for setting S₂ₙ = 4Sₙ, M1 for a correct linear equation, and A1 for a = d/2.',
     reteach: 'Write down the sum formula for n terms and for 2n terms, substitute carefully, then divide both sides by n.',
     topics: ['sequences', 'arithmetic series', 'sum of series', 'algebra', 'proof'],
-    lessonIds: ['fsmq-arithmetic-series', 'maths-sequences-gcse', 'fsmq-arithmetic-sequences']
+    lessonIds: ['fsmq-arithmetic-series', 'maths-sequences-gcse', 'fsmq-arithmetic-sequences', 'maths4ma1-arithmetic-series-sum']
   },
   {
     id: 'edexcel-4ma1-jan2021-2h-q5ci', subject: 'maths', ...EdexcelJan2021_2H,
@@ -199,7 +199,7 @@ const questions = [
     why: 'The mark scheme awards M1 for collecting terms correctly and A1 for t < 3.',
     reteach: 'Collect the t terms on one side and the numbers on the other, remembering that adding or subtracting does not flip the inequality sign.',
     topics: ['inequalities', 'solving inequalities', 'linear inequalities', 'algebra'],
-    lessonIds: ['maths-inequalities-gcse', 'fsmq-linear-inequalities']
+    lessonIds: ['maths-inequalities-gcse', 'fsmq-linear-inequalities', 'maths4ma1-linear-inequalities']
   },
   {
     id: 'edexcel-4ma1-jan2021-2h-q9', subject: 'maths', ...EdexcelJan2021_2H,
@@ -214,7 +214,7 @@ const questions = [
     why: 'The mark scheme awards B2 for 2⁴ × 3² × 5⁴ × 11 × 13; B1 is available for a correct unsimplified product or at least one of the highest powers correct.',
     reteach: 'For each prime, choose the greatest power that appears in either A or B, then multiply all those highest powers together.',
     topics: ['lcm', 'lowest common multiple', 'prime factors', 'prime factorisation', 'indices', 'number'],
-    lessonIds: ['fsmq-index-laws-multiply-divide', 'maths-place-value-ks3']
+    lessonIds: ['fsmq-index-laws-multiply-divide', 'maths-place-value-ks3', 'maths4ma1-hcf-lcm-prime-factors']
   },
   {
     id: 'ocr-6993-jun2019-q3', subject: 'fsmq', ...OCRJun2019,

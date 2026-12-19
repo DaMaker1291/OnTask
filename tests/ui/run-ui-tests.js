@@ -1110,7 +1110,7 @@ async function main() {
       await waitText(page, 'Lesson library');
       await waitText(page, '126 olympiad lessons');
       const libCards = await page.locator('.lesson-card').count();
-      assert.equal(libCards, 996, 'general library should exclude the 126 olympiad lessons and include the Spanish (60), Physics (107), Chemistry (114), Biology (126), FSMQ (128), Geography (147) and English (140) courses (174 + 60 + 107 + 114 + 126 + 128 + 147 + 140 = 996), got ' + libCards);
+      assert.equal(libCards, 1124, 'general library should exclude the 126 olympiad lessons and include the Spanish (60), Physics (107), Chemistry (114), Biology (126), FSMQ (128), Geography (147) and English (140) courses (174 + 60 + 107 + 114 + 126 + 128 + 147 + 140 = 1124), got ' + libCards);
       await fill(page, '#lesson-topic', 'IMO modular arithmetic');
       await page.waitForSelector('.lesson-results .lesson-card', { timeout: 8000 });
       const resultBadges = await page.locator('.lesson-results .lesson-card-source.is-olympiad').allInnerTexts();
@@ -1523,7 +1523,7 @@ async function main() {
       await waitText(sciPage, 'An Inspector Calls');
       await click(sciPage, '[data-action="go"][data-view="lessons"]');
       await waitText(sciPage, 'Lesson library');
-      await waitText(sciPage, '996 built-in lessons work offline');
+      await waitText(sciPage, '1124 built-in lessons work offline');
       await sciPage.selectOption('.lesson-subject-select', 'physics');
       await sciPage.waitForSelector('.lesson-card[data-lesson-id="physics-course-slg-specific-heat-capacity"]', { timeout: 10000 });
       assert.equal(await sciPage.locator('.lesson-card[data-lesson-id^="physics-course-"]').count(), 107, 'Physics filter shows all 107 course lessons');
@@ -1585,7 +1585,7 @@ async function main() {
       await waitText(bioPage, 'An Inspector Calls');
       await click(bioPage, '[data-action="go"][data-view="lessons"]');
       await waitText(bioPage, 'Lesson library');
-      await waitText(bioPage, '996 built-in lessons work offline');
+      await waitText(bioPage, '1124 built-in lessons work offline');
       await bioPage.selectOption('.lesson-subject-select', 'biology');
       await bioPage.waitForSelector('.lesson-card[data-lesson-id="biology-course-hydrogencarbonate-practical"]', { timeout: 10000 });
       assert.equal(await bioPage.locator('.lesson-card[data-lesson-id^="biology-course-"]').count(), 126, 'Biology filter shows all 126 course lessons');
@@ -1655,7 +1655,7 @@ async function main() {
       await waitText(geoPage, 'An Inspector Calls');
       await click(geoPage, '[data-action="go"][data-view="lessons"]');
       await waitText(geoPage, 'Lesson library');
-      await waitText(geoPage, '996 built-in lessons work offline');
+      await waitText(geoPage, '1124 built-in lessons work offline');
       await geoPage.selectOption('.lesson-subject-select', 'geography');
       await geoPage.waitForSelector('.lesson-card[data-lesson-id="geography-course-chile-earthquake-case-study"]', { timeout: 10000 });
       assert.equal(await geoPage.locator('.lesson-card[data-lesson-id^="geography-course-"]').count(), 147, 'Geography filter shows all 147 course lessons');
@@ -1728,7 +1728,7 @@ async function main() {
       await waitText(engPage, 'An Inspector Calls');
       await click(engPage, '[data-action="go"][data-view="lessons"]');
       await waitText(engPage, 'Lesson library');
-      await waitText(engPage, '996 built-in lessons work offline');
+      await waitText(engPage, '1124 built-in lessons work offline');
       await engPage.selectOption('.lesson-subject-select', 'english-language');
       await engPage.waitForSelector('.lesson-card[data-lesson-id="english-language-course-lang-p1-anthology-dangers-single-story"]', { timeout: 10000 });
       assert.equal(await engPage.locator('.lesson-card[data-lesson-id^="english-language-course-"]').count(), 56, 'English Language filter shows all 56 course lessons');
@@ -1818,7 +1818,7 @@ async function main() {
       await waitText(fPage, 'An Inspector Calls');
       await click(fPage, '[data-action="go"][data-view="lessons"]');
       await waitText(fPage, 'Lesson library');
-      await waitText(fPage, '996 built-in lessons work offline');
+      await waitText(fPage, '1124 built-in lessons work offline');
       await waitText(fPage, 'across 18 subjects plus FSMQ Additional Maths');
       await fPage.selectOption('.lesson-subject-select', 'fsmq');
       await fPage.waitForSelector('.lesson-card[data-lesson-id="fsmq-algebra-notation"]', { timeout: 10000 });
@@ -1867,6 +1867,196 @@ async function main() {
         assert.deepEqual(f2Errors, []);
       } finally { await f2App.close(); }
     } finally { try { await fApp.close(); } catch (e) {} }
+  });
+
+  await test('Maths 4MA1 Higher course: library filter and badges, notation at 360/320 px, checked lesson in each section, rich teach-back and real past paper lesson', async () => {
+    const { app: mApp, page: mPage, errors: mErrors } = await launch({ seed: true });
+    const zeroErrors = () => assert.deepEqual(mErrors, []);
+    try {
+      await waitText(mPage, 'An Inspector Calls');
+      await click(mPage, '[data-action="go"][data-view="lessons"]');
+      await waitText(mPage, 'Lesson library');
+      await waitText(mPage, '1124 built-in lessons work offline');
+      await mPage.selectOption('.lesson-subject-select', 'maths');
+      await mPage.waitForSelector('.lesson-card[data-lesson-id="maths4ma1-differentiation-powers"]', { timeout: 10000 });
+      assert.equal(await mPage.locator('.lesson-card[data-lesson-id^="maths4ma1-"]').count(), 128, 'Maths filter shows all 128 4MA1 Higher lessons');
+      const richCard = await mPage.locator('.lesson-card[data-lesson-id="maths4ma1-differentiation-powers"]').innerText();
+      assert.match(richCard, /4MA1 Higher/, '4MA1 Higher badge on card');
+      assert.match(richCard, /Paper 1H \/ 2H/, 'Paper 1H / 2H badge on card');
+      assert.match(richCard, /Higher tier only/, 'Higher tier only badge on card');
+      assert.match(richCard, /Rich teaching/, 'Rich teaching badge on card');
+      assert.match(richCard, /3\.4/, 'spec reference on card');
+      assert.match(richCard, /IGCSE Higher/i, 'level label on card');
+      const vecCard = await mPage.locator('.lesson-card[data-lesson-id="maths4ma1-column-vectors"]').innerText();
+      assert.match(vecCard, /Higher tier only/, 'vectors card marks Higher tier only');
+      await mPage.locator('.lesson-card[data-lesson-id="maths4ma1-differentiation-powers"]').scrollIntoViewIfNeeded();
+      await mPage.waitForTimeout(200);
+      await shot(mPage, '120-maths4ma1-library');
+      // Direct renderer check for fraction, root, vector, column-vector, index and inequality notation.
+      const parserHtml = await mPage.evaluate(() => {
+        const bs = String.fromCharCode(92);
+        return mathHtml(bs + 'frac{1}{2} + ' + bs + 'sqrt{3} + ' + bs + 'vec{AB} = ' + bs + 'colvec{3}{-2} and x^2 <= 4');
+      });
+      assert.match(parserHtml, /class="m-frac"/, 'fraction renderer');
+      assert.match(parserHtml, /class="m-sqrt"/, 'root renderer');
+      assert.match(parserHtml, /class="m-vec"/, 'vector arrow renderer');
+      assert.match(parserHtml, /class="m-colvec"/, 'column vector renderer');
+      assert.match(parserHtml, /<sup>2<\/sup>/, 'superscript renderer');
+      assert.match(parserHtml, /&lt;=/, 'inequality text is escaped safely');
+
+      const sections = [
+        { id: 'maths4ma1-surds-and-rationalising', title: /surds/i, spec: /1\.4/, rich: true },
+        { id: 'maths4ma1-algebraic-proportion-construction', title: /proportion/i, spec: /2\.5/, rich: false },
+        { id: 'maths4ma1-simultaneous-linear-quadratic', title: /simultaneous/i, spec: /2\.6/, rich: true },
+        { id: 'maths4ma1-inverse-functions', title: /inverse functions/i, spec: /3\.2/, rich: true },
+        { id: 'maths4ma1-graph-transformations', title: /transformations/i, spec: /3\.3/, rich: true },
+        { id: 'maths4ma1-3d-pythagoras-and-trigonometry', title: /3D/i, spec: /4\.8/, rich: true },
+        { id: 'maths4ma1-geometric-vectors-proof', title: /vector/i, spec: /5\.1/, rich: true },
+        { id: 'maths4ma1-differentiation-powers', title: /differentiat/i, spec: /3\.4/, rich: true },
+        { id: 'maths4ma1-conditional-probability-trees', title: /conditional probability/i, spec: /6\.3/, rich: true }
+      ];
+      async function startMaths(id) {
+        await mPage.evaluate(async ({ lessonId }) => {
+          const pre = await window.ontask.getSnapshot();
+          if (pre.activeLesson) throw new Error('another lesson is still active before ' + lessonId);
+          await window.ontask.startLesson({ lessonId: lessonId });
+        }, { lessonId: id });
+        await mPage.waitForSelector('.lesson-lock', { timeout: 12000 });
+        await waitText(mPage, 'Question 1 of');
+      }
+      async function endMathsEarly() {
+        await click(mPage, '.ll-end-link');
+        await mPage.waitForSelector('.lock-dialog');
+        await click(mPage, '[data-action="lockOpenUnlock"]');
+        await mPage.waitForSelector('#unlock-code');
+        await fill(mPage, '#unlock-code', CODE);
+        await click(mPage, 'form[data-form="unlockSession"] button[type="submit"]');
+        await mPage.waitForSelector('.lessons-page', { timeout: 10000 });
+        await mPage.waitForTimeout(250);
+      }
+      let firstFadedChecked = false;
+      for (const item of sections) {
+        await startMaths(item.id);
+        assert.match(await mPage.locator('.ll-title').innerText(), item.title, item.id + ' lesson title');
+        const meta = await mPage.locator('.ll-meta').innerText();
+        assert.match(meta, /4MA1 Higher/, item.id + ' lock shows 4MA1 Higher');
+        assert.match(meta, /Paper 1H \/ 2H/, item.id + ' lock shows Paper 1H / 2H');
+        assert.match(meta, /Higher tier only/, item.id + ' lock shows Higher tier only');
+        assert.match(meta, item.spec, item.id + ' lock shows spec reference');
+        assert.match(meta, /Foundation|Core|Stretch/, item.id + ' lock shows difficulty band');
+        assert.match(await mPage.locator('.ll-subject').innerText(), /Mathematics/i, item.id + ' subject');
+        assert.match(await mPage.locator('.ll-subject').innerText(), /IGCSE Higher/i, item.id + ' level');
+        const teachText = await mPage.locator('.ll-card.ll-teach').innerText();
+        assert.ok(teachText.length > 120, item.id + ' has real teaching text');
+        assert.ok(!/\\frac|\\vec|\\colvec|\\sqrt/.test(teachText), item.id + ' has no raw LaTeX-style macros visible');
+        if (item.rich) {
+          assert.equal(await mPage.locator('.rich-ways').count(), 1, item.id + ' shows rich explanation styles');
+          assert.ok(await mPage.locator('.rich-ways .rich-way').count() >= 3, item.id + ' has analogy, method and picture');
+          assert.ok(await mPage.locator('.rich-ways svg').count() >= 1, item.id + ' picture style draws a diagram');
+          assert.equal(await mPage.locator('.rich-faded').count(), 1, item.id + ' shows a faded example');
+          if (!firstFadedChecked) {
+            await click(mPage, '.rich-faded > summary');
+            const faded = await mPage.evaluate(async () => {
+              const p = (await window.ontask.getSnapshot()).activeLesson;
+              return p.lesson.steps[0].faded;
+            });
+            await fill(mPage, '#rich-faded-input', String(faded.answer));
+            await click(mPage, 'form[data-form="richFaded"] button[type="submit"]');
+            await mPage.waitForSelector('.rich-faded-result.is-ok', { timeout: 6000 });
+            assert.match(await mPage.locator('.rich-faded-result').innerText(), /Faded example complete/i, 'faded example checks the answer');
+            firstFadedChecked = true;
+          }
+        }
+        // Move to the first question and confirm the question renders with no raw macros.
+        await click(mPage, '[data-action="lessonAdvance"]');
+        await mPage.waitForSelector('.ll-question-prompt', { timeout: 8000 });
+        const prompt = await mPage.locator('.ll-question-prompt').innerText();
+        assert.ok(prompt.length > 3, item.id + ' first question prompt renders');
+        assert.ok(!/\\frac|\\vec|\\colvec|\\sqrt/.test(prompt), item.id + ' question prompt has no raw macros');
+        await endMathsEarly();
+      }
+      assert.ok(firstFadedChecked, 'rich faded example was checked');
+
+      // Notation screenshots at 360 px and 320 px, including real vector and surd/trig/inequality prompts.
+      const shots = [
+        { id: 'maths4ma1-column-vectors', key: 'vectors', label: 'column vectors' },
+        { id: 'maths4ma1-surds-and-rationalising', key: 'surds', label: 'surds' },
+        { id: 'maths4ma1-quadratic-inequalities', key: 'inequalities', label: 'quadratic inequalities' },
+        { id: 'maths4ma1-fraction-operations', key: 'fractions', label: 'fractions' },
+        { id: 'maths4ma1-trig-ratios-right-triangles', key: 'trig', label: 'trigonometry' }
+      ];
+      for (const s of shots) {
+        await startMaths(s.id);
+        await resize(mApp, 360, 760);
+        await mPage.waitForTimeout(300);
+        await mPage.locator('.ll-card.ll-teach').scrollIntoViewIfNeeded();
+        await mPage.waitForTimeout(200);
+        await noHorizontalOverflow(mPage, '360/' + s.key);
+        if (s.key === 'vectors') assert.ok(await mPage.locator('.m-colvec').count() >= 1, 'column vectors render at 360 px');
+        if (s.key === 'inequalities') assert.ok(await mPage.locator('.ll-card.ll-teach').innerText().then(t => /[<>]|≤|≥/.test(t)), 'inequality signs render');
+        if (s.key === 'fractions') assert.match(await mPage.locator('.ll-card.ll-teach').innerText(), /\d+/ , 'fraction lesson text renders');
+        if (s.key === 'trig') assert.match(await mPage.locator('.ll-card.ll-teach').innerText(), /sin|cos|tan|θ/, 'trig functions render');
+        await shot(mPage, '121-maths4ma1-' + s.key + '-360');
+        await resize(mApp, 320, 700);
+        await mPage.waitForTimeout(300);
+        await mPage.locator('.ll-card.ll-teach').scrollIntoViewIfNeeded();
+        await mPage.waitForTimeout(200);
+        await noHorizontalOverflow(mPage, '320/' + s.key);
+        if (s.key === 'vectors') assert.ok(await mPage.locator('.m-colvec').count() >= 1, 'column vectors render at 320 px');
+        if (s.key === 'trig') assert.match(await mPage.locator('.ll-card.ll-teach').innerText(), /sin|cos|tan|θ/, 'trig functions render at 320 px');
+        await shot(mPage, '122-maths4ma1-' + s.key + '-320');
+        await resize(mApp, 1320, 880);
+        await endMathsEarly();
+      }
+
+      // Full rich lesson with real past paper question(s): complete it, check teach-back and Real past paper.
+      await resize(mApp, 1320, 880);
+      await startMaths('maths4ma1-simultaneous-linear-quadratic');
+      let teachBackChecked = false, sawRealPP = false;
+      let guard = 0;
+      while (guard++ < 180) {
+        const cur = await lessonCurrent(mPage);
+        if (!cur) throw new Error('Maths rich lesson ended unexpectedly');
+        if (cur.stage === 'done') break;
+        if (cur.stage === 'teach') { await click(mPage, '[data-action="lessonAdvance"]'); continue; }
+        if (cur.stage === 'recap') {
+          await mPage.waitForSelector('.rich-teachback', { timeout: 8000 });
+          const points = await mPage.evaluate(async () => (await window.ontask.getSnapshot()).activeLesson.lesson.teachBack || []);
+          await fill(mPage, '#rich-teachback-input', 'My explanation: ' + points.join('; '));
+          await click(mPage, 'form[data-form="richTeachBack"] button[type="submit"]');
+          await mPage.waitForSelector('.rich-teachback-result.is-ok', { timeout: 6000 });
+          assert.match(await mPage.locator('.rich-teachback-result').innerText(), /Teach-back complete/i, 'teach-back checks key ideas');
+          teachBackChecked = true;
+          await shot(mPage, '125-maths4ma1-rich-teachback');
+          await click(mPage, '[data-action="lessonAdvance"]');
+          continue;
+        }
+        if (cur.stage === 'question' || cur.stage === 'final') { await answerLessonQuestion(mPage, cur.q, 'right'); continue; }
+        if (cur.stage === 'feedback' || cur.stage === 'finalFeedback') { await click(mPage, '[data-action="lessonAdvance"]'); continue; }
+        if (cur.stage === 'pastpaper') {
+          if (!sawRealPP) {
+            assert.equal(await mPage.locator('.pp-card[data-past-paper="real"]').count(), 1, 'Maths lesson shows a real past paper question');
+            await waitText(mPage, 'Real past paper');
+            assert.ok(!/Not a past paper/.test(await mPage.locator('.pp-card').innerText()), 'real question is not labelled Not a past paper');
+            await shot(mPage, '126-maths4ma1-real-past-paper');
+            sawRealPP = true;
+          }
+          if (!cur.pastPaper || !cur.pastPaper.attempted) { await submitPastPaperAttempt(mPage); continue; }
+          await click(mPage, '.pp-card [data-action="lessonAdvance"]');
+          await mPage.waitForTimeout(180);
+          continue;
+        }
+        throw new Error('unexpected Maths lesson stage: ' + cur.stage);
+      }
+      await mPage.waitForSelector('.ll-done', { timeout: 10000 });
+      assert.ok(teachBackChecked, 'rich teach-back was checked');
+      assert.ok(sawRealPP, 'real past paper question was seen');
+      const doneText = await mPage.locator('.ll-done').innerText();
+      assert.match(doneText, /Past paper questions/, 'done screen lists past paper questions');
+      assert.match(doneText, /Real past paper/, 'done screen marks the real past paper question');
+      await shot(mPage, '127-maths4ma1-done');
+      zeroErrors();
+    } finally { await mApp.close(); }
   });
 
   await test('whiteboard: draw ink on the local page, recognise handwriting, edit misread words, send ink to Freebuff, mark point by point and save History', async () => {

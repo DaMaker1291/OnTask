@@ -30,7 +30,7 @@
     { id: 'english-literature', subject: 'english-literature', title: 'English Literature', y: 2027, m: 0, d: 12, h: 13, min: 30, durationMin: 90, paper: 'Trial exam' },
     { id: 'biology', subject: 'biology', title: 'Biology', y: 2027, m: 0, d: 13, h: 9, min: 0, durationMin: 90, paper: 'Trial exam' },
     { id: 'geography', subject: 'geography', title: 'Geography', y: 2027, m: 0, d: 13, h: 11, min: 30, durationMin: 90, paper: 'Trial exam' },
-    { id: 'maths', subject: 'maths', title: 'Maths', y: 2027, m: 0, d: 14, h: 9, min: 0, durationMin: 90, paper: 'Trial exam' },
+    { id: 'maths', subject: 'maths', title: 'Maths A 4MA1H', y: 2027, m: 0, d: 14, h: 9, min: 0, durationMin: 90, paper: 'Trial exam · Paper 1H / 2H · calculator allowed' },
     { id: 'design-technology', subject: 'design-technology', title: 'DT', y: 2027, m: 0, d: 14, h: 13, min: 30, durationMin: 90, paper: 'Trial exam' },
     { id: 'computer-science', subject: 'computer-science', title: 'Computer Science', y: 2027, m: 0, d: 15, h: 9, min: 0, durationMin: 90, paper: 'Trial exam' },
     { id: 'fsmq', subject: 'maths', title: 'FSMQ Additional Maths', y: 2027, m: 0, d: 15, h: 11, min: 30, durationMin: 90, paper: 'Trial exam', fsmq: true }
@@ -309,6 +309,15 @@
       topic('geo-exam-papers', 'Paper 3 · Paper 1, Paper 2 and Paper 3 exam skills (3.4.6)', 'geography-course-geography-paper3-exam-skills', { paper: 3, skills: true })
     ],
     'maths': [
+      topic('m4-number', '4MA1H Number: arithmetic, fractions, indices, surds and sets', 'maths4ma1-surds-and-rationalising', { maths4ma1: true, section: 'number', rich: true }),
+      topic('m4-ratio', '4MA1H Ratio, proportion, percentages, bounds and standard form', 'maths4ma1-compound-interest-depreciation', { maths4ma1: true, section: 'ratio' }),
+      topic('m4-algebra', '4MA1H Algebra: manipulation, equations, simultaneous and quadratics', 'maths4ma1-simultaneous-linear-quadratic', { maths4ma1: true, section: 'algebra', rich: true }),
+      topic('m4-sequences', '4MA1H Sequences and functions: nth term, composite and inverse functions', 'maths4ma1-inverse-functions', { maths4ma1: true, section: 'sequences', rich: true }),
+      topic('m4-graphs', '4MA1H Graphs: straight lines, curves, trig graphs and transformations', 'maths4ma1-graph-transformations', { maths4ma1: true, section: 'graphs', rich: true }),
+      topic('m4-geometry', '4MA1H Geometry and trigonometry: circle theorems, sine/cosine rules, 3D trig', 'maths4ma1-3d-pythagoras-and-trigonometry', { maths4ma1: true, section: 'geometry', rich: true }),
+      topic('m4-vectors', '4MA1H Vectors: column vectors, geometric vectors and proof', 'maths4ma1-geometric-vectors-proof', { maths4ma1: true, section: 'vectors', rich: true }),
+      topic('m4-calculus', '4MA1H Calculus: differentiation, tangents, stationary points and optimisation', 'maths4ma1-differentiation-powers', { maths4ma1: true, section: 'calculus', rich: true }),
+      topic('m4-probability', '4MA1H Probability and statistics: data, spread, tree diagrams and conditional probability', 'maths4ma1-conditional-probability-trees', { maths4ma1: true, section: 'probability', rich: true }),
       topic('fsmq-algebra', 'FSMQ: algebra, functions and proof (AL1–AL11)', 'fsmq-algebra-notation', { fsmq: true }),
       topic('fsmq-enumeration', 'FSMQ: sequences, binomial and probability (EN1–EN6)', 'fsmq-binomial-expansion', { fsmq: true }),
       topic('fsmq-coordinate', 'FSMQ: coordinate geometry and linear programming (CG1–CG8)', 'fsmq-distance-between-points', { fsmq: true }),
@@ -419,7 +428,7 @@
       start: sl.start, end: sl.end, minutes: sl.minutes, dateKey: sl.dateKey, day: new Date(sl.start).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }),
       topicId: topicItem.id, title: topicItem.title, resource: resource, resourceLabel: label, revisit: !!revisit,
       core: topicItem.core !== false, bold: !!topicItem.bold, trial: topicItem.trial !== false, summer: !!topicItem.summer, examWindow: topicItem.examWindow || '',
-      checklistNote: topicItem.fsmq ? 'FSMQ Additional Maths 6993 · OCR' : (subject === 'chemistry' ? (topicItem.bold ? 'Extension / bold point (also needed for Core if non-bold list)' : 'Core paper only (non-bold) · Extension may include bold points') : (subject === 'physics' ? (topicItem.summer ? 'Summer exams only — not in the January trial' : 'January trial list') : (subject === 'biology' ? ('Edexcel IGCSE Biology 4BI1 · January trial list' + (topicItem.triple ? ' · Triple Award only (B)' : '') + (topicItem.practical ? ' · Core practical' : '')) : (subject === 'geography' ? ('AQA GCSE Geography 8035 · Paper ' + (topicItem.paper || 1) + ' · January trial list' + (topicItem.caseStudy ? ' · Case study' : '') + (topicItem.skills ? ' · Geographical skills' : '')) : (subject === 'english-language' || subject === 'english-literature' ? ((subject === 'english-language' ? 'Edexcel IGCSE English Language A 4EA1' : 'Edexcel IGCSE English Literature 4ET1') + ' · Paper ' + (topicItem.paper || 1) + ' · January trial list' + (topicItem.anthology ? ' · Anthology text' : '')) : '')))))
+      checklistNote: topicItem.fsmq ? 'FSMQ Additional Maths 6993 · OCR' : (topicItem.maths4ma1 ? ('Edexcel IGCSE Mathematics A (4MA1) Higher · Paper 1H / 2H · calculator allowed · January trial list' + (topicItem.rich ? ' · Rich teaching' : '')) : (subject === 'chemistry' ? (topicItem.bold ? 'Extension / bold point (also needed for Core if non-bold list)' : 'Core paper only (non-bold) · Extension may include bold points') : (subject === 'physics' ? (topicItem.summer ? 'Summer exams only — not in the January trial' : 'January trial list') : (subject === 'biology' ? ('Edexcel IGCSE Biology 4BI1 · January trial list' + (topicItem.triple ? ' · Triple Award only (B)' : '') + (topicItem.practical ? ' · Core practical' : '')) : (subject === 'geography' ? ('AQA GCSE Geography 8035 · Paper ' + (topicItem.paper || 1) + ' · January trial list' + (topicItem.caseStudy ? ' · Case study' : '') + (topicItem.skills ? ' · Geographical skills' : '')) : (subject === 'english-language' || subject === 'english-literature' ? ((subject === 'english-language' ? 'Edexcel IGCSE English Language A 4EA1' : 'Edexcel IGCSE English Literature 4ET1') + ' · Paper ' + (topicItem.paper || 1) + ' · January trial list' + (topicItem.anthology ? ' · Anthology text' : '')) : ''))))))
     };
   }
   function makeSpecialBlock(sl, kind, subject, title, resource, note) {
@@ -438,6 +447,7 @@
   };
   const SUBJECT_ALIASES = {
     'physics': 'physics', 'chemistry': 'chemistry', 'biology': 'biology', 'maths': 'maths', 'mathematics': 'maths', 'maths + fsmq': 'maths', 'maths and fsmq': 'maths',
+    'maths a 4ma1h': 'maths', 'maths a': 'maths', '4ma1': 'maths', '4ma1h': 'maths', 'edexcel igcse maths': 'maths', 'edexcel igcse mathematics a': 'maths', 'igcse mathematics a': 'maths', 'igcse maths a': 'maths', 'mathematics a': 'maths',
     'fsmq': 'maths', 'fsmq additional maths': 'maths', 'additional maths': 'maths', 'additional mathematics': 'maths', 'ocr fsmq': 'maths', 'ocr 6993': 'maths',
     'computer science': 'computer-science', 'computer-science': 'computer-science', 'design and technology': 'design-technology', 'design-technology': 'design-technology', 'dt': 'design-technology',
     'english language': 'english-language', 'english-language': 'english-language', 'english literature': 'english-literature', 'english-literature': 'english-literature',
@@ -473,6 +483,10 @@
     }
     if (l.category === 'fsmq' || l.subject === 'FSMQ Additional Maths') {
       const item = (CHECKLISTS.maths || []).find(function (it) { return it.fsmq && it.id === 'fsmq-' + String(l.section || ''); });
+      return { subject: 'maths', topicId: item ? item.id : null, topicTitle: item ? item.title : (l.title || ''), lessonId: l.id || '', lessonTitle: l.title || '' };
+    }
+    if (l.mathsCourse) {
+      const item = (CHECKLISTS.maths || []).find(function (it) { return it.maths4ma1 && it.section === String(l.section || ''); });
       return { subject: 'maths', topicId: item ? item.id : null, topicTitle: item ? item.title : (l.title || ''), lessonId: l.id || '', lessonTitle: l.title || '' };
     }
     let hit = null, hitSubject = '';
@@ -606,7 +620,7 @@
       start: sl.start, end: sl.end, minutes: sl.minutes, dateKey: sl.dateKey, day: new Date(sl.start).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }),
       topicId: topicItem.id, title: topicItem.title, resource: resource, resourceLabel: label, revisit: !!revisit,
       core: topicItem.core !== false, bold: !!topicItem.bold, trial: topicItem.trial !== false, summer: !!topicItem.summer, examWindow: topicItem.examWindow || '',
-      checklistNote: topicItem.fsmq ? 'FSMQ Additional Maths 6993 · OCR' : (subject === 'chemistry' ? (topicItem.bold ? 'Extension / bold point (also needed for Core if non-bold list)' : 'Core paper only (non-bold) · Extension may include bold points') : (subject === 'physics' ? (topicItem.summer ? 'Summer exams only — not in the January trial' : 'January trial list') : (subject === 'biology' ? ('Edexcel IGCSE Biology 4BI1 · January trial list' + (topicItem.triple ? ' · Triple Award only (B)' : '') + (topicItem.practical ? ' · Core practical' : '')) : (subject === 'geography' ? ('AQA GCSE Geography 8035 · Paper ' + (topicItem.paper || 1) + ' · January trial list' + (topicItem.caseStudy ? ' · Case study' : '') + (topicItem.skills ? ' · Geographical skills' : '')) : (subject === 'english-language' || subject === 'english-literature' ? ((subject === 'english-language' ? 'Edexcel IGCSE English Language A 4EA1' : 'Edexcel IGCSE English Literature 4ET1') + ' · Paper ' + (topicItem.paper || 1) + ' · January trial list' + (topicItem.anthology ? ' · Anthology text' : '')) : '')))))
+      checklistNote: topicItem.fsmq ? 'FSMQ Additional Maths 6993 · OCR' : (topicItem.maths4ma1 ? ('Edexcel IGCSE Mathematics A (4MA1) Higher · Paper 1H / 2H · calculator allowed · January trial list' + (topicItem.rich ? ' · Rich teaching' : '')) : (subject === 'chemistry' ? (topicItem.bold ? 'Extension / bold point (also needed for Core if non-bold list)' : 'Core paper only (non-bold) · Extension may include bold points') : (subject === 'physics' ? (topicItem.summer ? 'Summer exams only — not in the January trial' : 'January trial list') : (subject === 'biology' ? ('Edexcel IGCSE Biology 4BI1 · January trial list' + (topicItem.triple ? ' · Triple Award only (B)' : '') + (topicItem.practical ? ' · Core practical' : '')) : (subject === 'geography' ? ('AQA GCSE Geography 8035 · Paper ' + (topicItem.paper || 1) + ' · January trial list' + (topicItem.caseStudy ? ' · Case study' : '') + (topicItem.skills ? ' · Geographical skills' : '')) : (subject === 'english-language' || subject === 'english-literature' ? ((subject === 'english-language' ? 'Edexcel IGCSE English Language A 4EA1' : 'Edexcel IGCSE English Literature 4ET1') + ' · Paper ' + (topicItem.paper || 1) + ' · January trial list' + (topicItem.anthology ? ' · Anthology text' : '')) : ''))))))
     };
   }
   function makeSpecialBlock(sl, kind, subject, title, resource, note) {

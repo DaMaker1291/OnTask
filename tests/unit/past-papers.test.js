@@ -21,7 +21,7 @@ function fullAnswer(q) {
 }
 
 test('every built-in lesson has 2 to 4 past paper questions, each clearly labelled real or original exam-style', () => {
-  assert.ok(ALL.length >= 1122);
+  assert.ok(ALL.length >= 1250);
   for (const lesson of ALL) {
     const qs = PastPapers.questionsForLesson(lesson);
     assert.ok(qs.length >= 2 && qs.length <= 4, lesson.id + ' should have 2 to 4 past paper questions, got ' + qs.length);

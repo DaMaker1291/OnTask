@@ -413,6 +413,18 @@
       lesson.practicalLabel = str(l.practicalLabel || (l.practical ? 'Core practical' : ''), 80);
     }
     if (typeof l.rich === 'boolean') lesson.rich = l.rich;
+    if (typeof l.mathsCourse === 'boolean') {
+      lesson.mathsCourse = l.mathsCourse;
+      if (l.mathsCourse) {
+        lesson.examBoard = str(l.examBoard || '', 80);
+        lesson.qualification = str(l.qualification || '', 120);
+        lesson.mathsTier = str(l.mathsTier || '', 40);
+        lesson.papersLabel = str(l.papersLabel || '', 80);
+        lesson.higherOnly = l.higherOnly === true;
+        lesson.higherOnlyLabel = str(l.higherOnlyLabel || (l.higherOnly ? 'Higher tier only' : ''), 60);
+        lesson.misconception = str(l.misconception || '', 80);
+      }
+    }
     if (typeof l.paper === 'number' && l.paper >= 1 && l.paper <= 3) {
       lesson.paper = l.paper;
       lesson.paperLabel = str(l.paperLabel || ('Paper ' + l.paper), 40);

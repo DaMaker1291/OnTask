@@ -22,6 +22,83 @@ function esc(v) {
 }
 function attr(v) { return esc(v); }
 function nl2br(v) { return esc(v).replace(/\n/g, '<br>'); }
+/* Round 11: safe maths notation renderer for the 4MA1 Higher course. It handles
+ * Unicode maths plus a small LaTeX-like subset (fractions, column vectors, vector
+ * arrows, square roots, superscripts/subscripts) and always HTML-escapes text. */
+const MATH_SYMBOLS = {
+  times: '×', div: '÷', le: '≤', leq: '≤', ge: '≥', geq: '≥', ne: '≠', neq: '≠', pm: '±', mp: '∓',
+  theta: 'θ', alpha: 'α', beta: 'β', pi: 'π', angle: '∠', degree: '°', circ: '°', triangle: '△',
+  therefore: '∴', Rightarrow: '⇒', rightarrow: '→', to: '→', approx: '≈', infty: '∞', cdot: '·',
+  sin: 'sin', cos: 'cos', tan: 'tan', log: 'log', ln: 'ln', max: 'max', min: 'min'
+};
+function mathHtml(v) {
+  const src = String(v == null ? '' : v);
+  function readGroup(str, j) {
+    if (str[j] !== '{') return null;
+    let depth = 0;
+    for (let k = j; k < str.length; k++) {
+      if (str[k] === '{') depth += 1;
+      else if (str[k] === '}') { depth -= 1; if (depth === 0) return { text: str.slice(j + 1, k), next: k + 1 }; }
+    }
+    return { text: str.slice(j + 1), next: str.length };
+  }
+  function render(str) {
+    let out = '', i = 0;
+    function readArg() {
+      while (i < str.length && /[ \t]/.test(str[i])) i++;
+      if (str[i] === '{') { const g = readGroup(str, i); i = g.next; return g.text; }
+      if (str[i] === '\\') {
+        const mm = /^\\[a-zA-Z]+/.exec(str.slice(i));
+        if (mm) { const t = mm[0]; i += t.length; return t; }
+      }
+      if (i < str.length) return str[i++];
+      return '';
+    }
+    while (i < str.length) {
+      const ch = str[i];
+      if (ch === '\\') {
+        const m = /^[a-zA-Z]+/.exec(str.slice(i + 1));
+        if (!m) { if (i + 1 < str.length) { out += esc(str[i + 1]); i += 2; } else i++; continue; }
+        const cmd = m[0]; i += 1 + cmd.length;
+        if (cmd === 'frac') {
+          const a = readArg(), b = readArg();
+          out += '<span class="m-frac"><span class="m-num">' + render(a) + '</span><span class="m-den">' + render(b) + '</span></span>';
+          continue;
+        }
+        if (cmd === 'colvec') {
+          const a = readArg(), b = readArg();
+          out += '<span class="m-colvec"><span>' + render(a) + '</span><span>' + render(b) + '</span></span>';
+          continue;
+        }
+        if (cmd === 'vec') { const a = readArg(); out += '<span class="m-vec">' + render(a) + '</span>'; continue; }
+        if (cmd === 'sqrt') { const a = readArg(); out += '<span class="m-sqrt">√<span class="m-radicand">' + render(a) + '</span></span>'; continue; }
+        if (cmd === 'text') { const a = readArg(); out += esc(a); continue; }
+        if (cmd === 'left' || cmd === 'right') { while (i < str.length && /[ \t]/.test(str[i])) i++; if (str[i] === '.') i++; continue; }
+        if (MATH_SYMBOLS[cmd]) { out += MATH_SYMBOLS[cmd]; continue; }
+        out += esc('\\' + cmd);
+        continue;
+      }
+      if (ch === '^' || ch === '_') {
+        i++;
+        let arg = '';
+        if (str[i] === '{') { const g = readGroup(str, i); i = g.next; arg = g.text; }
+        else if (str[i] === '\\') {
+          const mm = /^\\([a-zA-Z]+)/.exec(str.slice(i));
+          if (mm) { i += mm[0].length; arg = MATH_SYMBOLS[mm[1]] || mm[1]; }
+          else if (i < str.length) arg = str[i++];
+        } else if (i < str.length) arg = str[i++];
+        if (ch === '^') { if (arg === 'circ' || arg === '°') out += '°'; else out += '<sup>' + render(arg) + '</sup>'; }
+        else out += '<sub>' + render(arg) + '</sub>';
+        continue;
+      }
+      if (ch === '\n') { out += '<br>'; i++; continue; }
+      out += esc(ch); i++;
+    }
+    return out;
+  }
+  return render(src);
+}
+function mathNl2br(v) { return mathHtml(v); }
 function uidShort(list, prefix) { let n = 0; const set = new Set(list || []); while (set.has(prefix + (++n))) {} return prefix + n; }
 function clampNum(n, lo, hi) { return Math.max(lo, Math.min(hi, n)); }
 function startOfDayMs(ms) { const x = new Date(ms); x.setHours(0, 0, 0, 0); return x.getTime(); }
@@ -523,6 +600,10 @@ function lessonMetaBadges(l, card) {
   if (l.caseStudy || l.caseStudyLabel) out += '<span class="' + chip + ' is-case">' + esc(l.caseStudyLabel || (l.caseStudyName ? 'Case study: ' + l.caseStudyName : 'Case study')) + '</span>';
   if (l.skills || l.skillsLabel) out += '<span class="' + chip + ' is-skill">' + esc(l.skillsLabel || 'Geographical skills') + '</span>';
   if (l.englishSubjectLabel || l.englishSubject) out += '<span class="' + chip + ' is-engsubject ' + (String(l.englishSubjectLabel || l.englishSubject) === 'Literature' ? 'is-englit' : 'is-englang') + '">' + esc(l.englishSubjectLabel || l.englishSubject) + '</span>';
+  if (l.mathsCourse) out += '<span class="' + chip + ' is-maths">4MA1 Higher</span>';
+  if (l.papersLabel) out += '<span class="' + chip + ' is-paper">' + esc(l.papersLabel) + '</span>';
+  if (l.higherOnly) out += '<span class="' + chip + ' is-higher">' + esc(l.higherOnlyLabel || 'Higher tier only') + '</span>';
+  if (l.mathsCourse && l.rich) out += '<span class="' + chip + ' is-rich">Rich teaching</span>';
   if (l.specPoint) out += '<span class="' + (card ? 'lesson-card-meta' : 'll-meta-chip') + ' is-spec">' + (card ? 'Spec ' : '') + esc(l.specPoint) + '</span>';
   if (l.difficultyLabel || l.difficulty) out += '<span class="' + (card ? 'lesson-card-meta' : 'll-meta-chip') + ' is-diff">' + esc(l.difficultyLabel || l.difficulty) + '</span>';
   if (l.beyond) out += '<span class="' + (card ? 'lesson-card-meta' : 'll-meta-chip') + ' is-beyond">' + esc(l.beyondNote || 'Beyond 6993') + '</span>';

@@ -74,7 +74,7 @@ function play(e, startInput, startAt, opts) {
 
 test('every built-in, olympiad, GCSE and Spanish lesson is a full session with mixed types, a harder tail and 20 to 30 minutes expected', () => {
   const all = Lesson.allAvailableLessons([]);
-  assert.ok(all.length >= 1122, 'bank should include the general built-ins, the 60-lesson Spanish course, the 107-lesson Physics course, the 114-lesson Chemistry course, the 126-lesson Biology course, the 128-lesson FSMQ course, the 147-lesson Geography course, the 140-lesson English Language and Literature courses and 126 olympiad lessons, got ' + all.length);
+  assert.ok(all.length >= 1250, 'bank should include the general built-ins, the 60-lesson Spanish course, the 107-lesson Physics course, the 114-lesson Chemistry course, the 126-lesson Biology course, the 128-lesson FSMQ course, the 128-lesson Maths 4MA1 Higher course, the 147-lesson Geography course, the 140-lesson English Language and Literature courses and 126 olympiad lessons, got ' + all.length);
   const spanishCourse = all.filter(function (l) { return l.id.indexOf('spanish-course-') === 0; });
   assert.ok(spanishCourse.length >= 50, 'Spanish course should have at least 50 lessons');
   let normal = 0, drills = 0;

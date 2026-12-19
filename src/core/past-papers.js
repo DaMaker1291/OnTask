@@ -176,6 +176,11 @@
       const allHits = topicHit(q, hay, rawHay);
       const weakHits = Math.max(0, allHits - strongHits);
       if (!idHit && strongHits < 1) return;
+      // Round 11: for the 4MA1 Higher course, only explicit lesson-id mappings are used.
+      // Broad topic keywords would attach loosely related questions (for example an
+      // expanding-brackets question to completing the square). Unmapped lessons get
+      // clearly labelled Original exam-style questions instead.
+      if (l.mathsCourse && !idHit) return;
       let score = strongHits * 5 + weakHits + (idHit ? 15 : 0);
       if (l.category === 'fsmq') score += q.subject === 'fsmq' ? 8 : 0;
       scored.push({ q: q, score: score, idHit: idHit, strongHits: strongHits });

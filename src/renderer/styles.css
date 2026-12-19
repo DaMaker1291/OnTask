@@ -1984,3 +1984,63 @@ button.plan-title:hover { color: var(--accent-strong); }
   .ll-done-pp { padding: 10px; }
   .ll-done-pp-list li { align-items: flex-start; }
 }
+
+/* ---------- Round 11: Edexcel IGCSE Maths A (4MA1) Higher notation and rich lessons ---------- */
+.lesson-card-meta.is-maths, .ll-meta-chip.is-maths { background: #e4f1ec; color: #1f5c49; border-color: #b7d7cb; font-weight: 800; }
+.lesson-card-meta.is-higher, .ll-meta-chip.is-higher { background: #fdeee2; color: #8a4214; border-color: #efc6a4; font-weight: 800; }
+.lesson-card-meta.is-rich, .ll-meta-chip.is-rich { background: #f0e9fb; color: #54348c; border-color: #d6c6f0; }
+.lesson-card-meta.is-paper, .ll-meta-chip.is-paper { background: #e7f0fa; color: #24527a; border-color: #bfd4ea; }
+
+.m-frac { display: inline-grid; grid-template-rows: auto auto; vertical-align: middle; text-align: center; margin: 0 .14em; font-size: .92em; line-height: 1.12; max-width: 100%; }
+.m-num { padding: 0 .2em .07em; border-bottom: 1.4px solid currentColor; white-space: nowrap; }
+.m-den { padding: .07em .2em 0; white-space: nowrap; }
+.m-colvec { position: relative; display: inline-grid; vertical-align: middle; margin: 0 .22em; padding: .05em .3em; line-height: 1.18; text-align: center; }
+.m-colvec::before, .m-colvec::after { content: ""; position: absolute; top: 0; bottom: 0; width: .28em; border: 1.5px solid currentColor; }
+.m-colvec::before { left: 0; border-right: 0; border-radius: 3px 0 0 3px; }
+.m-colvec::after { right: 0; border-left: 0; border-radius: 0 3px 3px 0; }
+.m-colvec > span { padding: 0 .1em; white-space: nowrap; }
+.m-vec { position: relative; display: inline-block; font-style: italic; padding-top: .12em; }
+.m-vec::before { content: "→"; position: absolute; top: -.62em; left: 50%; transform: translateX(-50%); font-style: normal; font-size: .66em; line-height: 1; }
+.m-sqrt { display: inline-flex; align-items: stretch; vertical-align: middle; margin: 0 .08em; }
+.m-radicand { border-top: 1.3px solid currentColor; padding: .04em .12em 0 .05em; line-height: 1.15; }
+sup, sub { font-size: .72em; line-height: 0; }
+
+.ll-teach-text, .ll-example, .ll-question-prompt, .ll-choice-text, .ll-reteach, .ll-why, .ll-feedback-sum, .ll-answer-value, .ll-recap-list li span, .pp-context, .pp-prompt, .pp-model, .rich-way, .rich-faded, .rich-faded-step, .rich-teachback, .ll-diagnosis, .ll-recap-list, .ll-points li span { overflow-wrap: anywhere; min-width: 0; }
+.rich-visual, .rich-way-picture { max-width: 100%; min-width: 0; }
+.rich-visual svg, .rich-way svg, .teach-svg { display: block; width: 100%; max-width: 100%; height: auto; }
+.rich-ways { margin: 14px 0; padding: 10px 14px; border: 1px solid #cfe2d9; border-radius: 14px; background: #f7fbf9; max-width: 100%; }
+.rich-ways > summary, .rich-faded > summary { cursor: pointer; font-weight: 700; color: #17352d; font-size: 14px; line-height: 1.35; }
+.rich-way-grid { display: grid; gap: 10px; margin-top: 10px; }
+.rich-way { background: #fff; border: 1px solid #d4e3dc; border-radius: 12px; padding: 10px 12px; }
+.rich-way p { margin: 4px 0 0; font-size: 14.5px; line-height: 1.55; }
+.rich-way .eyebrow { margin: 0 0 4px; }
+.rich-faded { margin: 14px 0; padding: 10px 14px; border: 1px solid #e3d3bb; border-radius: 14px; background: #fffaf2; max-width: 100%; }
+.rich-faded-prompt { margin: 10px 0 6px; font-size: 14.5px; line-height: 1.5; }
+.rich-faded-steps { display: grid; gap: 6px; margin: 8px 0 10px; }
+.rich-faded-step { display: flex; align-items: flex-start; gap: 8px; margin: 0; font-size: 14.5px; line-height: 1.45; }
+.rich-step-num { flex: 0 0 22px; height: 22px; border-radius: 999px; background: #f0dfc5; color: #70471c; font-size: 12px; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; }
+.rich-faded-form { margin-top: 8px; }
+.rich-faded-form .ll-answer-row { flex-wrap: wrap; align-items: stretch; }
+.rich-faded-form .ll-answer-input { flex: 1 1 100%; min-width: 0; width: 100%; }
+.rich-faded-result, .rich-teachback-result { margin-top: 10px; padding: 9px 12px; border-radius: 10px; background: #eef7f3; border: 1px solid #c7dfd4; overflow-wrap: anywhere; }
+.rich-faded-result p, .rich-teachback-result p { margin: 4px 0 0; font-size: 14px; line-height: 1.45; }
+.rich-faded-result .eyebrow, .rich-teachback-result .eyebrow { margin: 0; }
+.rich-faded-result.is-retry, .rich-teachback-result.is-retry { background: #fff6ed; border-color: #f0cfb0; }
+.rich-teachback { margin: 14px 0; padding: 12px 14px; border: 1px solid #cfe2d9; border-radius: 14px; background: #f7fbf9; }
+.rich-teachback-title { margin: 3px 0 5px; font-size: 1.05rem; }
+.rich-teachback-form .ll-actions { margin-top: 8px; }
+.rich-teachback-form .field { margin-bottom: 0; }
+.rich-tb-points { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 4px; }
+.rich-tb-points li { display: flex; align-items: flex-start; gap: 6px; font-size: 13.5px; line-height: 1.4; }
+.ll-diagnosis { margin: 10px 0; padding: 10px 12px; border-left: 4px solid #c47a2b; background: #fff8ef; border-radius: 8px; }
+.ll-diagnosis p { margin: 4px 0 0; font-size: 14.5px; line-height: 1.5; }
+.ll-diagnosis .eyebrow { margin: 0; }
+@media (min-width: 640px) {
+  .rich-way-grid { grid-template-columns: 1fr 1fr; }
+  .rich-way-picture { grid-column: 1 / -1; }
+}
+@media (max-width: 380px) {
+  .m-frac { font-size: .88em; }
+  .rich-ways, .rich-faded, .rich-teachback { padding: 9px 10px; }
+  .rich-faded-form .btn { width: 100%; }
+}
