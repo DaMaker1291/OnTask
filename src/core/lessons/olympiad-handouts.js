@@ -12,6 +12,7 @@
   const META = {};
   Data.HANDOUTS.forEach(function (h) { META[h.id] = h; });
   function src(id) { return META[id] || { sourceTitle: 'handout', url: '', note: '' }; }
+  function srcNote(id) { const h = src(id); return (h.note || '') + (h.aopsUrl ? ' AoPS community thread: ' + h.aopsUrl : ''); }
   function qp(id, text) { return 'OnTask handout-based example (not a past-paper question): ' + text; }
 
   const list = [];
@@ -21,7 +22,7 @@
     id: 'imo-ho-proofwriting', title: 'Proof writing: complete arguments (Evan Chen handout)', subject: 'Mathematics', category: 'maths', level: 'A', track: 'imo', unit: 'imo-handouts', unitTitle: 'Real handout lessons (Evan Chen, Yufei Zhao)',
     topicKey: 'imo proof writing complete arguments structure counterexample quantifiers', keywords: ['imo', 'proof writing', 'evan chen', 'handout', 'logic', 'counterexample', 'quantifier'], estimatedMin: 25,
     summary: 'Use Evan Chen’s proof-writing handout to check what a complete olympiad proof needs: clear claim, hypotheses, every case, and a conclusion that answers the question.',
-    sourceNote: src('imo-ho-proofwriting').note, sourceUrl: src('imo-ho-proofwriting').url, handoutSource: src('imo-ho-proofwriting').sourceTitle,
+    sourceNote: srcNote('imo-ho-proofwriting'), sourceUrl: src('imo-ho-proofwriting').url, handoutSource: src('imo-ho-proofwriting').sourceTitle,
     practicePrefix: 'OnTask handout-based practice (not a past-paper question): ',
     glossary: [
       { term: 'Claim', definition: 'The precise statement you are proving, including all hypotheses and a clear quantifier (for all, there exists).' },
@@ -58,7 +59,7 @@
     id: 'imo-ho-orders', title: 'Orders modulo a prime (Evan Chen handout)', subject: 'Mathematics', category: 'maths', level: 'A', track: 'imo', unit: 'imo-handouts', unitTitle: 'Real handout lessons (Evan Chen, Yufei Zhao)',
     topicKey: 'imo orders modulo prime multiplicative order primitive root', keywords: ['imo', 'number theory', 'order', 'modulo prime', 'evan chen', 'handout', 'fermat'], estimatedMin: 25,
     summary: 'Use Evan Chen’s Orders Modulo a Prime handout to compute multiplicative orders, prove divisibility relations and handle large exponents.',
-    sourceNote: src('imo-ho-orders').note, sourceUrl: src('imo-ho-orders').url, handoutSource: src('imo-ho-orders').sourceTitle,
+    sourceNote: srcNote('imo-ho-orders'), sourceUrl: src('imo-ho-orders').url, handoutSource: src('imo-ho-orders').sourceTitle,
     practicePrefix: 'OnTask handout-based practice (not a past-paper question): ',
     glossary: [
       { term: 'Multiplicative order', definition: 'For a prime p not dividing a, ord_p(a) is the smallest positive k with a^k ≡ 1 (mod p).' },
@@ -95,7 +96,7 @@
     id: 'imo-ho-crt', title: 'Chinese Remainder Theorem (Evan Chen handout)', subject: 'Mathematics', category: 'maths', level: 'A', track: 'imo', unit: 'imo-handouts', unitTitle: 'Real handout lessons (Evan Chen, Yufei Zhao)',
     topicKey: 'imo chinese remainder theorem crt coprime moduli congruences', keywords: ['imo', 'number theory', 'crt', 'chinese remainder theorem', 'evan chen', 'handout', 'congruence'], estimatedMin: 25,
     summary: 'Use Evan Chen’s CRT handout to combine congruences with coprime moduli, construct residue classes and recognise when no solution exists.',
-    sourceNote: src('imo-ho-crt').note, sourceUrl: src('imo-ho-crt').url, handoutSource: src('imo-ho-crt').sourceTitle,
+    sourceNote: srcNote('imo-ho-crt'), sourceUrl: src('imo-ho-crt').url, handoutSource: src('imo-ho-crt').sourceTitle,
     practicePrefix: 'OnTask handout-based practice (not a past-paper question): ',
     glossary: [
       { term: 'Coprime moduli', definition: 'Integers m, n are coprime when gcd(m, n) = 1.' },
@@ -132,7 +133,7 @@
     id: 'imo-ho-ineq', title: 'Olympiad inequalities: AM-GM, Cauchy and SOS (Evan Chen handout)', subject: 'Mathematics', category: 'maths', level: 'A', track: 'imo', unit: 'imo-handouts', unitTitle: 'Real handout lessons (Evan Chen, Yufei Zhao)',
     topicKey: 'imo inequalities amgm cauchy schwarz sos evan chen handout', keywords: ['imo', 'inequalities', 'am-gm', 'cauchy', 'evan chen', 'handout', 'sos'], estimatedMin: 25,
     summary: 'Use Evan Chen’s Olympiad Inequalities handout to pick the right inequality, check equality cases and prove polynomial inequalities via SOS.',
-    sourceNote: src('imo-ho-ineq').note, sourceUrl: src('imo-ho-ineq').url, handoutSource: src('imo-ho-ineq').sourceTitle,
+    sourceNote: srcNote('imo-ho-ineq'), sourceUrl: src('imo-ho-ineq').url, handoutSource: src('imo-ho-ineq').sourceTitle,
     practicePrefix: 'OnTask handout-based practice (not a past-paper question): ',
     glossary: [
       { term: 'AM-GM', definition: 'For nonnegative reals, the arithmetic mean is at least the geometric mean; equality iff all terms are equal.' },
@@ -169,7 +170,7 @@
     id: 'imo-ho-doublecount', title: 'Counting in two ways (Yufei Zhao handout)', subject: 'Mathematics', category: 'maths', level: 'A', track: 'imo', unit: 'imo-handouts', unitTitle: 'Real handout lessons (Evan Chen, Yufei Zhao)',
     topicKey: 'imo double counting two ways combinatorics bijection yufei zhao handout', keywords: ['imo', 'combinatorics', 'double counting', 'two ways', 'yufei zhao', 'handout'], estimatedMin: 25,
     summary: 'Use Yufei Zhao’s Counting in Two Ways handout to choose the right objects to count, compare two counts and turn them into identities or bounds.',
-    sourceNote: src('imo-ho-doublecount').note, sourceUrl: src('imo-ho-doublecount').url, handoutSource: src('imo-ho-doublecount').sourceTitle,
+    sourceNote: srcNote('imo-ho-doublecount'), sourceUrl: src('imo-ho-doublecount').url, handoutSource: src('imo-ho-doublecount').sourceTitle,
     practicePrefix: 'OnTask handout-based practice (not a past-paper question): ',
     glossary: [
       { term: 'Double counting', definition: 'Counting the same set of pairs or incidences in two different ways to equate two expressions.' },
@@ -206,7 +207,7 @@
     id: 'imo-ho-tiling', title: 'Tiling: colouring and weights (Yufei Zhao handout)', subject: 'Mathematics', category: 'maths', level: 'A', track: 'imo', unit: 'imo-handouts', unitTitle: 'Real handout lessons (Evan Chen, Yufei Zhao)',
     topicKey: 'imo tiling colouring weights invariants yufei zhao handout', keywords: ['imo', 'combinatorics', 'tiling', 'colouring', 'weights', 'invariant', 'yufei zhao', 'handout'], estimatedMin: 25,
     summary: 'Use Yufei Zhao’s Tiling: Coloring and Weights handout to prove impossibility with colouring invariants and construct tilings with signed weights.',
-    sourceNote: src('imo-ho-tiling').note, sourceUrl: src('imo-ho-tiling').url, handoutSource: src('imo-ho-tiling').sourceTitle,
+    sourceNote: srcNote('imo-ho-tiling'), sourceUrl: src('imo-ho-tiling').url, handoutSource: src('imo-ho-tiling').sourceTitle,
     practicePrefix: 'OnTask handout-based practice (not a past-paper question): ',
     glossary: [
       { term: 'Colouring invariant', definition: 'A colouring or weighting whose value is preserved (or changes predictably) under each tile, giving an obstruction.' },

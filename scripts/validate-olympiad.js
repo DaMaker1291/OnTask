@@ -25,8 +25,14 @@ check(O.TRACKS.length === 4, 'four olympiad tracks (IMO, IChO, BIO, BBO)');
 check(O.TRACKS.find(t => t.id === 'bbo'), 'BBO track present');
 check(Data.PROBLEMS.length === 24, '24 real IMO Shortlist problems');
 const bands = {};
+let aopsProblems = 0, aopsHandouts = 0;
+const AOPS_PREFIX = 'https://artofproblemsolving.com/community/';
 Data.PROBLEMS.forEach(p => {
   bands[p.band] = (bands[p.band] || 0) + 1;
+  if (p.aopsUrl) {
+    aopsProblems += 1;
+    check(p.aopsUrl.indexOf(AOPS_PREFIX) === 0, p.id + ' AoPS community URL prefix');
+  }
   check(/^https:\/\/www\.imo-official\.org\/problems\/IMO20(23|24)SL\.pdf$/.test(p.url), p.id + ' official shortlist URL');
   check(p.statement && p.answer && p.rubric && p.rubric.length >= 3, p.id + ' statement, answer and rubric');
   check(/^OnTask worked outline \(not the official solution\)/.test(p.model), p.id + ' worked outline clearly not official');
@@ -38,6 +44,13 @@ Data.HANDOUTS.forEach(h => {
   const l = BY[h.id];
   check(l && l.track === 'imo' && l.sourceUrl === h.url, h.id + ' real handout lesson and URL');
   check(/^https:\/\/(web\.evanchen\.cc|yufeizhao\.com)\//.test(h.url), h.id + ' real handout host');
+  check(Boolean(h.aopsUrl), h.id + ' has an AoPS community link');
+  if (h.aopsUrl) {
+    aopsHandouts += 1;
+    check(h.aopsUrl.indexOf(AOPS_PREFIX) === 0, h.id + ' AoPS community URL prefix');
+    check(l && l.sourceNote && l.sourceNote.indexOf(h.aopsUrl) >= 0, h.id + ' lesson source note shows its AoPS link');
+    check(l && l.sourceNote.slice(-h.aopsUrl.length) === h.aopsUrl, h.id + ' AoPS link is at the end of source note');
+  }
 });
 check(Planner.CHECKLISTS.imo.length >= 12 && Data.HANDOUTS.every(h => Planner.CHECKLISTS.imo.some(it => it.lessonId === h.id || it.id === h.id)), 'IMO checklist includes Shortlist and handout topics');
 check(Data.PROBLEMS.length === 24, 'IMO checklist covers all 24 Shortlist problems');
@@ -51,6 +64,10 @@ proofLessons.forEach(l => {
   const r = Tutor.ask('Show me the full solution.', l, { stage: 'question', stepIndex: 0 });
   check(/only give hints/i.test(r.answer) && /will not show the full solution upfront/i.test(r.answer), l.id + ' Ask gives hints only, no full solution upfront');
   check(!Lesson.normalizeText(r.answer).includes(Lesson.normalizeText(qs(l)[0].model).slice(0, 60)), l.id + ' Ask does not leak the worked proof');
+});
+Data.PROBLEMS.forEach(p => {
+  if (!p.aopsUrl) return;
+  check(proofLessons.some(l => qs(l).some(q => q.prompt.indexOf(p.aopsUrl) >= 0)), p.id + ' proof prompt shows its AoPS link');
 });
 
 const uk = ALL.filter(l => /^ukcho-r1-/.test(l.id));
@@ -99,5 +116,6 @@ const plan2 = Planner.buildPlan({ now: NOW, evidence: [ev] });
 check(plan2.olympiadRoadmap.reviewQueue.length === 1 && plan2.olympiadRoadmap.sessions.some(s => s.at >= NOW && s.spacedReview && s.reviewQueue && s.reviewQueue.length === 1), 'missed rubric row saved and returned in spaced review');
 
 console.log('Olympiad depth validation passed: ' + checks + ' checks');
+console.log('AoPS community links: ' + aopsProblems + '/24 confirmed Shortlist problems, ' + aopsHandouts + '/6 handouts.');
 console.log('Real sources: 24 IMO Shortlist problems (2023/2024 official PDFs, 4 per P1–P6), 6 Evan Chen/Yufei Zhao handouts, 20 UKChO 2024 Round 1 parts (official RSC mark scheme), 32 official BBO sample questions Q1–Q32 (official answer key).');
 console.log('Roadmap: ' + rm.totalHours + ' planned hours, ' + rm.totalSessions + ' sessions, ' + rm.startsOn + ' to ' + rm.endsOn + ', all before BMO2 2028-01-25.');

@@ -172,10 +172,12 @@
       topic('sp-vocab-wow', "Vocabulary deck: Spanish GCSE 'WOW' Phrases", 'spanish-vocab-wow'),
       topic('sp-vocab-environment', 'Vocabulary deck: Environment (06 Environment SB01-06)', 'spanish-vocab-environment'),
       topic('sp-vocab-time', 'Vocabulary deck: Time Expressions', 'spanish-vocab-time'),
+      topic('sp-vocab-e1', 'Vocabulary deck: Special Occasions', 'spanish-vocab-e1'),
       topic('sp-vocab-e2', 'Vocabulary deck: Hobbies, Interests, Sports & Exercise', 'spanish-vocab-e2'),
       topic('sp-vocab-e3', 'Vocabulary deck: Shopping & Money Matters', 'spanish-vocab-e3'),
       topic('sp-vocab-e4', 'Vocabulary deck: Accidents, Injuries, Common Ailments & Health Issues', 'spanish-vocab-e4'),
       topic('sp-vocab-e5', 'Vocabulary deck: Food & Drink', 'spanish-vocab-e5'),
+      topic('sp-vocab-d2', 'Vocabulary deck: Weather & Climate', 'spanish-vocab-d2'),
       topic('sp-vocab-d3', 'Vocabulary deck: Travel & Transport', 'spanish-vocab-d3'),
       topic('sp-vocab-c1', 'Vocabulary deck: House & Home', 'spanish-vocab-c1'),
       topic('sp-vocab-c2', 'Vocabulary deck: Daily Routines & Helping at Home', 'spanish-vocab-c2'),
@@ -183,6 +185,8 @@
       topic('sp-vocab-c4', 'Vocabulary deck: Relationships with Family & Friends', 'spanish-vocab-c4'),
       topic('sp-vocab-c5', 'Vocabulary deck: Childhood', 'spanish-vocab-c5'),
       topic('sp-vocab-b1', 'Vocabulary deck: School Life & Routine', 'spanish-vocab-b1'),
+      topic('sp-vocab-b2', 'Vocabulary deck: School Rules & Pressures', 'spanish-vocab-b2'),
+      topic('sp-vocab-b4', 'Vocabulary deck: Work, Careers & Volunteering', 'spanish-vocab-b4'),
       topic('sp-vocab-b5', 'Vocabulary deck: Future Plans', 'spanish-vocab-b5')
     ],
     'english-language': [

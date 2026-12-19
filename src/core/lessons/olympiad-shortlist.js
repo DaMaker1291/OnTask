@@ -21,7 +21,8 @@
   Data.PROBLEMS.forEach(function (p) { (byBand[p.band] = byBand[p.band] || []).push(p); });
 
   function proofQuestion(p) {
-    const prompt = 'Source: ' + p.sourceLabel + ' — official statement and official solution: ' + p.url + '\n\n' +
+    const prompt = 'Source: ' + p.sourceLabel + ' — official statement and official solution: ' + p.url +
+      (p.aopsUrl ? ' — AoPS community thread: ' + p.aopsUrl : '') + '\n\n' +
       p.statement + '\n\nProof cycle: try this for 40–60% of your time before asking for any help. Write the full proof on the whiteboard. The rubric rows below are OnTask’s own, not the official mark scheme.';
     return written(prompt, p.rubric, 3, p.model, p.model, p.reteach, p.hints[0] || 'Start by listing the definitions and one small case.');
   }
@@ -29,8 +30,8 @@
   function proofStep(p) {
     return {
       title: p.sourceLabel + ' · ' + p.band + ' band · ' + p.area,
-      teach: 'Proof cycle. Spend 40–60% of this problem’s time trying it before opening a hint: write down definitions, test one small case, and look for a structural relation. When ready, write the complete proof on the whiteboard. OnTask marks it against the written rubric below; missed rubric rows are saved and shown again later. Source: ' + p.sourceLabel + ' (' + p.url + '). The linked official PDF includes the official solution; the OnTask worked outline is our own, not the official solution.',
-      example: 'Source record: ' + p.sourceLabel + ' · proposer: ' + p.proposer + ' · official PDF: ' + p.url + ' · ' + p.officialNote,
+      teach: 'Proof cycle. Spend 40–60% of this problem’s time trying it before opening a hint: write down definitions, test one small case, and look for a structural relation. When ready, write the complete proof on the whiteboard. OnTask marks it against the written rubric below; missed rubric rows are saved and shown again later. Source: ' + p.sourceLabel + ' (' + p.url + ')' + (p.aopsUrl ? ' · AoPS community thread: ' + p.aopsUrl : '') + '. The linked official PDF includes the official solution; the OnTask worked outline is our own, not the official solution.',
+      example: 'Source record: ' + p.sourceLabel + ' · proposer: ' + p.proposer + ' · official PDF: ' + p.url + (p.aopsUrl ? ' · AoPS community thread: ' + p.aopsUrl : '') + ' · ' + p.officialNote,
       question: proofQuestion(p)
     };
   }

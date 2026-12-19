@@ -1150,7 +1150,7 @@ async function main() {
       await waitText(page, 'Lesson library');
       await waitText(page, '150 olympiad lessons');
       const libCards = await page.locator('.lesson-card').count();
-      assert.equal(libCards, 1380, 'general library should exclude the 150 olympiad lessons and include the Spanish (76, 60 core + 16 Quizlet vocabulary decks), Physics (107), Chemistry (114), Biology (126), FSMQ (128), Geography (147), English (140), Maths (128), Computer Science (128) and Design and Technology (112) courses (174 + 76 + 107 + 114 + 126 + 128 + 147 + 140 + 128 + 128 + 112 = 1380), got ' + libCards);
+      assert.equal(libCards, 1384, 'general library should exclude the 150 olympiad lessons and include the Spanish (80, 60 core + 20 Quizlet vocabulary decks), Physics (107), Chemistry (114), Biology (126), FSMQ (128), Geography (147), English (140), Maths (128), Computer Science (128) and Design and Technology (112) courses (174 + 80 + 107 + 114 + 126 + 128 + 147 + 140 + 128 + 128 + 112 = 1384), got ' + libCards);
       await fill(page, '#lesson-topic', 'IMO modular arithmetic');
       await page.waitForSelector('.lesson-results .lesson-card', { timeout: 8000 });
       const resultBadges = await page.locator('.lesson-results .lesson-card-source.is-olympiad').allInnerTexts();
@@ -1633,7 +1633,7 @@ async function main() {
       await waitText(sciPage, 'An Inspector Calls');
       await click(sciPage, '[data-action="go"][data-view="lessons"]');
       await waitText(sciPage, 'Lesson library');
-      await waitText(sciPage, '1380 built-in lessons work offline');
+      await waitText(sciPage, '1384 built-in lessons work offline');
       await sciPage.selectOption('.lesson-subject-select', 'physics');
       await sciPage.waitForSelector('.lesson-card[data-lesson-id="physics-course-slg-specific-heat-capacity"]', { timeout: 10000 });
       assert.equal(await sciPage.locator('.lesson-card[data-lesson-id^="physics-course-"]').count(), 107, 'Physics filter shows all 107 course lessons');
@@ -1695,7 +1695,7 @@ async function main() {
       await waitText(bioPage, 'An Inspector Calls');
       await click(bioPage, '[data-action="go"][data-view="lessons"]');
       await waitText(bioPage, 'Lesson library');
-      await waitText(bioPage, '1380 built-in lessons work offline');
+      await waitText(bioPage, '1384 built-in lessons work offline');
       await bioPage.selectOption('.lesson-subject-select', 'biology');
       await bioPage.waitForSelector('.lesson-card[data-lesson-id="biology-course-hydrogencarbonate-practical"]', { timeout: 10000 });
       assert.equal(await bioPage.locator('.lesson-card[data-lesson-id^="biology-course-"]').count(), 126, 'Biology filter shows all 126 course lessons');
@@ -1765,7 +1765,7 @@ async function main() {
       await waitText(geoPage, 'An Inspector Calls');
       await click(geoPage, '[data-action="go"][data-view="lessons"]');
       await waitText(geoPage, 'Lesson library');
-      await waitText(geoPage, '1380 built-in lessons work offline');
+      await waitText(geoPage, '1384 built-in lessons work offline');
       await geoPage.selectOption('.lesson-subject-select', 'geography');
       await geoPage.waitForSelector('.lesson-card[data-lesson-id="geography-course-chile-earthquake-case-study"]', { timeout: 10000 });
       assert.equal(await geoPage.locator('.lesson-card[data-lesson-id^="geography-course-"]').count(), 147, 'Geography filter shows all 147 course lessons');
@@ -1838,7 +1838,7 @@ async function main() {
       await waitText(engPage, 'An Inspector Calls');
       await click(engPage, '[data-action="go"][data-view="lessons"]');
       await waitText(engPage, 'Lesson library');
-      await waitText(engPage, '1380 built-in lessons work offline');
+      await waitText(engPage, '1384 built-in lessons work offline');
       await engPage.selectOption('.lesson-subject-select', 'english-language');
       await engPage.waitForSelector('.lesson-card[data-lesson-id="english-language-course-lang-p1-anthology-dangers-single-story"]', { timeout: 10000 });
       assert.equal(await engPage.locator('.lesson-card[data-lesson-id^="english-language-course-"]').count(), 56, 'English Language filter shows all 56 course lessons');
@@ -1928,7 +1928,7 @@ async function main() {
       await waitText(fPage, 'An Inspector Calls');
       await click(fPage, '[data-action="go"][data-view="lessons"]');
       await waitText(fPage, 'Lesson library');
-      await waitText(fPage, '1380 built-in lessons work offline');
+      await waitText(fPage, '1384 built-in lessons work offline');
       await waitText(fPage, 'across 18 subjects plus FSMQ Additional Maths');
       await fPage.selectOption('.lesson-subject-select', 'fsmq');
       await fPage.waitForSelector('.lesson-card[data-lesson-id="fsmq-algebra-notation"]', { timeout: 10000 });
@@ -1986,7 +1986,7 @@ async function main() {
       await waitText(mPage, 'An Inspector Calls');
       await click(mPage, '[data-action="go"][data-view="lessons"]');
       await waitText(mPage, 'Lesson library');
-      await waitText(mPage, '1380 built-in lessons work offline');
+      await waitText(mPage, '1384 built-in lessons work offline');
       await mPage.selectOption('.lesson-subject-select', 'maths');
       await mPage.waitForSelector('.lesson-card[data-lesson-id="maths4ma1-differentiation-powers"]', { timeout: 10000 });
       assert.equal(await mPage.locator('.lesson-card[data-lesson-id^="maths4ma1-"]').count(), 128, 'Maths filter shows all 128 4MA1 Higher lessons');
@@ -2176,7 +2176,7 @@ async function main() {
       await waitText(cPage, 'An Inspector Calls');
       await click(cPage, '[data-action="go"][data-view="lessons"]');
       await waitText(cPage, 'Lesson library');
-      await waitText(cPage, '1380 built-in lessons work offline');
+      await waitText(cPage, '1384 built-in lessons work offline');
       await cPage.selectOption('.lesson-subject-select', 'computer-science');
       await cPage.waitForSelector('.lesson-card[data-lesson-id="cs8525-binary-search"]', { timeout: 10000 });
       assert.equal(await cPage.locator('.lesson-card[data-lesson-id^="cs8525-"]').count(), 128, 'CS filter shows all 128 AQA 8525 lessons');
@@ -2381,7 +2381,7 @@ async function main() {
       await waitText(dPage, 'An Inspector Calls');
       await click(dPage, '[data-action="go"][data-view="lessons"]');
       await waitText(dPage, 'Lesson library');
-      await waitText(dPage, '1380 built-in lessons work offline');
+      await waitText(dPage, '1384 built-in lessons work offline');
       await dPage.selectOption('.lesson-subject-select', 'design-technology');
       await dPage.waitForSelector('.lesson-card[data-lesson-id="dt8552-tolerances"]', { timeout: 10000 });
       assert.equal(await dPage.locator('.lesson-card[data-lesson-id^="dt8552-"]').count(), 112, 'DT filter shows all 112 AQA 8552 lessons');
@@ -2827,7 +2827,7 @@ async function main() {
     try {
       await vPage.waitForSelector('.app-shell');
       await click(vPage, '[data-action="go"][data-view="lessons"]');
-      await waitText(vPage, '1380 built-in lessons work offline');
+      await waitText(vPage, '1384 built-in lessons work offline');
       await fill(vPage, '#lesson-topic', 'Minimum Core Vocabulary');
       await vPage.waitForSelector('.lesson-results .lesson-card', { timeout: 8000 });
       const card = vPage.locator('.lesson-results .lesson-card').filter({ hasText: /Minimum Core Vocabulary/i }).first();

@@ -17,12 +17,32 @@
     2024: 'https://www.imo-official.org/problems/IMO2024SL.pdf'
   };
 
+  // Round 17: only AoPS threads that were checked to contain the exact
+  // Shortlist problem. The other 10 problems have no confirmed link yet.
+  const AOPS = {
+    'sl-2024-n1': 'https://artofproblemsolving.com/community/c6h3610447p35340920',
+    'sl-2024-a2': 'https://artofproblemsolving.com/community/c6h3610446',
+    'sl-2024-a4': 'https://artofproblemsolving.com/community/c6h3610435p35340902',
+    'sl-2024-c1': 'https://artofproblemsolving.com/community/c6h3610442',
+    'sl-2024-c3': 'https://artofproblemsolving.com/community/c6h3610441p35340911',
+    'sl-2024-c5': 'https://artofproblemsolving.com/community/c6h3610469',
+    'sl-2023-n1': 'https://artofproblemsolving.com/community/p28097575',
+    'sl-2023-a1': 'https://artofproblemsolving.com/community/c6h3359728p31218381',
+    'sl-2023-a4': 'https://artofproblemsolving.com/community/c6h3359742',
+    'sl-2023-a6': 'https://artofproblemsolving.com/community/p28097600',
+    'sl-2023-c1': 'https://artofproblemsolving.com/community/c6h3359749',
+    'sl-2023-c2': 'https://artofproblemsolving.com/community/c6h3359755',
+    'sl-2023-c3': 'https://artofproblemsolving.com/community/c6h3107350p28104367',
+    'sl-2023-g1': 'https://artofproblemsolving.com/community/c6h3359760'
+  };
+
   function p(o) {
     return {
       id: o.id, year: o.year, code: o.code, proposer: o.proposer, band: o.band, area: o.area,
       statement: o.statement, answer: o.answer,
       sourceLabel: 'IMO ' + o.year + ' Shortlist ' + o.code + ' (' + o.proposer + ')',
       url: PDFS[o.year],
+      aopsUrl: AOPS[o.id] || '',
       hints: o.hints || [],
       rubric: o.rubric || [],
       model: o.model || '',
@@ -433,31 +453,37 @@
     {
       id: 'imo-ho-proofwriting', title: 'Proof writing: complete arguments', sourceTitle: 'Evan Chen, English (proof-writing handout)',
       url: 'https://web.evanchen.cc/handouts/english/english.pdf',
+      aopsUrl: 'https://artofproblemsolving.com/community/c6h3865894',
       note: 'Based on Evan Chen’s proof-writing handout “English”. Examples and questions are OnTask examples, not past-paper problems.'
     },
     {
       id: 'imo-ho-orders', title: 'Orders modulo a prime', sourceTitle: 'Evan Chen, Orders Modulo a Prime',
       url: 'https://web.evanchen.cc/handouts/ORPR/ORPR.pdf',
+      aopsUrl: 'https://artofproblemsolving.com/community/c1157h990721',
       note: 'Based on Evan Chen’s handout “Orders Modulo a Prime”. Examples and questions are OnTask examples, not past-paper problems.'
     },
     {
       id: 'imo-ho-crt', title: 'Chinese Remainder Theorem', sourceTitle: 'Evan Chen, The Chinese Remainder Theorem',
       url: 'https://web.evanchen.cc/handouts/CRT/CRT.pdf',
+      aopsUrl: 'https://artofproblemsolving.com/community/c438464h1466526',
       note: 'Based on Evan Chen’s handout “The Chinese Remainder Theorem”. Examples and questions are OnTask examples, not past-paper problems.'
     },
     {
       id: 'imo-ho-ineq', title: 'Olympiad inequalities: AM-GM, Cauchy and SOS', sourceTitle: 'Evan Chen, Olympiad Inequalities',
       url: 'https://web.evanchen.cc/handouts/Ineq/en.pdf',
+      aopsUrl: 'https://artofproblemsolving.com/community/c345698h1342230',
       note: 'Based on Evan Chen’s handout “Olympiad Inequalities”. Examples and questions are OnTask examples, not past-paper problems.'
     },
     {
       id: 'imo-ho-doublecount', title: 'Counting in two ways', sourceTitle: 'Yufei Zhao, Counting in Two Ways',
       url: 'https://yufeizhao.com/olympiad/doublecounting_mop.pdf',
+      aopsUrl: 'https://artofproblemsolving.com/community/c474725h1471295',
       note: 'Based on Yufei Zhao’s handout “Counting in Two Ways”. Examples and questions are OnTask examples, not past-paper problems.'
     },
     {
       id: 'imo-ho-tiling', title: 'Tiling: colouring and weights', sourceTitle: 'Yufei Zhao, Tiling: Coloring and Weights',
       url: 'https://yufeizhao.com/olympiad/tiling.pdf',
+      aopsUrl: 'https://artofproblemsolving.com/community/c2032h1011896',
       note: 'Based on Yufei Zhao’s handout “Tiling: Coloring and Weights”. Examples and questions are OnTask examples, not past-paper problems.'
     }
   ];
