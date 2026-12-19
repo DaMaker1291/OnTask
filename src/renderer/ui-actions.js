@@ -521,6 +521,10 @@ function lessonQuestionHtml(q, isFinal, tries, isMaths, isCs) {
   }
   return '<div class="field"><label for="lesson-answer">Your answer</label><input class="input ll-answer-input" id="lesson-answer" name="answer" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="Type your answer"' + autofocus + ' required><p class="form-hint">Spelling matters for key words. Check the worked example if you are unsure.</p></div>';
 }
+function plainSourceHtml(v) {
+  const L = window.OnTaskLesson;
+  return (L && typeof L.sourceTextHtml === 'function') ? L.sourceTextHtml(v) : nl2br(v);
+}
 function lessonPointsHtml(fb, isMaths, isCs) {
   const hit = fb.pointsHit || [];
   const missed = fb.pointsMissed || [];
@@ -536,26 +540,27 @@ function lessonFeedbackHtml(lesson, view, session, isFinal) {
   const me = v => isCs ? csHtml(v) : (isMaths ? mathHtml(v) : esc(v));
   const mh = v => isCs ? csNl2br(v) : (isMaths ? mathNl2br(v) : nl2br(v));
   const nextLabel = isFinal ? 'See my summary' : (fb.correct || fb.revealed ? 'Next step' : 'Try the question again');
+  const matchNote = q && q.type === 'written' && (q.keyPoints || []).length ? '<p class="ll-mark-note" data-mark-note>Marking is key-point matching. It can miss nuance; it is not examiner-level marking.</p>' : '';
   const diagHtml = fb.diagnosis ? '<div class="ll-diagnosis" data-misconception="' + attr(fb.misconceptionId || '') + '"><p class="eyebrow">' + icon('target', 14) + ' Misconception check</p><p>' + mh(fb.diagnosis) + '</p></div>' : '';
   if (fb.correct) {
     return '<section class="ll-card ll-feedback is-correct" aria-labelledby="ll-feedback-title"><div class="ll-feedback-mark">' + icon('check', 30) + '</div><p class="eyebrow">' + (isFinal ? 'Final check' : 'Marked') + ' · correct</p><h1 class="ll-heading" id="ll-feedback-title">' + (fb.firstTry ? 'Right first time.' : 'That is it.') + '</h1>' +
       (fb.summary && fb.summary !== 'Correct.' ? '<p class="ll-feedback-sum">' + esc(fb.summary) + '</p>' : '') +
       (fb.skippedAhead ? '<p class="ll-adaptive-note" role="note">' + icon('spark', 14) + ' You got this right first try, so OnTask skips ahead to the next question.</p>' : '') +
-      '<div class="ll-why"><p class="eyebrow">Why this is right</p><p>' + mh(fb.why || '') + '</p></div>' + lessonPointsHtml(fb, isMaths, isCs) +
+      '<div class="ll-why"><p class="eyebrow">Why this is right</p><p>' + mh(fb.why || '') + '</p></div>' + lessonPointsHtml(fb, isMaths, isCs) + matchNote +
       '<div class="ll-actions"><button type="button" class="btn btn-primary btn-lg" data-action="lessonAdvance" data-autofocus>' + esc(nextLabel) + ' ' + icon('arrowRight', 18) + '</button></div></section>';
   }
   if (fb.revealed) {
     return '<section class="ll-card ll-feedback is-reveal" aria-labelledby="ll-feedback-title"><div class="ll-feedback-mark">' + icon('book', 28) + '</div><p class="eyebrow">' + (isFinal ? 'Final check' : 'Marked') + ' · answer shown</p><h1 class="ll-heading" id="ll-feedback-title">Here is the answer and why it works.</h1>' +
       (diagHtml) +
       '<div class="ll-answer-box"><p class="eyebrow">Answer</p><p class="ll-answer-value">' + mh(fb.expected || '') + '</p></div>' +
-      '<div class="ll-why"><p class="eyebrow">Why</p><p>' + mh(fb.why || '') + '</p></div>' + lessonPointsHtml(fb, isMaths, isCs) +
+      '<div class="ll-why"><p class="eyebrow">Why</p><p>' + mh(fb.why || '') + '</p></div>' + lessonPointsHtml(fb, isMaths, isCs) + matchNote +
       '<div class="ll-reteach"><p class="eyebrow">Remember this</p><p>' + mh(fb.reteach || q.reteach || '') + '</p></div>' +
       '<div class="ll-actions"><button type="button" class="btn btn-primary btn-lg" data-action="lessonAdvance" data-autofocus>' + esc(nextLabel) + ' ' + icon('arrowRight', 18) + '</button></div></section>';
   }
   return '<section class="ll-card ll-feedback is-wrong" aria-labelledby="ll-feedback-title"><div class="ll-feedback-mark">' + icon('rotate', 28) + '</div><p class="eyebrow">' + (isFinal ? 'Final check' : 'Marked') + ' · not quite</p><h1 class="ll-heading" id="ll-feedback-title">Not quite yet. Let us look at it another way.</h1>' +
     (fb.summary ? '<p class="ll-feedback-sum">' + esc(fb.summary) + (fb.nearMiss ? ' You are very close — check the spelling.' : '') + '</p>' : '') +
     diagHtml +
-    '<div class="ll-reteach"><p class="eyebrow">Try this way</p><p>' + mh(fb.reteach || q.reteach || '') + '</p></div>' +
+    '<div class="ll-reteach"><p class="eyebrow">Try this way</p><p>' + mh(fb.reteach || q.reteach || '') + '</p></div>' + matchNote +
     '<p class="form-hint">' + (fb.goBackToTeach ? 'OnTask takes you back to the explanation before you try again.' : fb.retryNext ? 'OnTask will give you an easier step next.' : 'You have another try. The answer is not shown yet. Use the re-teach above.') + '</p>' +
     '<div class="ll-actions"><button type="button" class="btn btn-primary btn-lg" data-action="lessonAdvance" data-autofocus>' + me(nextLabel) + ' ' + icon('rotate', 18) + '</button></div></section>';
 }
@@ -669,7 +674,8 @@ function whiteboardDynamicHtml() {
     const pts = (rec.points || []).map(p => '<li class="' + (p.earned ? 'is-earned' : 'is-missed') + '">' + (p.earned ? icon('check', 14) : icon('x', 14)) + '<span>' + esc(p.label) + '</span><span class="wb-point-mark">' + (p.earned ? 'earned' : 'missing') + (p.marks ? ' · ' + p.marks : '') + '</span></li>').join('');
     const missing = (rec.missingPoints && rec.missingPoints.length) ? '<div class="wb-missing"><h4>Missing mark-scheme points</h4><ul>' + rec.missingPoints.map(m => '<li>' + esc(m) + '</li>').join('') + '</ul></div>' : '';
     const teach = (rec.missingPoints && rec.missingPoints.length) ? '<div class="wb-teach"><p class="eyebrow">' + icon('book', 14) + ' Teach the missing points</p><ul>' + rec.missingPoints.map(m => '<li><strong>' + esc(m) + '</strong><span>Include this point clearly in a full-mark answer.</span></li>').join('') + '</ul>' + (rec.model ? '<p class="wb-model"><strong>Model answer:</strong> ' + nl2br(rec.model) + '</p>' : '') + (rec.reteach ? '<p class="wb-reteach">' + nl2br(rec.reteach) + '</p>' : '') + '<button type="button" class="btn btn-primary btn-lg" data-action="whiteboardRetry">' + icon('rotate', 17) + ' Try this question again</button></div>' : '<p class="wb-full-marks">' + icon('spark', 15) + ' Every mark-scheme point earned.</p>';
-    result = '<div class="wb-result" data-wb-result><div class="wb-result-head"><p class="eyebrow">' + icon('check', 15) + ' Marked against the mark scheme</p><h3 class="wb-result-score">' + (rec.awarded || 0) + ' / ' + (rec.total || 0) + ' marks</h3>' + (rec.sourceLabel ? '<p class="wb-result-source">' + esc(rec.sourceLabel) + (rec.real ? ' · Real past paper' : ' · Original exam-style') + '</p>' : '') + '<p class="wb-result-sum">' + esc(rec.summary || '') + '</p></div>' + (pts ? '<ul class="wb-points">' + pts + '</ul>' : '') + missing + (rec.why ? '<p class="wb-feedback">' + nl2br(rec.why) + '</p>' : '') + teach + '<div class="wb-result-actions"><button type="button" class="btn btn-secondary" data-action="whiteboardClose">Close whiteboard</button></div><p class="wb-result-method">' + esc(whiteboardMethodLine(rec)) + '</p></div>';
+    const markNote = (rec.points && rec.points.length) ? '<p class="wb-mark-note" data-mark-note>Marking is key-point matching. It can miss nuance; it is not examiner-level marking.</p>' : '';
+    result = '<div class="wb-result" data-wb-result><div class="wb-result-head"><p class="eyebrow">' + icon('check', 15) + ' Marked against the mark scheme</p><h3 class="wb-result-score">' + (rec.awarded || 0) + ' / ' + (rec.total || 0) + ' marks</h3>' + (rec.sourceLabel ? '<p class="wb-result-source">' + esc(rec.sourceLabel) + (rec.real ? ' · Real past paper' : ' · Original exam-style') + '</p>' : '') + '<p class="wb-result-sum">' + esc(rec.summary || '') + '</p></div>' + (pts ? '<ul class="wb-points">' + pts + '</ul>' : '') + missing + (rec.why ? '<p class="wb-feedback">' + nl2br(rec.why) + '</p>' : '') + teach + markNote + '<div class="wb-result-actions"><button type="button" class="btn btn-secondary" data-action="whiteboardClose">Close whiteboard</button></div><p class="wb-result-method">' + esc(whiteboardMethodLine(rec)) + '</p></div>';
   }
   let form = '';
   if (((wb.ink && wb.ink.image && o && (o.status === 'done' || o.status === 'error')) || wb.typeInstead) && !rec) {
@@ -894,8 +900,8 @@ function lessonLockHtml() {
       '<p class="eyebrow">' + icon('book', 15) + ' Question ' + num + ' of ' + total + ' · ' + (view.reteachFirst ? 'Re-teach' : 'Learn') + (step.hard ? ' · harder' : '') + '</p>' +
       '<h1 class="ll-heading" id="ll-heading">' + esc(step.title) + '</h1>' +
       (!view.reteachFirst && view.reminder ? '<div class="ll-reteach ll-inline-reteach"><p class="eyebrow">' + icon('rotate', 15) + ' Go back to the explanation</p><p>' + ((lesson.csCourse || lesson.dtCourse) ? csNl2br(view.reminder) : (lesson.mathsCourse ? mathNl2br(view.reminder) : nl2br(view.reminder))) + '</p></div>' : '') +
-      '<p class="ll-teach-text">' + ((lesson.csCourse || lesson.dtCourse) ? csNl2br(step.teach) : (lesson.mathsCourse ? mathNl2br(step.teach) : nl2br(step.teach))) + '</p>' +
-      (step.example ? '<div class="ll-example"><p class="eyebrow">' + icon('spark', 15) + ' Worked example</p><p>' + ((lesson.csCourse || lesson.dtCourse) ? csNl2br(step.example) : (lesson.mathsCourse ? mathNl2br(step.example) : nl2br(step.example))) + '</p></div>' : '') +
+      '<p class="ll-teach-text">' + ((lesson.csCourse || lesson.dtCourse) ? csNl2br(step.teach) : (lesson.mathsCourse ? mathNl2br(step.teach) : plainSourceHtml(step.teach))) + '</p>' +
+      (step.example ? '<div class="ll-example"><p class="eyebrow">' + icon('spark', 15) + ' Worked example</p><p>' + ((lesson.csCourse || lesson.dtCourse) ? csNl2br(step.example) : (lesson.mathsCourse ? mathNl2br(step.example) : plainSourceHtml(step.example))) + '</p></div>' : '') +
       ((lesson.mathsCourse || lesson.csCourse || lesson.dtCourse) && lesson.rich ? richStepExtrasHtml(lesson, step, session) : '') +
       (view.levelNote ? '<p class="ll-level-note">' + icon('spark', 14) + esc(view.levelNote) + '</p>' : '') +
       '<div class="ll-actions"><button type="button" class="btn btn-primary btn-lg" data-action="lessonAdvance" data-autofocus>Try a question ' + icon('arrowRight', 18) + '</button></div></section>';
@@ -905,14 +911,14 @@ function lessonLockHtml() {
       '<p class="eyebrow">' + icon('target', 15) + ' Question ' + num + ' of ' + total + ' · ' + (isFinal ? 'Final check' : (view.tries > 0 ? 'Try again' : 'Try it')) + (view.hard || q.hard ? ' · harder' : '') + (view.tries > 0 ? ' · attempt ' + (view.tries + 1) + ' of ' + view.maxTries : '') + '</p>' +
       '<h1 class="ll-heading" id="ll-heading">' + (isFinal ? 'Final check: show what you know.' : esc(step.title)) + '</h1>' +
       (view.reminder && view.tries > 0 ? '<div class="ll-reteach ll-inline-reteach"><p class="eyebrow">' + icon('rotate', 15) + ' Let us try it a different way</p><p>' + ((lesson.csCourse || lesson.dtCourse) ? csNl2br(view.reminder) : (lesson.mathsCourse ? mathNl2br(view.reminder) : nl2br(view.reminder))) + '</p></div>' : '') +
-      '<div class="ll-question-prompt">' + ((lesson.csCourse || lesson.dtCourse) ? csNl2br(q.prompt) : (lesson.mathsCourse ? mathNl2br(q.prompt) : nl2br(q.prompt))) + '</div>' +
+      '<div class="ll-question-prompt">' + ((lesson.csCourse || lesson.dtCourse) ? csNl2br(q.prompt) : (lesson.mathsCourse ? mathNl2br(q.prompt) : plainSourceHtml(q.prompt))) + '</div>' +
       '<form class="ll-answer-form" data-form="lessonAnswer" novalidate>' + lessonQuestionHtml(q, isFinal, view.tries, !!lesson.mathsCourse, !!(lesson.csCourse || lesson.dtCourse)) +
       '<p class="form-error" role="alert" hidden></p><div class="ll-actions"><button type="submit" class="btn btn-primary btn-lg">' + (isFinal ? 'Check final answer' : 'Check answer') + ' ' + icon('arrowRight', 18) + '</button><button type="button" class="btn btn-secondary btn-lg wb-open-btn" data-action="whiteboardOpen">' + icon('book', 17) + ' Write your answer</button><span class="form-hint">OnTask marks your answer. There is no “I got it right” button.</span></div></form></section>';
   } else if ((stage === 'feedback' || stage === 'finalFeedback') && view.lastFeedback) {
     section = lessonFeedbackHtml(lesson, view, session, isFinal);
   } else if (stage === 'recap') {
     section = '<section class="ll-card ll-recap" aria-labelledby="ll-heading"><p class="eyebrow">' + icon('spark', 15) + ' Question ' + num + ' of ' + total + ' · Recap</p><h1 class="ll-heading" id="ll-heading">Let us bring it together.</h1><p class="ll-teach-text">Read each point once more before the final check. This is where it clicks.</p>' +
-      '<ul class="ll-recap-list">' + ((lesson.recap && lesson.recap.points) || []).map(p => '<li>' + icon('check', 16) + '<span>' + ((lesson.mathsCourse || lesson.csCourse) ? (lesson.csCourse ? csHtml(p) : mathHtml(p)) : esc(p)) + '</span></li>').join('') + '</ul>' +
+      '<ul class="ll-recap-list">' + ((lesson.recap && lesson.recap.points) || []).map(p => '<li>' + icon('check', 16) + '<span>' + ((lesson.mathsCourse || lesson.csCourse) ? (lesson.csCourse ? csHtml(p) : mathHtml(p)) : plainSourceHtml(p)) + '</span></li>').join('') + '</ul>' +
       ((lesson.mathsCourse || lesson.csCourse || lesson.dtCourse) && lesson.rich ? richTeachBackHtml(lesson) : '') +
       '<div class="ll-actions"><button type="button" class="btn btn-primary btn-lg" data-action="lessonAdvance" data-autofocus>Start final check ' + icon('arrowRight', 18) + '</button></div></section>';
   } else if (stage === 'pastpaper' && ppView && ppView.current) {
@@ -934,9 +940,11 @@ function lessonLockHtml() {
   const trackLabel = lesson.track && window.OnTaskOlympiad ? window.OnTaskOlympiad.trackLabel(lesson.track) : '';
   const subjectLine = (lesson.source === 'generated' ? 'Generated · ' : lesson.source === 'imported' ? 'Imported · ' : '') + (trackLabel ? trackLabel + ' · ' : '') + esc(lesson.subject) + (lesson.track ? ' · Olympiad' : '') + ' · ' + esc(view.levelLabel || lessonLevelLabel(lesson.level));
   const metaLine = (typeof lessonMetaBadges === 'function' && (lesson.mathsCourse || lesson.csCourse || lesson.dtCourse || lesson.papersLabel || lesson.higherOnly || lesson.specPoint || lesson.difficultyLabel || lesson.difficulty || lesson.beyond || lesson.triple || lesson.tripleLabel || lesson.practical || lesson.practicalLabel || lesson.paper || lesson.paperLabel || lesson.caseStudy || lesson.caseStudyLabel || lesson.skills || lesson.skillsLabel || lesson.englishSubject || lesson.englishSubjectLabel || lesson.trialLabel || lesson.tierLabel || lesson.deckTermCount)) ? '<div class="ll-meta">' + lessonMetaBadges(lesson, false) + '</div>' : '';
+  const sourceBox = (window.OnTaskLesson && typeof window.OnTaskLesson.sourceLinkHtml === 'function') ? window.OnTaskLesson.sourceLinkHtml(lesson) : '';
   return '<div class="lesson-lock"><div class="ll-wrap">' +
     '<header class="ll-top"><div class="ll-brand">' + logoMark(30) + '<span class="ll-brand-name">OnTask</span><span class="ll-tag">Lesson Lock</span></div><div class="ll-top-meta"><span class="ll-only">' + icon('lock', 14) + 'OnTask + Freebuff only</span><button type="button" class="ll-freebuff" data-action="openAllowedApp" data-bundle-id="com.freebuff.app">' + icon('spark', 14) + 'Open Freebuff</button></div></header>' +
     '<div class="ll-head"><div class="ll-head-copy"><p class="ll-subject">' + subjectLine + '</p><h2 class="ll-title">' + esc(lesson.title) + '</h2>' + metaLine + '</div><div class="ll-step-count" aria-live="polite"><strong>Question ' + num + ' of ' + total + '</strong><span>' + esc(view.expectedLabel || '20–30 min expected') + ' · ' + esc(view.stageLabel || '') + '</span></div></div>' +
+    sourceBox +
     lockPlannerStripHtml() +
     '<div class="ll-path-wrap"><div class="ll-path" role="img" aria-label="Lesson progress: question ' + num + ' of ' + total + '">' + path + '</div><div class="ll-progress" aria-hidden="true"><span style="width:' + pct + '%"></span></div>' +
     (ppTotalN ? '<p class="ll-pp-note">' + icon('target', 12) + ' <span>' + (stage === 'pastpaper' || stage === 'done' ? 'Past paper questions: ' + ((view.pastPaperSummary && view.pastPaperSummary.attempted) || (ppView.attempted || 0)) + ' of ' + ppTotalN + ' done' : ppTotalN + ' past paper question' + (ppTotalN === 1 ? '' : 's') + ' at the end count toward finishing') + '</span></p>' : '') + '</div>' +
@@ -1455,6 +1463,11 @@ const actions = {
     const raw = rawTask(btn.dataset.taskId); const r = raw && raw.resources.find(x => x.id === btn.dataset.resourceId); if (!r) return;
     if (r.url) { try { await api.openExternal(r.url); } catch (e) { toast(errText(e), 'error'); } }
     else if (r.fileData) { try { const res = await api.saveResource(btn.dataset.taskId, r.id); if (!res.canceled) toast('Resource saved.'); } catch (e) { toast(errText(e), 'error'); } }
+  },
+  async openExternalLink(btn) {
+    const url = btn && btn.dataset ? String(btn.dataset.url || '') : '';
+    if (!url) return;
+    try { await api.openExternal(url); } catch (e) { toast(errText(e), 'error'); }
   },
   async saveResource(btn) { try { const res = await api.saveResource(btn.dataset.taskId, btn.dataset.resourceId); if (!res.canceled) toast('Resource saved.'); } catch (e) { toast(errText(e), 'error'); } },
   openRules() { openModal({ type: 'rules' }); },

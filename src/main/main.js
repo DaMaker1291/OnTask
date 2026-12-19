@@ -316,7 +316,11 @@ function registerIpc() {
       if (method === 'openExternal') {
         const url = Engine.helpers.normalizeUrl(a[0]);
         if (!url) throw new Error('That link does not look right.');
-        if (service.hasActiveSession()) throw new Error('Links open in Study web during a focus session.');
+        if (service.hasActiveSession()) {
+          const sourceUrls = service.engine.activeLessonSourceUrls ? service.engine.activeLessonSourceUrls() : [];
+          if (sourceUrls.indexOf(url) < 0) throw new Error('Links open in Study web during a focus session.');
+          if (service.noteLessonSourceLink) service.noteLessonSourceLink();
+        }
         await shell.openExternal(url);
         return { ok: true, value: { ok: true } };
       }

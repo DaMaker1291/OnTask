@@ -35,7 +35,7 @@ canvas{width:100%;height:100%;background:#fff;border:1px solid #b9cdc5;border-ra
 (function(){
  const p=new URLSearchParams(location.search); const token=p.get('token')||''; const session=p.get('session')||''; const prompt=p.get('prompt')||'';
  if(prompt) document.getElementById('sub').textContent=prompt.slice(0,120);
- const c=document.getElementById('board'), ctx=c.getContext('2d'); let strokes=[], cur=null, tool='pen', dpr=1;
+ const c=document.getElementById('board'), ctx=c.getContext('2d',{willReadFrequently:true}); let strokes=[], cur=null, tool='pen', dpr=1;
  function resize(){ dpr=window.devicePixelRatio||1; const r=c.getBoundingClientRect(); const img=c.width?ctx.getImageData(0,0,c.width,c.height):null; c.width=Math.max(300,Math.round(r.width*dpr)); c.height=Math.max(300,Math.round(r.height*dpr)); ctx.setTransform(dpr,0,0,dpr,0,0); ctx.lineCap='round'; ctx.lineJoin='round'; ctx.fillStyle='#fff'; ctx.fillRect(0,0,r.width,r.height); if(img){ /* keep it simple: strokes redraw on resize */ } redraw(); }
  function redraw(){ const r=c.getBoundingClientRect(); ctx.save(); ctx.setTransform(dpr,0,0,dpr,0,0); ctx.fillStyle='#fff'; ctx.fillRect(0,0,r.width,r.height); ctx.lineCap='round'; ctx.lineJoin='round'; strokes.forEach(function(s){ ctx.beginPath(); ctx.strokeStyle=s.tool==='eraser'?'#ffffff':'#102a24'; ctx.lineWidth=s.tool==='eraser'?22:4.5; s.pts.forEach(function(pt,i){ if(i===0) ctx.moveTo(pt[0],pt[1]); else ctx.lineTo(pt[0],pt[1]); }); ctx.stroke(); }); ctx.restore(); }
  function pos(e){ const r=c.getBoundingClientRect(); return [Math.round((e.clientX-r.left)*100)/100, Math.round((e.clientY-r.top)*100)/100]; }

@@ -40,6 +40,125 @@
     return normalizeText(v).replace(/\s+/g, '').replace(/[\u2013\u2014]/g, '-').replace(/[^a-z0-9\/^+\-'=]/g, '');
   }
   function wordCount(v) { const t = normalizeText(v); return t ? t.split(' ').length : 0; }
+  /* Round 16: negation-aware rubric matching. A rubric row is only credited
+   * when its idea is asserted, not denied or listed as missing. */
+  const NEG_CUE_RE = /\b(?:no|not|never|neither|nor|without|cannot|can not|can't|could not|couldn't|did not|didn't|do not|don't|does not|doesn't|failed to|fail to|fails to|unable to|skipped|missed|forgot|forgotten|omitted|left out|isn't|wasn't|aren't|weren't|won't|would not|wouldn't|should not|shouldn't|have not|haven't|has not|hasn't|had not|hadn't|hardly)\b/g;
+  const HEDGE_CUE_RE = /\b(?:maybe|perhaps|unsure|uncertain|not sure|i think maybe|i guess|might be)\b/g;
+  const MISSING_SENTENCE_RE = /\b(?:what is missing|what was missing|what are missing|what's missing|what i missed|what i am missing|what i have missed|what i did not do|what i didn't do|i missed|i skipped|i forgot|i have missed|i did not write|i didn't write|i did not include|i didn't include|not sure|unsure|i think maybe|unsure|i guess)\b|\b(?:step|steps|part|parts|row|rows|case|cases|proof|working|answer|solution)s?\b[^]{0,60}?\b(?:is|are|was|were)\s+(?:missing|skipped|omitted|left out)\b|\b(?:is|are|was|were)\s+(?:missing|omitted|left out)\s+from\b/;
+  const SAFE_CUE_PHRASES = ['without loss of generality', 'wlog', 'not only', 'not the official solution'];
+  const CLAUSE_SPLIT_RE = /\b(?:but|however|although|though|yet|instead|whereas)\b|,\s*(?=(?:so|and|because|which|then)\b)|\b(?:and|so)\s+(?=(?:it|they|he|she|this|that|these|those|there|we|i|you|users|scanners|students|says|tells|explains|describes|shows|adds|notes|argues|suggests|states|asks|writes)\b)/i;
+  const TRAILING_UNABLE_RE = /(?:^|\s)(?:cannot|can not|can't|could not|couldn't)\s*$/;
+  function findSpans(clause, phrase) {
+    const spans = [];
+    if (!phrase) return spans;
+    let from = 0;
+    while (from <= clause.length) {
+      const i = clause.indexOf(phrase, from);
+      if (i < 0) break;
+      spans.push([i, i + phrase.length]);
+      from = i + Math.max(1, phrase.length);
+    }
+    return spans;
+  }
+  function inAnySpan(pos, spans) { return spans.some(function (s) { return pos >= s[0] && pos < s[1]; }); }
+  function hasDenialCue(clause, start, end, safeSpans) {
+    if (end <= start) return false;
+    const slice = clause.slice(start, end);
+    let m;
+    NEG_CUE_RE.lastIndex = 0;
+    while ((m = NEG_CUE_RE.exec(slice))) { if (!inAnySpan(start + m.index, safeSpans)) return true; }
+    HEDGE_CUE_RE.lastIndex = 0;
+    while ((m = HEDGE_CUE_RE.exec(slice))) { if (!inAnySpan(start + m.index, safeSpans)) return true; }
+    return false;
+  }
+  function assertedClauses(raw) {
+    const sentences = String(raw == null ? '' : raw).replace(/\r\n/g, '\n').split(/(?<=;)\s+|\n+|(?<=[.!?])\s+(?=[A-Z0-9])/);
+    const out = [];
+    sentences.forEach(function (sent) {
+      const whole = normalizeText(sent);
+      if (!whole || MISSING_SENTENCE_RE.test(whole)) return;
+      sent.split(CLAUSE_SPLIT_RE).forEach(function (part) {
+        const clause = normalizeText(part);
+        if (clause) out.push(clause);
+      });
+    });
+    return out;
+  }
+  function phraseInAssertedClause(clause, phrase, safeSpans) {
+    if (!phrase) return false;
+    let from = 0;
+    while (from <= clause.length) {
+      const idx = clause.indexOf(phrase, from);
+      if (idx < 0) break;
+      // "cannot ... without X" and "needs X" assert a dependency, not a denial.
+      let cueEnd = idx;
+      const pfx = clause.slice(0, idx);
+      const tm = TRAILING_UNABLE_RE.exec(pfx);
+      if (tm) cueEnd = Math.max(0, tm.index + (tm[0].charAt(0) === ' ' ? 1 : 0));
+      const before = phrase.indexOf('without ') === 0 ? false : hasDenialCue(clause, 0, cueEnd, safeSpans);
+      if (!before) return true;
+      from = idx + Math.max(1, phrase.length);
+    }
+    return false;
+  }
+  function keyPointsAsserted(raw, keyPoints) {
+    const clauses = assertedClauses(raw);
+    const hit = []; const missed = [];
+    (keyPoints || []).forEach(function (k) {
+      let found = false;
+      if (clauses.length) {
+        for (let ci = 0; ci < clauses.length && !found; ci += 1) {
+          const clause = clauses[ci];
+          const safeSpans = [];
+          (keyPoints || []).forEach(function (kk) {
+            (kk.any || []).forEach(function (a) { const n = normalizeText(a); findSpans(clause, n).forEach(function (s) { safeSpans.push(s); }); });
+          });
+          SAFE_CUE_PHRASES.forEach(function (p) { findSpans(clause, p).forEach(function (s) { safeSpans.push(s); }); });
+          found = (k.any || []).some(function (a) {
+            const n = normalizeText(a);
+            if (!n) return false;
+            if (n === '?' || n.length <= 2) return phraseInAssertedClause(clause, n, safeSpans);
+            return phraseInAssertedClause(clause, n, safeSpans);
+          });
+        }
+      }
+      if (found) hit.push(k.label); else missed.push(k.label);
+    });
+    return { hit: hit, missed: missed };
+  }
+  function escapeHtmlText(v) {
+    return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+  function sourceAnchorHtml(url) {
+    const href = escapeHtmlText(url);
+    return '<a class="source-link" href="' + href + '" data-action="openExternalLink" data-url="' + href + '" target="_blank" rel="noopener noreferrer">' + href + '</a>';
+  }
+  /* Escape lesson text, turn http(s) URLs into safe external-link anchors and keep newlines. */
+  function sourceTextHtml(raw) {
+    const s = String(raw == null ? '' : raw);
+    const re = /https?:\/\/[^\s<>"'()]+/g;
+    let out = '', last = 0, m;
+    while ((m = re.exec(s))) {
+      let url = m[0], tail = '';
+      const tm = /[.,;:!?]+$/.exec(url);
+      if (tm) { tail = tm[0]; url = url.slice(0, url.length - tail.length); }
+      out += escapeHtmlText(s.slice(last, m.index)) + sourceAnchorHtml(url) + escapeHtmlText(tail);
+      last = m.index + m[0].length;
+    }
+    out += escapeHtmlText(s.slice(last));
+    return out.replace(/\n/g, '<br>');
+  }
+  function sourceLinkHtml(l) {
+    const lesson = l || {};
+    const url = str(lesson.sourceUrl, 400);
+    if (!url) return '';
+    const label = str(lesson.handoutSource, 300);
+    const note = str(lesson.sourceNote, 700);
+    return '<div class="ll-source" data-lesson-source>' +
+      '<span class="ll-source-label">' + (label ? escapeHtmlText(label) : 'Real source') + '</span>' +
+      sourceAnchorHtml(url) +
+      (note ? '<span class="ll-source-note">' + sourceTextHtml(note) + '</span>' : '') + '</div>';
+  }
 
   function parseNumber(raw) {
     if (raw == null) return null;
@@ -809,21 +928,12 @@
       const near = !ok && q.accept.some(function (a) { const x = stripPunctTight(a); return x.length >= 5 && Math.abs(x.length - given.length) <= 1 && lev(x, given) <= 1; });
       return { correct: ok, nearMiss: near, result: { correct: ok, nearMiss: near, given: answer, expected: q.accept[0], why: q.why, reteach: q.reteach } };
     }
-    // written: mark scheme key points
+    // written: mark scheme key points (negation-aware since Round 16)
     const text = normalizeText(answer);
     const words = wordCount(answer);
     if (!text) return { correct: false, result: { correct: false, given: answer, expected: q.model, summary: 'Write an answer first.', why: q.why, reteach: q.reteach, pointsHit: [], pointsTotal: q.keyPoints.length } };
-    const padded = ' ' + text + ' ';
-    const hit = []; const missed = [];
-    q.keyPoints.forEach(function (k) {
-      const found = k.any.some(function (a) {
-        const n = normalizeText(a);
-        if (!n) return false;
-        if (n === '?' || n.length <= 2) return padded.indexOf(n) >= 0;
-        return padded.indexOf(' ' + n + ' ') >= 0 || padded.indexOf(n) >= 0;
-      });
-      if (found) hit.push(k.label); else missed.push(k.label);
-    });
+    const asserted = keyPointsAsserted(answer, q.keyPoints);
+    const hit = asserted.hit; const missed = asserted.missed;
     const needed = Math.max(1, q.minPoints || 1);
     const ok = hit.length >= needed && words >= 3;
     return {
@@ -1200,6 +1310,7 @@
     totalSteps: totalSteps, baseTotalSteps: baseTotalSteps, pastPaperCount: pastPaperCount, pathProgress: pathProgress, currentStepNumber: currentStepNumber, stepLabelFor: stepLabelFor, currentQuestion: currentQuestion, currentStep: currentStep,
     ensurePastPaper: ensurePastPaper, pastPaperSummary: pastPaperSummary, pastPaperView: pastPaperView, cleanPastPaperRecord: cleanPastPaperRecord,
     createSession: createSession, markAnswer: markAnswer, submitAnswer: submitAnswer, advance: advance, summary: summary, cleanHistoryRecord: cleanHistoryRecord,
-    displayAnswer: displayAnswer, diagnose: diagnose, teachBackCheck: teachBackCheck
+    displayAnswer: displayAnswer, diagnose: diagnose, teachBackCheck: teachBackCheck,
+    sourceTextHtml: sourceTextHtml, sourceLinkHtml: sourceLinkHtml, keyPointsAsserted: keyPointsAsserted
   };
 });

@@ -1162,6 +1162,46 @@ async function main() {
     } finally { await app.close(); }
   });
 
+  await test('olympiad source links: IMO proof, UKChO and BBO source URLs are real external-link anchors with exact URL', async () => {
+    const cases = [
+      { id: 'imo-sl-p1', url: 'https://www.imo-official.org/problems/IMO2024SL.pdf', textUrl: 'https://www.imo-official.org/problems/IMO2024SL.pdf' },
+      { id: 'ukcho-r1-bronze', url: 'https://edu.rsc.org/uk-chemistry-olympiad/chemistry-olympiad-past-papers/1641.article', textUrl: 'https://edu.rsc.org/download?ac=533932' },
+      { id: 'bbo-cell-membrane', url: 'https://british-biology-olympiad.s3.amazonaws.com/media/medialibrary/2017/11/BBO_sample_paper.pdf', textUrl: 'https://british-biology-olympiad.s3.amazonaws.com/media/medialibrary/2017/11/BBO_sample_paper.pdf' }
+    ];
+    for (const c of cases) {
+      const { app, page, errors } = await launch({ seed: true });
+      try {
+        await page.waitForSelector('.app-shell');
+        await page.evaluate((id) => window.ontask.startLesson({ lessonId: id }), c.id);
+        await page.waitForSelector('.lesson-lock .ll-source a.source-link', { timeout: 12000 });
+        const anchor = page.locator('.lesson-lock .ll-source a.source-link').first();
+        assert.equal(await anchor.getAttribute('href'), c.url, c.id + ' source anchor exact href');
+        assert.equal(await anchor.getAttribute('data-url'), c.url, c.id + ' source anchor exact data-url');
+        assert.equal(await anchor.getAttribute('data-action'), 'openExternalLink', c.id + ' uses the safe external-link action');
+        assert.equal((await anchor.innerText()).trim(), c.url, c.id + ' source URL stays visible as text');
+        const textHrefs = await page.locator('.lesson-lock .ll-teach-text a.source-link, .lesson-lock .ll-example a.source-link').evaluateAll(els => els.map(e => e.getAttribute('href')));
+        assert.ok(textHrefs.includes(c.textUrl), c.id + ' lesson text has an anchor for ' + c.textUrl + ', got ' + JSON.stringify(textHrefs));
+        const textUrls = await page.locator('.lesson-lock .ll-teach-text a.source-link').allInnerTexts();
+        assert.ok(textUrls.some(t => t.trim() === c.textUrl), c.id + ' lesson text keeps the URL visible as the link text');
+        if (c.id === 'imo-sl-p1') {
+          await click(page, '[data-action="lessonAdvance"]');
+          await page.waitForSelector('.ll-answer-form');
+          const promptHrefs = await page.locator('.lesson-lock .ll-question-prompt a.source-link').evaluateAll(els => els.map(e => e.getAttribute('href')));
+          assert.ok(promptHrefs.includes(c.url), 'proof prompt has the official source anchor');
+          await fill(page, '#lesson-answer', 'I did not write the odd prime factor step or the power of 2 step properly');
+          await click(page, '.ll-answer-form button[type="submit"]');
+          await page.waitForSelector('.ll-feedback', { timeout: 8000 });
+          const fb = await page.locator('.ll-feedback').innerText();
+          assert.match(fb, /not quite/i, 'negated proof answer must not be marked correct');
+          assert.ok(!/Correct: you included/i.test(fb), 'negated answer must not earn rubric rows');
+          assert.match(await page.locator('.ll-mark-note').innerText(), /key-point matching.*can miss nuance/i, 'proof feedback shows key-point matching note');
+          assert.ok(!/examiner-level marking that/i.test(fb), 'never claims examiner-level marking');
+        }
+        assert.deepEqual(errors, []);
+      } finally { await app.close(); }
+    }
+  });
+
   await test('olympiad IMO lesson: Ask answers, hints, refuses honestly, Freebuff stays allowed, finish updates progress', async () => {
     const { app, page, errors } = await launch({ seed: true });
     try {
@@ -1515,6 +1555,30 @@ async function main() {
       await click(pPage, '[data-action="go"][data-view="today"]');
       await waitText(pPage, 'Today card');
       assert.equal(await pPage.locator('.planner-today-card').count(), 1, 'Today page carries the planner Today card');
+      const brokenCountdownWords = async (label) => {
+        const broken = await pPage.evaluate(() => {
+          const out = [];
+          document.querySelectorAll('.planner-count-name').forEach(el => {
+            const node = el.firstChild; if (!node || node.nodeType !== 3) return;
+            const t = node.textContent || ''; const re = /\S+/g; let m;
+            while ((m = re.exec(t))) {
+              const r = document.createRange(); r.setStart(node, m.index); r.setEnd(node, m.index + m[0].length);
+              const rects = Array.from(r.getClientRects()).filter(x => x.width > 0 && x.height > 0);
+              if (rects.length > 1) out.push({ word: m[0], text: t, rects: rects.length });
+            }
+          });
+          return out;
+        });
+        assert.deepEqual(broken, [], label + ': countdown subject names must not break mid-word');
+      };
+      await resize(pApp, 1320, 900);
+      await pPage.waitForTimeout(300);
+      await brokenCountdownWords('1320/Today card');
+      await noHorizontalOverflow(pPage, '1320/Today card');
+      await resize(pApp, 320, 700);
+      await pPage.waitForTimeout(300);
+      await brokenCountdownWords('320/Today card');
+      await noHorizontalOverflow(pPage, '320/Today card');
       assert.deepEqual(pErrors, []);
     } finally { await pApp.close(); }
   });

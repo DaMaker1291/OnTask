@@ -37,6 +37,7 @@ class OnTaskService {
     this._lastKillReal = 0;
     this._killBackoff = {};
     this._suspendedAt = null;
+    this._sourceLinkUntil = 0;
     fs.mkdirSync(this.dataDir, { recursive: true });
     this.statePath = path.join(this.dataDir, 'state.json');
     this.backupPath = path.join(this.dataDir, 'state.bak.json');
@@ -125,6 +126,15 @@ class OnTaskService {
   }
   _emitTick() { if (this.callbacks.onTick) this.callbacks.onTick(this._tickPayload()); }
   hasActiveSession() { return !!this.engine.state.activeSession; }
+  /* Round 16: a lesson source link opens the default browser for a short read window. */
+  noteLessonSourceLink() { const a = this.engine.state.activeSession; if (a && a.mode === 'lesson') this._sourceLinkUntil = Date.now() + 5 * 60 * 1000; }
+  _sourceLinkBrowserOpen(bundleId) {
+    if (!this._sourceLinkUntil || Date.now() >= this._sourceLinkUntil) return false;
+    const a = this.engine.state.activeSession;
+    if (!a || a.mode !== 'lesson') return false;
+    const browsers = ['com.apple.Safari', 'com.google.Chrome', 'org.mozilla.firefox', 'com.microsoft.edgemac', 'com.brave.Browser', 'company.thebrowser.Browser', 'com.operasoftware.Opera'];
+    return browsers.indexOf(bundleId) >= 0;
+  }
 
   start() {
     const active = this.engine.state.activeSession;
@@ -181,6 +191,7 @@ class OnTaskService {
       // including study apps that are allowed during a normal focus session and all helpers.
       const freebuff = Engine.helpers.isFreebuffApp({ bundleId: bundleId, name: appName }) || (app.helper && Engine.helpers.isFreebuffApp(app));
       if (freebuff) return { onTask: true, allowed: true, lessonAllowed: true, allowInFront: true, appName: 'Freebuff', bundleId: bundleId || Engine.helpers.FREEBUFF_BUNDLE_IDS[0], pid: app.pid, appKind: 'lessonAllowed' };
+      if (this._sourceLinkBrowserOpen(bundleId)) return { onTask: true, allowed: true, lessonAllowed: false, appName: appName || 'Browser', bundleId: bundleId, pid: app.pid || null, appKind: 'sourceLink' };
       const blocked = settings.blockedApps.some((a) => a.bundleId === bundleId);
       const appKind = isProtected ? 'protected' : 'blocked';
       return {

@@ -1502,6 +1502,26 @@
       const pair = this._lessonForActive();
       return Lesson.lessonForSession(pair.lesson, pair.active.lesson);
     }
+    /* Round 16: exact real-source URLs of the running lesson, for safe external links. */
+    activeLessonSourceUrls() {
+      const active = this.state.activeSession;
+      if (!active || active.mode !== 'lesson' || active.kind === 'mock') return [];
+      let lesson = null;
+      try { lesson = this._lessonForActive().lesson; } catch (e) { return []; }
+      if (!lesson) return [];
+      const urls = [];
+      const add = function (u) {
+        const n = normalizeUrl(String(u || '').replace(/[.,;:!?]+$/, ''));
+        if (n && urls.indexOf(n) < 0) urls.push(n);
+      };
+      add(lesson.sourceUrl);
+      const scan = function (v) { if (typeof v !== 'string') return; const m = v.match(/https?:\/\/[^\s<>"'()]+/g) || []; m.forEach(add); };
+      scan(lesson.sourceNote);
+      (lesson.steps || []).forEach(function (s) { scan(s.teach); scan(s.example); if (s.question) scan(s.question.prompt); });
+      if (lesson.finalCheck) scan(lesson.finalCheck.prompt);
+      if (lesson.recap && Array.isArray(lesson.recap.points)) lesson.recap.points.forEach(scan);
+      return urls;
+    }
     submitLessonAnswer(raw, now) {
       const t = nowMs(now);
       const pair = this._lessonForActive();
