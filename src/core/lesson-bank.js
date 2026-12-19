@@ -30,6 +30,7 @@
       require('./lessons/english-course'),
       require('./lessons/maths4ma1-course'),
       require('./lessons/cs8525-course'),
+      require('./lessons/dt8552-course'),
       require('./lessons/religious-studies'),
       require('./lessons/economics'),
       require('./lessons/business'),

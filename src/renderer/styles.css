@@ -994,7 +994,8 @@ button.plan-title:hover { color: var(--accent-strong); }
   .mobile-brand-mark { width: 26px; height: 26px; border-radius: 8px; background: var(--accent); color: var(--accent-ink); display: grid; place-items: center; }
   .mobile-top-actions { display: flex; align-items: center; gap: 6px; }
   .mobile-nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: flex; background: color-mix(in srgb, var(--surface) 94%, transparent); backdrop-filter: blur(14px); border-top: 1px solid var(--line); padding: 6px 4px calc(6px + env(safe-area-inset-bottom)); }
-  .mobile-nav-item { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; background: none; border: 0; padding: 6px 2px; min-height: 52px; font-size: 11.5px; font-weight: 620; color: var(--muted); position: relative; border-radius: 10px; min-width: 0; }
+  .mobile-nav-item { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; background: none; border: 0; padding: 6px 1px; min-height: 52px; font-size: 11.5px; font-weight: 620; color: var(--muted); position: relative; border-radius: 10px; min-width: 0; }
+  .mobile-nav-item > span:not(.mobile-badge) { display: block; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.15; }
   .mobile-nav-item.is-active { color: var(--accent-strong); }
   .mobile-badge { position: absolute; top: 1px; right: calc(50% - 24px); background: var(--accent); color: var(--accent-ink); font-size: 11.5px; font-weight: 750; border-radius: 999px; padding: 1px 5px; line-height: 1.4; }
   .page { padding: 22px 20px 40px; }
@@ -2060,4 +2061,12 @@ sup, sub { font-size: .72em; line-height: 0; }
   .cs-code { font-size: 11.5px; padding: 8px 9px; border-radius: 8px; }
   .cs-table { min-width: 200px; font-size: 12px; }
   .cs-table th, .cs-table td { padding: 4px 5px; }
+}
+
+/* Phones (320-390 px): 8 bottom-bar tabs must fit one row without labels touching. */
+@media (max-width: 420px) {
+  .mobile-nav { padding-left: 2px; padding-right: 2px; }
+  .mobile-nav-item { font-size: clamp(7.8px, 2.45vw, 11px); letter-spacing: -0.03em; gap: 1px; padding-left: 0; padding-right: 0; }
+  .mobile-nav-item > span:not(.mobile-badge) { display: block; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: clip; }
+  .mobile-nav-item svg { width: 20px; height: 20px; }
 }

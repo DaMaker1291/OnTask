@@ -688,6 +688,22 @@
     csR('cs-test-data', 'Chose the wrong test data category', 'Normal data should be accepted, boundary data tests the edges of valid ranges, erroneous data should be rejected, and extreme data tests very large values.', 'Which test data is exactly at the edge of an allowed range?', 'boundary', 'normal', 'Boundary data sits exactly at the edge of the valid range.')
   );
 
+  function dtR(id, label, diagnosis, mini, answer, wrong, why) {
+    return R(id, label, null, null, diagnosis, mini, qObj(mini, answer, { tolerance: 0, why: why, reteach: mini }), wrong, null);
+  }
+  MISCONCEPTIONS.push(
+    dtR('dt-six-rs', 'Confused the 6 Rs or sustainability idea', 'Check the 6 Rs: Rethink, Refuse, Reduce, Reuse, Recycle and Repair. Match the action in the question to the correct R.', 'Which R means using a part again instead of discarding it?', 'reuse', 'recycle', 'Reuse means using the item again; recycling breaks it down into new material.'),
+    dtR('dt-forces', 'Confused tension, compression, shear or torsion', 'Tension pulls apart, compression squeezes, shear slides layers, torsion twists and bending combines tension and compression.', 'Which force twists a drive shaft?', 'torsion', 'tension', 'Torsion is a twisting force on a shaft or material.'),
+    dtR('dt-energy-store', 'Confused an energy source with energy storage', 'A source generates energy (solar, wind, coal); storage holds energy for later (battery, capacitor, pumped hydro).', 'Which of these stores energy for later use?', 'battery', 'solar panel', 'A battery stores chemical energy and releases it as electrical energy.'),
+    dtR('dt-smart-materials', 'Confused a smart material with a modern material', 'Smart materials change a property in response to a stimulus; modern materials such as carbon fibre are engineered for fixed properties.', 'Which material changes colour when heated?', 'thermochromic', 'carbon fibre', 'Thermochromic material changes colour in response to temperature.'),
+    dtR('dt-systems', 'Confused inputs, processes, outputs or open/closed loop', 'Inputs sense or receive, the process decides or transforms, outputs act. Closed loop uses feedback; open loop does not.', 'In a robot, what is an ultrasonic sensor?', 'input', 'output', 'A sensor supplies information to the controller, so it is an input.'),
+    dtR('dt-gears', 'Confused gear direction, ratio or mechanical advantage', 'Gear ratio = driven teeth / driver teeth. A larger driven gear turns slower with more torque, and external meshed gears reverse direction.', 'A 12-tooth gear drives a 36-tooth gear. What is the gear ratio?', 3, '0.33', 'Ratio = driven / driver = 36 / 12 = 3.'),
+    dtR('dt-scales', 'Confused one-off, batch, mass or continuous production', 'One-off makes one unique item, batch makes a finite set, mass makes large numbers on a line, continuous runs non-stop.', 'A class set of 24 identical robot kits is made by which method?', 'batch production', 'one-off production', 'A finite set of identical items made with shared set-up is batch production.'),
+    dtR('dt-design-data', 'Confused primary data with secondary data', 'Primary data is collected first-hand for this project; secondary data already exists and was collected by someone else.', 'A student interviews the PE teacher about ball collection. What type of data is this?', 'primary data', 'secondary data', 'First-hand research collected for this project is primary data.'),
+    dtR('dt-tolerances', 'Confused tolerance, accuracy or precision', 'Tolerance is the acceptable range around a nominal size; accuracy is closeness to target; precision is repeatability and resolution.', 'A dimension is 20 +/- 0.5 mm. What is the lowest acceptable size?', 19.5, '20.5', 'Lowest size = 20 - 0.5 = 19.5 mm.'),
+    dtR('dt-nea', 'Confused iterative testing with final evaluation', 'Iterative testing improves the design in cycles during development; final evaluation judges the finished prototype against the specification with evidence.', 'What is the main purpose of testing a prototype during development?', 'to improve the design', 'to decorate the portfolio', 'Prototype testing gives evidence to change and improve the design.')
+  );
+
   function inferMisconceptions(q) {
     const out = [];
     const prompt = String(q && q.prompt || '');

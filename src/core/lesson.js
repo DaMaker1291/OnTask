@@ -436,6 +436,18 @@
         lesson.misconception = str(l.misconception || '', 80);
       }
     }
+    if (typeof l.dtCourse === 'boolean') {
+      lesson.dtCourse = l.dtCourse;
+      if (l.dtCourse) {
+        lesson.dtPaper = l.dtPaper === 2 ? 2 : 1;
+        lesson.dtSection = str(l.dtSection || '', 40);
+        lesson.schoolSubject = str(l.schoolSubject || 'AQA Design and Technology 8552/8555', 100);
+        lesson.examBoard = str(l.examBoard || 'AQA', 80);
+        lesson.qualification = str(l.qualification || 'AQA GCSE Design and Technology 8552', 140);
+        lesson.papersLabel = str(l.papersLabel || ('Paper ' + lesson.dtPaper + ' · 8552'), 80);
+        lesson.misconception = str(l.misconception || '', 80);
+      }
+    }
     if (typeof l.paper === 'number' && l.paper >= 1 && l.paper <= 3) {
       lesson.paper = l.paper;
       lesson.paperLabel = str(l.paperLabel || ('Paper ' + l.paper), 40);

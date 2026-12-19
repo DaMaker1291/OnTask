@@ -62,8 +62,10 @@ function play(e, lessonId, startAt, opts) {
     throw new Error('Unexpected lesson stage: ' + s.stage);
   }
   const s = e.state.activeSession ? e.state.activeSession.lesson : null;
+  const view = s && s.stage === 'done' ? e.lessonView(tick()) : null;
+  if (o.keepOpen) return { active: s, record: null, view: view, seenExt: seenExt };
   const rec = s && s.stage === 'done' ? e.finishLesson(tick()) : null;
-  return { active: s, record: rec, seenExt: seenExt };
+  return { active: s, record: rec, view: view, seenExt: seenExt };
 }
 
 const cs = Lesson.allAvailableLessons([]).filter(function (l) { return l.csCourse === true; });
@@ -242,6 +244,31 @@ test('CS 8525 past paper step: 12 explicit real matches and clearly labelled Ori
   const fpp = Lesson.ensurePastPaper(fs, fl);
   assert.equal(fpp.question.real, false, 'unmapped lesson fallback is original');
   assert.match(fpp.question.sourceLabel, /Original exam-style/);
+});
+
+test('lesson summary after the past paper step reads the past paper summary counts, not the true/false view flag', function () {
+  const open = play(freshEngine(), 'cs8525-binary-search', NOW, { keepOpen: true });
+  assert.ok(open.active && open.active.stage === 'done', 'lesson reaches done stage');
+  const v = open.view;
+  assert.ok(v && v.pastPaperSummary, 'lesson view includes the past paper summary');
+  const sum = v.pastPaperSummary;
+  assert.equal(v.pastPaper.attempted, true, 'live past paper view attempted flag is boolean true at done');
+  assert.equal(sum.total, v.pastPaper.total, 'summary total matches question count');
+  assert.ok(sum.total >= 2, 'at least two past paper questions');
+  assert.equal(sum.attempted, sum.total, 'all past paper questions attempted');
+  assert.equal(typeof sum.attempted, 'number', 'attempted count is a number, not true');
+  assert.ok(sum.maxMarks > 0, 'summary has mark-scheme total marks');
+  assert.equal(sum.awarded, sum.maxMarks, 'all correct answers get full marks');
+  assert.equal(sum.questions.length, sum.total);
+  sum.questions.forEach(function (q) {
+    assert.equal(q.attempted, true);
+    assert.equal(q.awarded, q.total, 'each question shows its marks');
+    assert.ok(q.total > 0);
+  });
+  assert.equal(open.record, null, 'summary checked before finishing');
+  const p = play(freshEngine(), 'cs8525-binary-search', NOW, {});
+  assert.equal(p.record.pastPaper.attempted, p.record.pastPaper.total);
+  assert.equal(p.record.pastPaper.awarded, p.record.pastPaper.maxMarks);
 });
 
 test('CS 8525 planner: trial date and weight, 8 new checklist topics, blocks, aliases and classification', function () {

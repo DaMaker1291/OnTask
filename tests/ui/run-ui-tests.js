@@ -101,6 +101,29 @@ async function noHorizontalOverflow(page, label) {
   assert.ok(m.sw <= m.iw + 1, label + ': page scrollWidth ' + m.sw + ' > viewport ' + m.iw);
   assert.ok(m.bw <= m.iw + 1, label + ': body scrollWidth ' + m.bw + ' > viewport ' + m.iw);
 }
+async function noMobileNavOverlap(page, label) {
+  const m = await page.evaluate(() => {
+    const nav = document.querySelector('.mobile-nav');
+    const items = Array.from(document.querySelectorAll('.mobile-nav-item'));
+    const labels = items.map(it => {
+      const sp = it.querySelector(':scope > span:not(.mobile-badge)');
+      const b = it.getBoundingClientRect();
+      const r = (sp || it).getBoundingClientRect();
+      return { text: sp ? sp.textContent : '', left: r.left, right: r.right, top: r.top, bottom: r.bottom, bLeft: b.left, bRight: b.right, scrollW: sp ? sp.scrollWidth : 0, clientW: sp ? sp.clientWidth : 0 };
+    });
+    const nr = nav ? nav.getBoundingClientRect() : null;
+    return { labels, nav: nr ? { left: nr.left, right: nr.right, top: nr.top, bottom: nr.bottom } : null, iw: window.innerWidth };
+  });
+  assert.ok(m.nav, label + ': mobile nav exists');
+  assert.equal(m.labels.length, 8, label + ': eight bottom-bar tabs, got ' + m.labels.length);
+  m.labels.forEach((l, i) => {
+    assert.ok(l.text && l.text.trim().length > 0, label + ': tab ' + i + ' has a label');
+    assert.ok(l.left >= l.bLeft - 1 && l.right <= l.bRight + 1, label + ': label "' + l.text + '" stays inside its tab, label ' + l.left + '-' + l.right + ' tab ' + l.bLeft + '-' + l.bRight);
+    assert.ok(l.scrollW <= l.clientW + 1, label + ': label "' + l.text + '" is clipped, scroll ' + l.scrollW + ' client ' + l.clientW);
+    if (i > 0) assert.ok(m.labels[i - 1].right <= l.left + 0.5, label + ': labels "' + m.labels[i - 1].text + '" and "' + l.text + '" overlap');
+  });
+  assert.ok(m.nav.left >= -1 && m.nav.right <= m.iw + 1, label + ': bottom bar fits the viewport');
+}
 
 async function main() {
   fs.rmSync(SHOTS, { recursive: true, force: true });
@@ -586,6 +609,7 @@ async function main() {
         await click(page, '[data-action="go"][data-view="' + v + '"]');
         await page.waitForTimeout(300);
         await noHorizontalOverflow(page, '320/' + v);
+        await noMobileNavOverlap(page, '320/' + v);
         if (v === 'today') {
           const heroBtn = await page.locator('.hero-actions .btn').first().boundingBox();
           const nav = await page.locator('.mobile-nav').boundingBox();
@@ -598,6 +622,13 @@ async function main() {
         if (v === 'review') await shot(page, '35-mobile-review');
         if (v === 'progress') await shot(page, '36-mobile-progress');
         if (v === 'settings') await shot(page, '37-mobile-settings');
+      }
+      for (const v of ['lessons', 'planner']) {
+        await click(page, '[data-action="go"][data-view="' + v + '"]');
+        await page.waitForTimeout(350);
+        await noHorizontalOverflow(page, '320/' + v);
+        await noMobileNavOverlap(page, '320/' + v);
+        await shot(page, v === 'lessons' ? '37b-mobile-lessons' : '37c-mobile-planner');
       }
       await click(page, '[data-action="go"][data-view="today"]');
       await click(page, '.hero-actions [data-action="openTask"]');
@@ -1110,7 +1141,7 @@ async function main() {
       await waitText(page, 'Lesson library');
       await waitText(page, '126 olympiad lessons');
       const libCards = await page.locator('.lesson-card').count();
-      assert.equal(libCards, 1252, 'general library should exclude the 126 olympiad lessons and include the Spanish (60), Physics (107), Chemistry (114), Biology (126), FSMQ (128), Geography (147), English (140), Maths (128) and Computer Science (128) courses (174 + 60 + 107 + 114 + 126 + 128 + 147 + 140 + 128 + 128 = 1252), got ' + libCards);
+      assert.equal(libCards, 1364, 'general library should exclude the 126 olympiad lessons and include the Spanish (60), Physics (107), Chemistry (114), Biology (126), FSMQ (128), Geography (147), English (140), Maths (128), Computer Science (128) and Design and Technology (112) courses (174 + 60 + 107 + 114 + 126 + 128 + 147 + 140 + 128 + 128 + 112 = 1364), got ' + libCards);
       await fill(page, '#lesson-topic', 'IMO modular arithmetic');
       await page.waitForSelector('.lesson-results .lesson-card', { timeout: 8000 });
       const resultBadges = await page.locator('.lesson-results .lesson-card-source.is-olympiad').allInnerTexts();
@@ -1523,7 +1554,7 @@ async function main() {
       await waitText(sciPage, 'An Inspector Calls');
       await click(sciPage, '[data-action="go"][data-view="lessons"]');
       await waitText(sciPage, 'Lesson library');
-      await waitText(sciPage, '1252 built-in lessons work offline');
+      await waitText(sciPage, '1364 built-in lessons work offline');
       await sciPage.selectOption('.lesson-subject-select', 'physics');
       await sciPage.waitForSelector('.lesson-card[data-lesson-id="physics-course-slg-specific-heat-capacity"]', { timeout: 10000 });
       assert.equal(await sciPage.locator('.lesson-card[data-lesson-id^="physics-course-"]').count(), 107, 'Physics filter shows all 107 course lessons');
@@ -1585,7 +1616,7 @@ async function main() {
       await waitText(bioPage, 'An Inspector Calls');
       await click(bioPage, '[data-action="go"][data-view="lessons"]');
       await waitText(bioPage, 'Lesson library');
-      await waitText(bioPage, '1252 built-in lessons work offline');
+      await waitText(bioPage, '1364 built-in lessons work offline');
       await bioPage.selectOption('.lesson-subject-select', 'biology');
       await bioPage.waitForSelector('.lesson-card[data-lesson-id="biology-course-hydrogencarbonate-practical"]', { timeout: 10000 });
       assert.equal(await bioPage.locator('.lesson-card[data-lesson-id^="biology-course-"]').count(), 126, 'Biology filter shows all 126 course lessons');
@@ -1655,7 +1686,7 @@ async function main() {
       await waitText(geoPage, 'An Inspector Calls');
       await click(geoPage, '[data-action="go"][data-view="lessons"]');
       await waitText(geoPage, 'Lesson library');
-      await waitText(geoPage, '1252 built-in lessons work offline');
+      await waitText(geoPage, '1364 built-in lessons work offline');
       await geoPage.selectOption('.lesson-subject-select', 'geography');
       await geoPage.waitForSelector('.lesson-card[data-lesson-id="geography-course-chile-earthquake-case-study"]', { timeout: 10000 });
       assert.equal(await geoPage.locator('.lesson-card[data-lesson-id^="geography-course-"]').count(), 147, 'Geography filter shows all 147 course lessons');
@@ -1728,7 +1759,7 @@ async function main() {
       await waitText(engPage, 'An Inspector Calls');
       await click(engPage, '[data-action="go"][data-view="lessons"]');
       await waitText(engPage, 'Lesson library');
-      await waitText(engPage, '1252 built-in lessons work offline');
+      await waitText(engPage, '1364 built-in lessons work offline');
       await engPage.selectOption('.lesson-subject-select', 'english-language');
       await engPage.waitForSelector('.lesson-card[data-lesson-id="english-language-course-lang-p1-anthology-dangers-single-story"]', { timeout: 10000 });
       assert.equal(await engPage.locator('.lesson-card[data-lesson-id^="english-language-course-"]').count(), 56, 'English Language filter shows all 56 course lessons');
@@ -1818,7 +1849,7 @@ async function main() {
       await waitText(fPage, 'An Inspector Calls');
       await click(fPage, '[data-action="go"][data-view="lessons"]');
       await waitText(fPage, 'Lesson library');
-      await waitText(fPage, '1252 built-in lessons work offline');
+      await waitText(fPage, '1364 built-in lessons work offline');
       await waitText(fPage, 'across 18 subjects plus FSMQ Additional Maths');
       await fPage.selectOption('.lesson-subject-select', 'fsmq');
       await fPage.waitForSelector('.lesson-card[data-lesson-id="fsmq-algebra-notation"]', { timeout: 10000 });
@@ -1876,7 +1907,7 @@ async function main() {
       await waitText(mPage, 'An Inspector Calls');
       await click(mPage, '[data-action="go"][data-view="lessons"]');
       await waitText(mPage, 'Lesson library');
-      await waitText(mPage, '1252 built-in lessons work offline');
+      await waitText(mPage, '1364 built-in lessons work offline');
       await mPage.selectOption('.lesson-subject-select', 'maths');
       await mPage.waitForSelector('.lesson-card[data-lesson-id="maths4ma1-differentiation-powers"]', { timeout: 10000 });
       assert.equal(await mPage.locator('.lesson-card[data-lesson-id^="maths4ma1-"]').count(), 128, 'Maths filter shows all 128 4MA1 Higher lessons');
@@ -2066,7 +2097,7 @@ async function main() {
       await waitText(cPage, 'An Inspector Calls');
       await click(cPage, '[data-action="go"][data-view="lessons"]');
       await waitText(cPage, 'Lesson library');
-      await waitText(cPage, '1252 built-in lessons work offline');
+      await waitText(cPage, '1364 built-in lessons work offline');
       await cPage.selectOption('.lesson-subject-select', 'computer-science');
       await cPage.waitForSelector('.lesson-card[data-lesson-id="cs8525-binary-search"]', { timeout: 10000 });
       assert.equal(await cPage.locator('.lesson-card[data-lesson-id^="cs8525-"]').count(), 128, 'CS filter shows all 128 AQA 8525 lessons');
@@ -2253,9 +2284,171 @@ async function main() {
       const doneText = await cPage.locator('.ll-done').innerText();
       assert.match(doneText, /Past paper questions/, 'done screen lists past paper questions');
       assert.match(doneText, /Real past paper/, 'done screen marks the real past paper question');
+      assert.match(doneText, /\d+ of \d+ attempted/i, 'done screen shows numeric attempted count');
+      const ppNoteText = await cPage.locator('.ll-pp-note').innerText();
+      assert.match(ppNoteText, /\d+ of \d+ done/i, 'progress path note shows numeric done count');
+      assert.ok(!/true of/.test(ppNoteText), 'progress path note does not show boolean true as the done count');
+      assert.ok(!/true of/.test(doneText), 'done screen does not show boolean true as the attempted count');
+      assert.ok(!/0 \/ 0 marks/.test(doneText), 'done screen shows real mark-scheme marks, not 0 / 0');
       await shot(cPage, '132-cs8525-done');
       zeroErrors();
     } finally { await cApp.close(); }
+  });
+
+  await test('DT 8552 course: library filter and badges, checked lesson in each section, robot NEA, rich teach-back, 320 px layout and labelled Original exam-style past paper step', async () => {
+    const { app: dApp, page: dPage, errors: dErrors } = await launch({ seed: true });
+    const zeroErrors = () => assert.deepEqual(dErrors, []);
+    try {
+      await waitText(dPage, 'An Inspector Calls');
+      await click(dPage, '[data-action="go"][data-view="lessons"]');
+      await waitText(dPage, 'Lesson library');
+      await waitText(dPage, '1364 built-in lessons work offline');
+      await dPage.selectOption('.lesson-subject-select', 'design-technology');
+      await dPage.waitForSelector('.lesson-card[data-lesson-id="dt8552-tolerances"]', { timeout: 10000 });
+      assert.equal(await dPage.locator('.lesson-card[data-lesson-id^="dt8552-"]').count(), 112, 'DT filter shows all 112 AQA 8552 lessons');
+      const richCard = await dPage.locator('.lesson-card[data-lesson-id="dt8552-tolerances"]').innerText();
+      assert.match(richCard, /AQA 8552/, 'AQA 8552 badge on card');
+      assert.match(richCard, /Paper 1 · 8552/, 'Paper 1 8552 badge on card');
+      assert.match(richCard, /Rich teaching/, 'Rich teaching badge on card');
+      assert.match(richCard, /Spec 3\.3\.8/, 'spec reference on card');
+      assert.match(richCard, /GCSE 9-1/i, 'level label on card');
+      const neaCard = await dPage.locator('.lesson-card[data-lesson-id="dt8552-robot-testing-and-evaluation"]').innerText();
+      assert.match(neaCard, /NEA · 8552/, 'NEA 8552 badge on card');
+      assert.match(neaCard, /Spec NEA/, 'NEA spec reference on card');
+      await dPage.locator('.lesson-card[data-lesson-id="dt8552-tolerances"]').scrollIntoViewIfNeeded();
+      await dPage.waitForTimeout(200);
+      await shot(dPage, '133-dt8552-library');
+
+      const sections = [
+        { id: 'dt8552-energy-storage-systems', title: /energy storage/i, spec: /3\.1\.2/, paper: /Paper 1 · 8552/ },
+        { id: 'dt8552-types-of-forces', title: /types of forces/i, spec: /3\.2\.2/, paper: /Paper 1 · 8552/ },
+        { id: 'dt8552-tolerances', title: /tolerances/i, spec: /3\.3\.8/, paper: /Paper 1 · 8552/ },
+        { id: 'dt8552-robot-control-electronics-programming', title: /control electronics/i, spec: /NEA/, paper: /NEA · 8552/ }
+      ];
+      async function startDt(id) {
+        await dPage.evaluate(async ({ lessonId }) => {
+          const pre = await window.ontask.getSnapshot();
+          if (pre.activeLesson) throw new Error('another lesson is still active before ' + lessonId);
+          await window.ontask.startLesson({ lessonId: lessonId });
+        }, { lessonId: id });
+        await dPage.waitForSelector('.lesson-lock', { timeout: 12000 });
+        await waitText(dPage, 'Question 1 of');
+      }
+      async function endDtEarly() {
+        await click(dPage, '.ll-end-link');
+        await dPage.waitForSelector('.lock-dialog');
+        await click(dPage, '[data-action="lockOpenUnlock"]');
+        await dPage.waitForSelector('#unlock-code');
+        await fill(dPage, '#unlock-code', CODE);
+        await click(dPage, 'form[data-form="unlockSession"] button[type="submit"]');
+        await dPage.waitForSelector('.lessons-page', { timeout: 10000 });
+        await dPage.waitForTimeout(250);
+      }
+      let firstFadedChecked = false;
+      for (const item of sections) {
+        await startDt(item.id);
+        assert.match(await dPage.locator('.ll-title').innerText(), item.title, item.id + ' lesson title');
+        const meta = await dPage.locator('.ll-meta').innerText();
+        assert.match(meta, /AQA 8552/, item.id + ' lock shows AQA 8552');
+        assert.match(meta, item.paper, item.id + ' lock shows paper label');
+        assert.match(meta, item.spec, item.id + ' lock shows spec reference');
+        assert.match(meta, /Foundation|Core|Stretch/, item.id + ' lock shows difficulty band');
+        assert.match(await dPage.locator('.ll-subject').innerText(), /Design and Technology/i, item.id + ' subject');
+        assert.match(await dPage.locator('.ll-subject').innerText(), /GCSE 9-1/i, item.id + ' level');
+        const teachText = await dPage.locator('.ll-card.ll-teach').innerText();
+        assert.ok(teachText.length > 160, item.id + ' has real teaching text');
+        assert.ok(!/```|\| --- \|/.test(teachText), item.id + ' has no raw markdown visible');
+        assert.equal(await dPage.locator('.rich-ways').count(), 1, item.id + ' shows rich explanation styles');
+        assert.ok(await dPage.locator('.rich-ways .rich-way').count() >= 3, item.id + ' has analogy, method and formal');
+        assert.equal(await dPage.locator('.rich-faded').count(), 1, item.id + ' shows a faded example');
+        if (!firstFadedChecked) {
+          await click(dPage, '.rich-faded > summary');
+          const faded = await dPage.evaluate(async () => {
+            const p = (await window.ontask.getSnapshot()).activeLesson;
+            return p.lesson.steps[0].faded;
+          });
+          await fill(dPage, '#rich-faded-input', String(faded.answer));
+          await click(dPage, 'form[data-form="richFaded"] button[type="submit"]');
+          await dPage.waitForSelector('.rich-faded-result.is-ok', { timeout: 6000 });
+          assert.match(await dPage.locator('.rich-faded-result').innerText(), /Faded example complete/i, 'faded example checks the answer');
+          firstFadedChecked = true;
+        }
+        if (item.id === 'dt8552-robot-control-electronics-programming') {
+          for (const w of [360, 320]) {
+            await resize(dApp, w, w === 360 ? 760 : 700);
+            await dPage.waitForTimeout(300);
+            await dPage.locator('.ll-card.ll-teach').scrollIntoViewIfNeeded();
+            await dPage.waitForTimeout(200);
+            await noHorizontalOverflow(dPage, w + '/dt8552');
+            await shot(dPage, '134-dt8552-nea-' + w);
+          }
+          await resize(dApp, 1320, 880);
+          await dPage.waitForTimeout(200);
+        }
+        await click(dPage, '[data-action="lessonAdvance"]');
+        await dPage.waitForSelector('.ll-question-prompt', { timeout: 8000 });
+        const prompt = await dPage.locator('.ll-question-prompt').innerText();
+        assert.ok(prompt.length > 3, item.id + ' first question prompt renders');
+        await endDtEarly();
+      }
+      assert.ok(firstFadedChecked, 'rich DT faded example was checked');
+
+      // Complete a full rich lesson: teach-back, numbered questions, labelled Original exam-style past paper step and summary counts.
+      await resize(dApp, 1320, 880);
+      await startDt('dt8552-gears-and-pulleys');
+      let teachBackChecked = false, sawOriginalPP = false;
+      let guard = 0;
+      while (guard++ < 220) {
+        const cur = await lessonCurrent(dPage);
+        if (!cur) throw new Error('DT rich lesson ended unexpectedly');
+        if (cur.stage === 'done') break;
+        if (cur.stage === 'teach') { await click(dPage, '[data-action="lessonAdvance"]'); continue; }
+        if (cur.stage === 'recap') {
+          await dPage.waitForSelector('.rich-teachback', { timeout: 8000 });
+          const points = await dPage.evaluate(async () => (await window.ontask.getSnapshot()).activeLesson.lesson.teachBack || []);
+          await fill(dPage, '#rich-teachback-input', 'My explanation: ' + points.join('; '));
+          await click(dPage, 'form[data-form="richTeachBack"] button[type="submit"]');
+          await dPage.waitForSelector('.rich-teachback-result.is-ok', { timeout: 6000 });
+          assert.match(await dPage.locator('.rich-teachback-result').innerText(), /Teach-back complete/i, 'teach-back checks key ideas');
+          teachBackChecked = true;
+          await shot(dPage, '135-dt8552-rich-teachback');
+          await click(dPage, '[data-action="lessonAdvance"]');
+          continue;
+        }
+        if (cur.stage === 'question' || cur.stage === 'final') { await answerLessonQuestion(dPage, cur.q, 'right'); continue; }
+        if (cur.stage === 'feedback' || cur.stage === 'finalFeedback') { await click(dPage, '[data-action="lessonAdvance"]'); continue; }
+        if (cur.stage === 'pastpaper') {
+          if (!sawOriginalPP) {
+            assert.equal(await dPage.locator('.pp-card[data-past-paper="original"]').count(), 1, 'DT lesson shows an Original exam-style past paper step');
+            await waitText(dPage, 'Original exam-style');
+            const ppText = await dPage.locator('.pp-card').innerText();
+            assert.match(ppText, /Original exam-style/, 'past paper step labelled Original exam-style');
+            assert.match(ppText, /not a published past paper/i, 'past paper step labelled Not a past paper');
+            await shot(dPage, '136-dt8552-original-past-paper');
+            sawOriginalPP = true;
+          }
+          if (!cur.pastPaper || !cur.pastPaper.attempted) { await submitPastPaperAttempt(dPage); continue; }
+          await click(dPage, '.pp-card [data-action="lessonAdvance"]');
+          await dPage.waitForTimeout(180);
+          continue;
+        }
+        throw new Error('unexpected DT lesson stage: ' + cur.stage);
+      }
+      await dPage.waitForSelector('.ll-done', { timeout: 10000 });
+      assert.ok(teachBackChecked, 'rich DT teach-back was checked');
+      assert.ok(sawOriginalPP, 'labelled DT original past paper question was seen');
+      const doneText = await dPage.locator('.ll-done').innerText();
+      assert.match(doneText, /Past paper questions/, 'done screen lists past paper questions');
+      assert.match(doneText, /Original exam-style/, 'done screen marks the original exam-style question');
+      assert.match(doneText, /\d+ of \d+ attempted/i, 'done screen shows numeric attempted count');
+      const ppNoteText = await dPage.locator('.ll-pp-note').innerText();
+      assert.match(ppNoteText, /\d+ of \d+ done/i, 'progress path note shows numeric done count');
+      assert.ok(!/true of/.test(ppNoteText), 'progress path note does not show boolean true as the done count');
+      assert.ok(!/true of/.test(doneText), 'done screen does not show boolean true as the attempted count');
+      assert.ok(!/0 \/ 0 marks/.test(doneText), 'done screen shows real mark-scheme marks, not 0 / 0');
+      await shot(dPage, '137-dt8552-done');
+      zeroErrors();
+    } finally { await dApp.close(); }
   });
 
   await test('whiteboard: draw ink on the local page, recognise handwriting, edit misread words, send ink to Freebuff, mark point by point and save History', async () => {

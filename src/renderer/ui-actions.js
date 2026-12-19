@@ -532,7 +532,7 @@ function lessonFeedbackHtml(lesson, view, session, isFinal) {
   const fb = view.lastFeedback || {};
   const q = isFinal ? lesson.finalCheck : ((lesson.steps || [])[session.stepIndex] || {}).question || {};
   const isMaths = !!(lesson && lesson.mathsCourse);
-  const isCs = !!(lesson && lesson.csCourse);
+  const isCs = !!(lesson && (lesson.csCourse || lesson.dtCourse));
   const me = v => isCs ? csHtml(v) : (isMaths ? mathHtml(v) : esc(v));
   const mh = v => isCs ? csNl2br(v) : (isMaths ? mathNl2br(v) : nl2br(v));
   const nextLabel = isFinal ? 'See my summary' : (fb.correct || fb.revealed ? 'Next step' : 'Try the question again');
@@ -811,7 +811,7 @@ function mockLockHtml() {
     '</div></div>';
 }
 function richStepExtrasHtml(lesson, step, session) {
-  const cs = !!(lesson && lesson.csCourse);
+  const cs = !!(lesson && (lesson.csCourse || lesson.dtCourse));
   const rh = v => cs ? csNl2br(v) : mathNl2br(v);
   const re = v => cs ? csHtml(v) : mathHtml(v);
   const styles = step.styles || {};
@@ -841,7 +841,7 @@ function pastPaperPanelHtml(lesson, view, payload) {
   const pp = view.pastPaper || {}, q = pp.current || {}, res = pp.result || null;
   const total = pp.total || 0, number = pp.number || 1, real = !!q.real;
   const isMaths = !!(lesson && lesson.mathsCourse);
-  const isCs = !!(lesson && lesson.csCourse);
+  const isCs = !!(lesson && (lesson.csCourse || lesson.dtCourse));
   const mh = v => isCs ? csNl2br(v) : (isMaths ? mathNl2br(v) : nl2br(v));
   const me = v => isCs ? csHtml(v) : (isMaths ? mathHtml(v) : esc(v));
   const badge = '<span class="pp-badge ' + (real ? 'is-real' : 'is-original') + '">' + (real ? 'Real past paper' : 'Original exam-style') + '</span>';
@@ -893,10 +893,10 @@ function lessonLockHtml() {
       (view.reteachFirst ? '<div class="ll-reteach-first" role="note"><p class="eyebrow">' + icon('rotate', 14) + ' Re-teach first</p><p>You missed this topic before. Read this explanation first, then try the question again.</p>' + (view.reteachReminder ? '<p class="ll-reteach-line">' + esc(view.reteachReminder) + '</p>' : '') + '</div>' : '') +
       '<p class="eyebrow">' + icon('book', 15) + ' Question ' + num + ' of ' + total + ' · ' + (view.reteachFirst ? 'Re-teach' : 'Learn') + (step.hard ? ' · harder' : '') + '</p>' +
       '<h1 class="ll-heading" id="ll-heading">' + esc(step.title) + '</h1>' +
-      (!view.reteachFirst && view.reminder ? '<div class="ll-reteach ll-inline-reteach"><p class="eyebrow">' + icon('rotate', 15) + ' Go back to the explanation</p><p>' + (lesson.csCourse ? csNl2br(view.reminder) : (lesson.mathsCourse ? mathNl2br(view.reminder) : nl2br(view.reminder))) + '</p></div>' : '') +
-      '<p class="ll-teach-text">' + (lesson.csCourse ? csNl2br(step.teach) : (lesson.mathsCourse ? mathNl2br(step.teach) : nl2br(step.teach))) + '</p>' +
-      (step.example ? '<div class="ll-example"><p class="eyebrow">' + icon('spark', 15) + ' Worked example</p><p>' + (lesson.csCourse ? csNl2br(step.example) : (lesson.mathsCourse ? mathNl2br(step.example) : nl2br(step.example))) + '</p></div>' : '') +
-      ((lesson.mathsCourse || lesson.csCourse) && lesson.rich ? richStepExtrasHtml(lesson, step, session) : '') +
+      (!view.reteachFirst && view.reminder ? '<div class="ll-reteach ll-inline-reteach"><p class="eyebrow">' + icon('rotate', 15) + ' Go back to the explanation</p><p>' + ((lesson.csCourse || lesson.dtCourse) ? csNl2br(view.reminder) : (lesson.mathsCourse ? mathNl2br(view.reminder) : nl2br(view.reminder))) + '</p></div>' : '') +
+      '<p class="ll-teach-text">' + ((lesson.csCourse || lesson.dtCourse) ? csNl2br(step.teach) : (lesson.mathsCourse ? mathNl2br(step.teach) : nl2br(step.teach))) + '</p>' +
+      (step.example ? '<div class="ll-example"><p class="eyebrow">' + icon('spark', 15) + ' Worked example</p><p>' + ((lesson.csCourse || lesson.dtCourse) ? csNl2br(step.example) : (lesson.mathsCourse ? mathNl2br(step.example) : nl2br(step.example))) + '</p></div>' : '') +
+      ((lesson.mathsCourse || lesson.csCourse || lesson.dtCourse) && lesson.rich ? richStepExtrasHtml(lesson, step, session) : '') +
       (view.levelNote ? '<p class="ll-level-note">' + icon('spark', 14) + esc(view.levelNote) + '</p>' : '') +
       '<div class="ll-actions"><button type="button" class="btn btn-primary btn-lg" data-action="lessonAdvance" data-autofocus>Try a question ' + icon('arrowRight', 18) + '</button></div></section>';
   } else if ((stage === 'question' || stage === 'final') && (stage === 'final' ? lesson.finalCheck : step && step.question)) {
@@ -904,23 +904,23 @@ function lessonLockHtml() {
     section = '<section class="ll-card ll-question" aria-labelledby="ll-heading">' +
       '<p class="eyebrow">' + icon('target', 15) + ' Question ' + num + ' of ' + total + ' · ' + (isFinal ? 'Final check' : (view.tries > 0 ? 'Try again' : 'Try it')) + (view.hard || q.hard ? ' · harder' : '') + (view.tries > 0 ? ' · attempt ' + (view.tries + 1) + ' of ' + view.maxTries : '') + '</p>' +
       '<h1 class="ll-heading" id="ll-heading">' + (isFinal ? 'Final check: show what you know.' : esc(step.title)) + '</h1>' +
-      (view.reminder && view.tries > 0 ? '<div class="ll-reteach ll-inline-reteach"><p class="eyebrow">' + icon('rotate', 15) + ' Let us try it a different way</p><p>' + (lesson.csCourse ? csNl2br(view.reminder) : (lesson.mathsCourse ? mathNl2br(view.reminder) : nl2br(view.reminder))) + '</p></div>' : '') +
-      '<div class="ll-question-prompt">' + (lesson.csCourse ? csNl2br(q.prompt) : (lesson.mathsCourse ? mathNl2br(q.prompt) : nl2br(q.prompt))) + '</div>' +
-      '<form class="ll-answer-form" data-form="lessonAnswer" novalidate>' + lessonQuestionHtml(q, isFinal, view.tries, !!lesson.mathsCourse, !!lesson.csCourse) +
+      (view.reminder && view.tries > 0 ? '<div class="ll-reteach ll-inline-reteach"><p class="eyebrow">' + icon('rotate', 15) + ' Let us try it a different way</p><p>' + ((lesson.csCourse || lesson.dtCourse) ? csNl2br(view.reminder) : (lesson.mathsCourse ? mathNl2br(view.reminder) : nl2br(view.reminder))) + '</p></div>' : '') +
+      '<div class="ll-question-prompt">' + ((lesson.csCourse || lesson.dtCourse) ? csNl2br(q.prompt) : (lesson.mathsCourse ? mathNl2br(q.prompt) : nl2br(q.prompt))) + '</div>' +
+      '<form class="ll-answer-form" data-form="lessonAnswer" novalidate>' + lessonQuestionHtml(q, isFinal, view.tries, !!lesson.mathsCourse, !!(lesson.csCourse || lesson.dtCourse)) +
       '<p class="form-error" role="alert" hidden></p><div class="ll-actions"><button type="submit" class="btn btn-primary btn-lg">' + (isFinal ? 'Check final answer' : 'Check answer') + ' ' + icon('arrowRight', 18) + '</button><button type="button" class="btn btn-secondary btn-lg wb-open-btn" data-action="whiteboardOpen">' + icon('book', 17) + ' Write your answer</button><span class="form-hint">OnTask marks your answer. There is no “I got it right” button.</span></div></form></section>';
   } else if ((stage === 'feedback' || stage === 'finalFeedback') && view.lastFeedback) {
     section = lessonFeedbackHtml(lesson, view, session, isFinal);
   } else if (stage === 'recap') {
     section = '<section class="ll-card ll-recap" aria-labelledby="ll-heading"><p class="eyebrow">' + icon('spark', 15) + ' Question ' + num + ' of ' + total + ' · Recap</p><h1 class="ll-heading" id="ll-heading">Let us bring it together.</h1><p class="ll-teach-text">Read each point once more before the final check. This is where it clicks.</p>' +
       '<ul class="ll-recap-list">' + ((lesson.recap && lesson.recap.points) || []).map(p => '<li>' + icon('check', 16) + '<span>' + ((lesson.mathsCourse || lesson.csCourse) ? (lesson.csCourse ? csHtml(p) : mathHtml(p)) : esc(p)) + '</span></li>').join('') + '</ul>' +
-      ((lesson.mathsCourse || lesson.csCourse) && lesson.rich ? richTeachBackHtml(lesson) : '') +
+      ((lesson.mathsCourse || lesson.csCourse || lesson.dtCourse) && lesson.rich ? richTeachBackHtml(lesson) : '') +
       '<div class="ll-actions"><button type="button" class="btn btn-primary btn-lg" data-action="lessonAdvance" data-autofocus>Start final check ' + icon('arrowRight', 18) + '</button></div></section>';
   } else if (stage === 'pastpaper' && ppView && ppView.current) {
     section = pastPaperPanelHtml(lesson, view, payload);
   } else if (stage === 'done') {
     const totalQ = view.questionTotal || lesson.totalQuestions || (steps.length + 1);
     const learned = steps.filter(s => !s.practice).map(s => s.title).slice(0, 24).concat(['Recap', 'Final check', 'Past paper questions']);
-    const ppDone = ppView && ppView.total ? ppView : null;
+    const ppDone = (view.pastPaperSummary && view.pastPaperSummary.total) ? view.pastPaperSummary : (ppView && ppView.total ? ppView : null);
     const ppDoneHtml = ppDone ? '<div class="ll-done-pp" data-done-past-paper><p class="eyebrow">' + icon('target', 15) + ' Past paper questions · ' + (ppDone.attempted || 0) + ' of ' + ppDone.total + ' attempted</p><p class="ll-done-pp-score"><strong>' + (ppDone.awarded || 0) + ' / ' + (ppDone.maxMarks || 0) + ' marks</strong> from the mark schemes</p><ul class="ll-done-pp-list">' + (ppDone.questions || []).map(q => '<li><span class="pp-mini-badge ' + (q.real ? 'is-real' : 'is-original') + '">' + (q.real ? 'Real past paper' : 'Original exam-style') + '</span><span class="ll-done-pp-src">' + esc(q.sourceLabel || '') + '</span><strong>' + (q.awarded || 0) + ' / ' + (q.total || 0) + '</strong></li>').join('') + '</ul></div>' : '';
     const confetti = Array.from({ length: 14 }, (_, i) => '<span class="ll-confetti" style="--i:' + i + '" aria-hidden="true"></span>').join('');
     section = '<section class="ll-card ll-done" aria-labelledby="ll-heading"><div class="ll-confetti-wrap" aria-hidden="true">' + confetti + '</div><div class="ll-done-mark">' + icon('spark', 34) + '</div><p class="eyebrow">Question ' + total + ' of ' + total + ' · Lesson complete</p><h1 class="ll-heading" id="ll-heading">You did it. Lesson complete.</h1><p class="ll-teach-text">You learned ' + esc(lesson.title) + ' at ' + esc(view.levelLabel || lessonLevelLabel(lesson.level)) + '. You reached mastery: ' + (session.mastery ? esc(String(session.mastery.percent || 0) + '% overall, last 3 correct') : '80% overall and the last 3 right') + '.</p>' +
@@ -933,13 +933,13 @@ function lessonLockHtml() {
   }
   const trackLabel = lesson.track && window.OnTaskOlympiad ? window.OnTaskOlympiad.trackLabel(lesson.track) : '';
   const subjectLine = (lesson.source === 'generated' ? 'Generated · ' : lesson.source === 'imported' ? 'Imported · ' : '') + (trackLabel ? trackLabel + ' · ' : '') + esc(lesson.subject) + (lesson.track ? ' · Olympiad' : '') + ' · ' + esc(view.levelLabel || lessonLevelLabel(lesson.level));
-  const metaLine = (typeof lessonMetaBadges === 'function' && (lesson.mathsCourse || lesson.csCourse || lesson.papersLabel || lesson.higherOnly || lesson.specPoint || lesson.difficultyLabel || lesson.difficulty || lesson.beyond || lesson.triple || lesson.tripleLabel || lesson.practical || lesson.practicalLabel || lesson.paper || lesson.paperLabel || lesson.caseStudy || lesson.caseStudyLabel || lesson.skills || lesson.skillsLabel || lesson.englishSubject || lesson.englishSubjectLabel || lesson.trialLabel || lesson.tierLabel)) ? '<div class="ll-meta">' + lessonMetaBadges(lesson, false) + '</div>' : '';
+  const metaLine = (typeof lessonMetaBadges === 'function' && (lesson.mathsCourse || lesson.csCourse || lesson.dtCourse || lesson.papersLabel || lesson.higherOnly || lesson.specPoint || lesson.difficultyLabel || lesson.difficulty || lesson.beyond || lesson.triple || lesson.tripleLabel || lesson.practical || lesson.practicalLabel || lesson.paper || lesson.paperLabel || lesson.caseStudy || lesson.caseStudyLabel || lesson.skills || lesson.skillsLabel || lesson.englishSubject || lesson.englishSubjectLabel || lesson.trialLabel || lesson.tierLabel)) ? '<div class="ll-meta">' + lessonMetaBadges(lesson, false) + '</div>' : '';
   return '<div class="lesson-lock"><div class="ll-wrap">' +
     '<header class="ll-top"><div class="ll-brand">' + logoMark(30) + '<span class="ll-brand-name">OnTask</span><span class="ll-tag">Lesson Lock</span></div><div class="ll-top-meta"><span class="ll-only">' + icon('lock', 14) + 'OnTask + Freebuff only</span><button type="button" class="ll-freebuff" data-action="openAllowedApp" data-bundle-id="com.freebuff.app">' + icon('spark', 14) + 'Open Freebuff</button></div></header>' +
     '<div class="ll-head"><div class="ll-head-copy"><p class="ll-subject">' + subjectLine + '</p><h2 class="ll-title">' + esc(lesson.title) + '</h2>' + metaLine + '</div><div class="ll-step-count" aria-live="polite"><strong>Question ' + num + ' of ' + total + '</strong><span>' + esc(view.expectedLabel || '20–30 min expected') + ' · ' + esc(view.stageLabel || '') + '</span></div></div>' +
     lockPlannerStripHtml() +
     '<div class="ll-path-wrap"><div class="ll-path" role="img" aria-label="Lesson progress: question ' + num + ' of ' + total + '">' + path + '</div><div class="ll-progress" aria-hidden="true"><span style="width:' + pct + '%"></span></div>' +
-    (ppTotalN ? '<p class="ll-pp-note">' + icon('target', 12) + ' <span>' + (stage === 'pastpaper' || stage === 'done' ? 'Past paper questions: ' + (ppView.attempted || 0) + ' of ' + ppTotalN + ' done' : ppTotalN + ' past paper question' + (ppTotalN === 1 ? '' : 's') + ' at the end count toward finishing') + '</span></p>' : '') + '</div>' +
+    (ppTotalN ? '<p class="ll-pp-note">' + icon('target', 12) + ' <span>' + (stage === 'pastpaper' || stage === 'done' ? 'Past paper questions: ' + ((view.pastPaperSummary && view.pastPaperSummary.attempted) || (ppView.attempted || 0)) + ' of ' + ppTotalN + ' done' : ppTotalN + ' past paper question' + (ppTotalN === 1 ? '' : 's') + ' at the end count toward finishing') + '</span></p>' : '') + '</div>' +
     lessonAskHtml(payload) +
     lockSlotHtml() +
     (lesson.source === 'generated' && lesson.accuracyNote ? '<p class="ll-gen-note" role="note">' + icon('spark', 13) + '<span>' + esc(lesson.accuracyNote) + '</span></p>' : '') +
@@ -1504,7 +1504,7 @@ const forms = {
     const T = window.OnTaskTeaching;
     if (!T || !T.checkFaded) { setFormError(form, 'The faded example checker is not ready.'); return; }
     const res = T.checkFaded(faded, raw);
-    const cs = !!(payload.lesson && payload.lesson.csCourse);
+    const cs = !!(payload.lesson && (payload.lesson.csCourse || payload.lesson.dtCourse));
     const rh = v => cs ? csHtml(v) : mathHtml(v);
     const box = form.querySelector('.rich-faded-result');
     if (box) {
@@ -1523,7 +1523,7 @@ const forms = {
     const T = window.OnTaskTeaching;
     if (!T || !T.checkTeachBack) { setFormError(form, 'The teach-back checker is not ready.'); return; }
     const res = T.checkTeachBack(payload.lesson, raw);
-    const cs = !!(payload.lesson && payload.lesson.csCourse);
+    const cs = !!(payload.lesson && (payload.lesson.csCourse || payload.lesson.dtCourse));
     const rh = v => cs ? csHtml(v) : mathHtml(v);
     const wrap = form.closest('[data-rich-teachback]') || form.parentNode;
     const box = wrap ? wrap.querySelector('.rich-teachback-result') : null;

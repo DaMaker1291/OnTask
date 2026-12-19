@@ -637,9 +637,10 @@ function lessonMetaBadges(l, card) {
   if (l.englishSubjectLabel || l.englishSubject) out += '<span class="' + chip + ' is-engsubject ' + (String(l.englishSubjectLabel || l.englishSubject) === 'Literature' ? 'is-englit' : 'is-englang') + '">' + esc(l.englishSubjectLabel || l.englishSubject) + '</span>';
   if (l.mathsCourse) out += '<span class="' + chip + ' is-maths">4MA1 Higher</span>';
   if (l.csCourse) out += '<span class="' + chip + ' is-cs">AQA 8525A</span>';
+  if (l.dtCourse) out += '<span class="' + chip + ' is-dt">AQA 8552</span>';
   if (l.papersLabel) out += '<span class="' + chip + ' is-paper">' + esc(l.papersLabel) + '</span>';
   if (l.higherOnly) out += '<span class="' + chip + ' is-higher">' + esc(l.higherOnlyLabel || 'Higher tier only') + '</span>';
-  if ((l.mathsCourse || l.csCourse || l.rich) && l.rich) out += '<span class="' + chip + ' is-rich">Rich teaching</span>';
+  if ((l.mathsCourse || l.csCourse || l.dtCourse || l.rich) && l.rich) out += '<span class="' + chip + ' is-rich">Rich teaching</span>';
   if (l.specPoint) out += '<span class="' + (card ? 'lesson-card-meta' : 'll-meta-chip') + ' is-spec">' + (card ? 'Spec ' : '') + esc(l.specPoint) + '</span>';
   if (l.difficultyLabel || l.difficulty) out += '<span class="' + (card ? 'lesson-card-meta' : 'll-meta-chip') + ' is-diff">' + esc(l.difficultyLabel || l.difficulty) + '</span>';
   if (l.beyond) out += '<span class="' + (card ? 'lesson-card-meta' : 'll-meta-chip') + ' is-beyond">' + esc(l.beyondNote || 'Beyond 6993') + '</span>';

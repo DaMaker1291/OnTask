@@ -182,6 +182,7 @@
       // clearly labelled Original exam-style questions instead.
       if (l.mathsCourse && !idHit) return;
       if (l.csCourse && !idHit) return;
+      if (l.dtCourse && !idHit) return;
       let score = strongHits * 5 + weakHits + (idHit ? 15 : 0);
       if (l.category === 'fsmq') score += q.subject === 'fsmq' ? 8 : 0;
       scored.push({ q: q, score: score, idHit: idHit, strongHits: strongHits });

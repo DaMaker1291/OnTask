@@ -23,16 +23,39 @@ function run(file, args, timeout) {
   });
 }
 
+// `lsappinfo info -only name` and `-all` print key=value pairs, for example
+//   "LSDisplayName"="Preview"
+//   "CFBundleIdentifier"="com.apple.Preview"
+//   "pid"=1234
+// Read every quoted key=value pair instead of assuming a bare value or a fixed key name.
+function parseLsFields(text) {
+  const out = {};
+  const src = String(text || '');
+  const re = /"([^"]+)"\s*=\s*"([^"]*)"/g;
+  let m;
+  while ((m = re.exec(src))) if (!(m[1] in out)) out[m[1]] = m[2];
+  return out;
+}
+function lsField(fields, keys) {
+  for (const key of keys) if (fields[key]) return fields[key];
+  return '';
+}
+function parseLsName(text) {
+  const f = parseLsFields(text);
+  return lsField(f, ['LSDisplayName', 'CFBundleName', 'name', 'kLSDisplayName']);
+}
+function parseLsBundleId(text) {
+  const f = parseLsFields(text);
+  return lsField(f, ['CFBundleIdentifier', 'bundleID', 'kLSBundleIdentifier']);
+}
 function parseLsappinfo(text, asn) {
   const out = String(text || '');
   const block = out.indexOf(asn) >= 0 ? out.slice(out.indexOf(asn)) : out;
-  const name = /"name"\s*=\s*"([^"]*)"/.exec(block) || /"name"\s*=\s*"([^"]*)"/.exec(out);
-  const bundle = /"bundleID"\s*=\s*"([^"]*)"/.exec(block) || /"bundleID"\s*=\s*"([^"]*)"/.exec(out);
-  const pid = /"pid"\s*=\s*(\d+)/.exec(block) || /"pid"\s*=\s*(\d+)/.exec(out);
+  const pidM = /"pid"\s*=\s*(\d+)/.exec(block) || /"pid"\s*=\s*(\d+)/.exec(out);
   return {
-    name: name ? name[1] : '',
-    bundleId: bundle ? bundle[1] : '',
-    pid: pid ? Number(pid[1]) : null
+    name: parseLsName(block) || parseLsName(out),
+    bundleId: parseLsBundleId(block) || parseLsBundleId(out),
+    pid: pidM ? Number(pidM[1]) : null
   };
 }
 
@@ -73,7 +96,7 @@ function parseLsappinfoList(text) {
     if (!pidM) return;
     const typeM = /\btype\s*=\s*"([^"]*)"/.exec(block);
     const type = typeM ? typeM[1] : '';
-    const bidM = /\bbundleID\s*=\s*"([^"]*)"/.exec(block);
+    const bidM = /\b(?:CFBundleIdentifier|bundleID)\s*=\s*"([^"]*)"/.exec(block);
     const name = head[1] || '';
     if (!/^foreground$/i.test(type)) return;
     const bundleId = bidM ? bidM[1] : '';
@@ -113,10 +136,11 @@ class MacAdapter {
       const front = (await run(LSAPPINFO, ['front'])).trim().split(/\s+/)[0];
       if (!front) return null;
       let info = parseLsappinfo(await run(LSAPPINFO, ['info', '-all', front]), front);
-      // Some macOS versions need the keys asked for one at a time.
-      if (!info.name) { try { info.name = (await run(LSAPPINFO, ['info', '-only', 'name', front])).trim().replace(/^"|"$/g, ''); } catch (e) {} }
-      if (!info.bundleId) { try { info.bundleId = (await run(LSAPPINFO, ['info', '-only', 'bundleID', front])).trim().replace(/^"|"$/g, ''); } catch (e) {} }
-      if (!info.pid) { try { info.pid = Number((await run(LSAPPINFO, ['info', '-only', 'pid', front])).trim()); } catch (e) {} }
+      // Some macOS versions need the keys asked for one at a time, and print them as
+      // "LSDisplayName"="Preview" / "CFBundleIdentifier"="com.apple.Preview", not bare values.
+      if (!info.name) { try { info.name = parseLsName(await run(LSAPPINFO, ['info', '-only', 'name', front])); } catch (e) {} }
+      if (!info.bundleId) { try { info.bundleId = parseLsBundleId(await run(LSAPPINFO, ['info', '-only', 'bundleID', front])); } catch (e) {} }
+      if (!info.pid) { try { info.pid = parsePidFromLsappinfo(await run(LSAPPINFO, ['info', '-only', 'pid', front])); } catch (e) {} }
       if (!info.name && !info.bundleId) {
         // Fallback that needs no extra permission on most Macs.
         try {
@@ -232,4 +256,4 @@ class TestAdapter {
   }
 }
 
-module.exports = { MacAdapter, NullAdapter, TestAdapter, parseLsappinfo, parseLsappinfoList, parsePidFromLsappinfo, parentAppFor, run };
+module.exports = { MacAdapter, NullAdapter, TestAdapter, parseLsappinfo, parseLsappinfoList, parseLsName, parseLsBundleId, parsePidFromLsappinfo, parentAppFor, run };
