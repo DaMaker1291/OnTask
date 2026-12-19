@@ -99,6 +99,41 @@ function mathHtml(v) {
   return render(src);
 }
 function mathNl2br(v) { return mathHtml(v); }
+function csHtml(v) {
+  const lines = String(v == null ? '' : v).split('\n');
+  let out = '', i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    if (/^\s*```/.test(line)) {
+      const lang = line.trim().slice(3).trim();
+      i++;
+      const code = [];
+      while (i < lines.length && !/^\s*```/.test(lines[i])) code.push(lines[i++]);
+      if (i < lines.length) i++;
+      out += '<pre class="cs-code' + (lang ? ' lang-' + attr(lang) : '') + '"><code>' + esc(code.join('\n')) + '</code></pre>';
+      continue;
+    }
+    if (/^\s*\|.*\|\s*$/.test(line)) {
+      const rows = [];
+      while (i < lines.length && /^\s*\|.*\|\s*$/.test(lines[i])) rows.push(lines[i++]);
+      let parsed = rows.map(function (r) { return r.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(function (c) { return c.trim(); }); });
+      parsed = parsed.filter(function (cells, idx) { return !(idx === 1 && cells.every(function (c) { return /^:?-{2,}:?$/.test(c); })); });
+      let t = '<div class="cs-table-wrap"><table class="cs-table">';
+      if (parsed.length) {
+        t += '<thead><tr>' + parsed[0].map(function (c) { return '<th>' + esc(c) + '</th>'; }).join('') + '</tr></thead>';
+        if (parsed.length > 1) t += '<tbody>' + parsed.slice(1).map(function (r) { return '<tr>' + r.map(function (c) { return '<td>' + esc(c) + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody>';
+      }
+      t += '</table></div>';
+      out += t;
+      continue;
+    }
+    out += esc(line);
+    i++;
+    if (i < lines.length) out += '<br>';
+  }
+  return out;
+}
+function csNl2br(v) { return csHtml(v); }
 function uidShort(list, prefix) { let n = 0; const set = new Set(list || []); while (set.has(prefix + (++n))) {} return prefix + n; }
 function clampNum(n, lo, hi) { return Math.max(lo, Math.min(hi, n)); }
 function startOfDayMs(ms) { const x = new Date(ms); x.setHours(0, 0, 0, 0); return x.getTime(); }
@@ -601,9 +636,10 @@ function lessonMetaBadges(l, card) {
   if (l.skills || l.skillsLabel) out += '<span class="' + chip + ' is-skill">' + esc(l.skillsLabel || 'Geographical skills') + '</span>';
   if (l.englishSubjectLabel || l.englishSubject) out += '<span class="' + chip + ' is-engsubject ' + (String(l.englishSubjectLabel || l.englishSubject) === 'Literature' ? 'is-englit' : 'is-englang') + '">' + esc(l.englishSubjectLabel || l.englishSubject) + '</span>';
   if (l.mathsCourse) out += '<span class="' + chip + ' is-maths">4MA1 Higher</span>';
+  if (l.csCourse) out += '<span class="' + chip + ' is-cs">AQA 8525A</span>';
   if (l.papersLabel) out += '<span class="' + chip + ' is-paper">' + esc(l.papersLabel) + '</span>';
   if (l.higherOnly) out += '<span class="' + chip + ' is-higher">' + esc(l.higherOnlyLabel || 'Higher tier only') + '</span>';
-  if (l.mathsCourse && l.rich) out += '<span class="' + chip + ' is-rich">Rich teaching</span>';
+  if ((l.mathsCourse || l.csCourse || l.rich) && l.rich) out += '<span class="' + chip + ' is-rich">Rich teaching</span>';
   if (l.specPoint) out += '<span class="' + (card ? 'lesson-card-meta' : 'll-meta-chip') + ' is-spec">' + (card ? 'Spec ' : '') + esc(l.specPoint) + '</span>';
   if (l.difficultyLabel || l.difficulty) out += '<span class="' + (card ? 'lesson-card-meta' : 'll-meta-chip') + ' is-diff">' + esc(l.difficultyLabel || l.difficulty) + '</span>';
   if (l.beyond) out += '<span class="' + (card ? 'lesson-card-meta' : 'll-meta-chip') + ' is-beyond">' + esc(l.beyondNote || 'Beyond 6993') + '</span>';

@@ -664,6 +664,30 @@
       qObj('If P(rain) = 0.3, what is P(no rain)?', '0.7', { tolerance: 0.001, why: '1 - 0.3 = 0.7.', reteach: 'Use 1 minus the probability.' }), '', null)
   ];
 
+
+  /* ---------- Round 12: AQA GCSE Computer Science 8525 misconceptions ---------- */
+  function csR(id, label, diagnosis, mini, answer, wrong, why) {
+    return R(id, label, null, null, diagnosis, mini, qObj(mini, answer, { tolerance: 0, why: why, reteach: mini }), wrong, null);
+  }
+  MISCONCEPTIONS.push(
+    csR('cs-trace-loop', 'Misread the loop bounds or update step', 'You misread how many times the loop runs or how the counter changes. Trace each iteration one line at a time in a table.', 'A loop runs from 1 to 4 inclusive. How many times does it run?', 4, '3', 'Counting 1, 2, 3, 4 gives 4 iterations.'),
+    csR('cs-off-by-one', 'Off-by-one error in indexing or counting', 'You are one out. Check whether counting starts at 0 or 1 and whether the last value is included.', 'A list has 5 items indexed from 0. What is the index of the last item?', 4, '5', 'Indices 0, 1, 2, 3, 4 end at 4.'),
+    csR('cs-binary-place', 'Used the wrong binary place value', 'You used the wrong place value. Binary places double from 1 on the right: 1, 2, 4, 8, 16, 32, 64, 128.', 'What is binary 0000 0100 in decimal?', 4, '8', 'The 1 is in the 4 column.'),
+    csR('cs-hex-convert', 'Mixed up hexadecimal nibbles or place values', 'Check the hex place values and letter values: A=10 to F=15, and each hex digit is worth 4 bits.', 'What is decimal 10 in hexadecimal?', 'A', 'G', '10 is A in hexadecimal because A=10.'),
+    csR('cs-binary-add', 'Forgot a carry in binary addition', 'You forgot a carry. In binary 1 + 1 = 10, so write 0 and carry 1 to the next column.', 'What is binary 1 + 1?', '10', '2', 'In binary, 1 + 1 gives 0 carry 1, written 10.'),
+    csR('cs-file-size', 'Forgot to divide bits by 8 or used the wrong unit', 'Check the units. There are 8 bits in a byte and 1,000 bytes in a kB.', 'How many bytes are in 64 bits?', 8, '64', '64 / 8 = 8 bytes.'),
+    csR('cs-boolean-logic', 'Used the wrong logic gate or operator', 'Check each gate rule: AND needs all inputs 1, OR needs at least one 1, NOT reverses, XOR needs different inputs.', 'What is 1 AND 0?', 0, '1', 'AND outputs 1 only when both inputs are 1.'),
+    csR('cs-operator-order', 'Used the wrong order or integer division rule', 'Check operator precedence and integer division. Brackets first, then multiplication/division, then addition/subtraction; integer division discards the remainder.', 'What is 17 mod 5?', 2, '3', '17 = 3 × 5 + 2, so the remainder is 2.'),
+    csR('cs-sql-where', 'Missed or miswrote the WHERE condition', 'Check the WHERE clause. It must name the exact field, operator and value, with text in single quotes.', 'Which SQL keyword filters rows?', 'WHERE', 'FROM', 'WHERE filters rows using a condition.'),
+    csR('cs-translator', 'Confused compilers, interpreters and assemblers', 'A compiler translates the whole program to machine code; an interpreter translates and runs line by line; an assembler translates assembly to machine code.', 'Which translator converts assembly language to machine code?', 'assembler', 'compiler', 'An assembler translates assembly mnemonics into machine code.'),
+    csR('cs-storage-role', 'Confused volatile and non-volatile memory roles', 'RAM is volatile working memory; ROM is non-volatile and stores the boot program; cache is fast memory close to the CPU.', 'Which is volatile: RAM or ROM?', 'RAM', 'ROM', 'RAM loses its contents when power is off, so it is volatile.'),
+    csR('cs-security-threat', 'Confused the cyber security threat or protection', 'Match the threat to its definition and choose the control that directly addresses it: encryption for interception, firewall for unwanted traffic, training for social engineering.', 'What is phishing?', 'fake emails;phishing', 'a firewall', 'Phishing is a social engineering attack using fake messages to steal information.'),
+    csR('cs-network-layer', 'Placed a protocol in the wrong TCP/IP layer', 'Check the layer: application for HTTP/HTTPS/IMAP, transport for TCP/UDP, internet for IP, link for Ethernet/Wi-Fi/MAC.', 'Which TCP/IP layer contains IP?', 'internet', 'transport', 'IP addressing and routing are in the internet layer.'),
+    csR('cs-compression', 'Counted bits wrongly or used fixed-length codes', 'Check the code lengths. Huffman total bits = sum of frequency × code length; lossless compression must allow exact recovery.', 'With codes A=0 and B=11, how many bits is ABA?', 4, '3', 'A is 1 bit, B is 2 bits, A is 1 bit: 1 + 2 + 1 = 4 bits.'),
+    csR('cs-subroutine', 'Confused parameters with return values or local scope', 'Parameters pass values into a subroutine; a return value sends a result back; local variables exist only inside the subroutine.', 'What sends a result back from a function to the calling code?', 'return value', 'parameter', 'A return value sends the result back to the caller.'),
+    csR('cs-test-data', 'Chose the wrong test data category', 'Normal data should be accepted, boundary data tests the edges of valid ranges, erroneous data should be rejected, and extreme data tests very large values.', 'Which test data is exactly at the edge of an allowed range?', 'boundary', 'normal', 'Boundary data sits exactly at the edge of the valid range.')
+  );
+
   function inferMisconceptions(q) {
     const out = [];
     const prompt = String(q && q.prompt || '');

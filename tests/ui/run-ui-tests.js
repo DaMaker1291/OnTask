@@ -1110,7 +1110,7 @@ async function main() {
       await waitText(page, 'Lesson library');
       await waitText(page, '126 olympiad lessons');
       const libCards = await page.locator('.lesson-card').count();
-      assert.equal(libCards, 1124, 'general library should exclude the 126 olympiad lessons and include the Spanish (60), Physics (107), Chemistry (114), Biology (126), FSMQ (128), Geography (147) and English (140) courses (174 + 60 + 107 + 114 + 126 + 128 + 147 + 140 = 1124), got ' + libCards);
+      assert.equal(libCards, 1252, 'general library should exclude the 126 olympiad lessons and include the Spanish (60), Physics (107), Chemistry (114), Biology (126), FSMQ (128), Geography (147), English (140), Maths (128) and Computer Science (128) courses (174 + 60 + 107 + 114 + 126 + 128 + 147 + 140 + 128 + 128 = 1252), got ' + libCards);
       await fill(page, '#lesson-topic', 'IMO modular arithmetic');
       await page.waitForSelector('.lesson-results .lesson-card', { timeout: 8000 });
       const resultBadges = await page.locator('.lesson-results .lesson-card-source.is-olympiad').allInnerTexts();
@@ -1523,7 +1523,7 @@ async function main() {
       await waitText(sciPage, 'An Inspector Calls');
       await click(sciPage, '[data-action="go"][data-view="lessons"]');
       await waitText(sciPage, 'Lesson library');
-      await waitText(sciPage, '1124 built-in lessons work offline');
+      await waitText(sciPage, '1252 built-in lessons work offline');
       await sciPage.selectOption('.lesson-subject-select', 'physics');
       await sciPage.waitForSelector('.lesson-card[data-lesson-id="physics-course-slg-specific-heat-capacity"]', { timeout: 10000 });
       assert.equal(await sciPage.locator('.lesson-card[data-lesson-id^="physics-course-"]').count(), 107, 'Physics filter shows all 107 course lessons');
@@ -1585,7 +1585,7 @@ async function main() {
       await waitText(bioPage, 'An Inspector Calls');
       await click(bioPage, '[data-action="go"][data-view="lessons"]');
       await waitText(bioPage, 'Lesson library');
-      await waitText(bioPage, '1124 built-in lessons work offline');
+      await waitText(bioPage, '1252 built-in lessons work offline');
       await bioPage.selectOption('.lesson-subject-select', 'biology');
       await bioPage.waitForSelector('.lesson-card[data-lesson-id="biology-course-hydrogencarbonate-practical"]', { timeout: 10000 });
       assert.equal(await bioPage.locator('.lesson-card[data-lesson-id^="biology-course-"]').count(), 126, 'Biology filter shows all 126 course lessons');
@@ -1655,7 +1655,7 @@ async function main() {
       await waitText(geoPage, 'An Inspector Calls');
       await click(geoPage, '[data-action="go"][data-view="lessons"]');
       await waitText(geoPage, 'Lesson library');
-      await waitText(geoPage, '1124 built-in lessons work offline');
+      await waitText(geoPage, '1252 built-in lessons work offline');
       await geoPage.selectOption('.lesson-subject-select', 'geography');
       await geoPage.waitForSelector('.lesson-card[data-lesson-id="geography-course-chile-earthquake-case-study"]', { timeout: 10000 });
       assert.equal(await geoPage.locator('.lesson-card[data-lesson-id^="geography-course-"]').count(), 147, 'Geography filter shows all 147 course lessons');
@@ -1728,7 +1728,7 @@ async function main() {
       await waitText(engPage, 'An Inspector Calls');
       await click(engPage, '[data-action="go"][data-view="lessons"]');
       await waitText(engPage, 'Lesson library');
-      await waitText(engPage, '1124 built-in lessons work offline');
+      await waitText(engPage, '1252 built-in lessons work offline');
       await engPage.selectOption('.lesson-subject-select', 'english-language');
       await engPage.waitForSelector('.lesson-card[data-lesson-id="english-language-course-lang-p1-anthology-dangers-single-story"]', { timeout: 10000 });
       assert.equal(await engPage.locator('.lesson-card[data-lesson-id^="english-language-course-"]').count(), 56, 'English Language filter shows all 56 course lessons');
@@ -1818,7 +1818,7 @@ async function main() {
       await waitText(fPage, 'An Inspector Calls');
       await click(fPage, '[data-action="go"][data-view="lessons"]');
       await waitText(fPage, 'Lesson library');
-      await waitText(fPage, '1124 built-in lessons work offline');
+      await waitText(fPage, '1252 built-in lessons work offline');
       await waitText(fPage, 'across 18 subjects plus FSMQ Additional Maths');
       await fPage.selectOption('.lesson-subject-select', 'fsmq');
       await fPage.waitForSelector('.lesson-card[data-lesson-id="fsmq-algebra-notation"]', { timeout: 10000 });
@@ -1876,7 +1876,7 @@ async function main() {
       await waitText(mPage, 'An Inspector Calls');
       await click(mPage, '[data-action="go"][data-view="lessons"]');
       await waitText(mPage, 'Lesson library');
-      await waitText(mPage, '1124 built-in lessons work offline');
+      await waitText(mPage, '1252 built-in lessons work offline');
       await mPage.selectOption('.lesson-subject-select', 'maths');
       await mPage.waitForSelector('.lesson-card[data-lesson-id="maths4ma1-differentiation-powers"]', { timeout: 10000 });
       assert.equal(await mPage.locator('.lesson-card[data-lesson-id^="maths4ma1-"]').count(), 128, 'Maths filter shows all 128 4MA1 Higher lessons');
@@ -2057,6 +2057,205 @@ async function main() {
       await shot(mPage, '127-maths4ma1-done');
       zeroErrors();
     } finally { await mApp.close(); }
+  });
+
+  await test('CS 8525 course: library filter and badges, C# code and tables at 360/320 px, checked lesson in each section, rich teach-back and real past paper lesson', async () => {
+    const { app: cApp, page: cPage, errors: cErrors } = await launch({ seed: true });
+    const zeroErrors = () => assert.deepEqual(cErrors, []);
+    try {
+      await waitText(cPage, 'An Inspector Calls');
+      await click(cPage, '[data-action="go"][data-view="lessons"]');
+      await waitText(cPage, 'Lesson library');
+      await waitText(cPage, '1252 built-in lessons work offline');
+      await cPage.selectOption('.lesson-subject-select', 'computer-science');
+      await cPage.waitForSelector('.lesson-card[data-lesson-id="cs8525-binary-search"]', { timeout: 10000 });
+      assert.equal(await cPage.locator('.lesson-card[data-lesson-id^="cs8525-"]').count(), 128, 'CS filter shows all 128 AQA 8525 lessons');
+      const richCard = await cPage.locator('.lesson-card[data-lesson-id="cs8525-binary-search"]').innerText();
+      assert.match(richCard, /AQA 8525A/, 'AQA 8525A badge on card');
+      assert.match(richCard, /Paper 1 · C#/, 'Paper 1 C# badge on card');
+      assert.match(richCard, /Rich teaching/, 'Rich teaching badge on card');
+      assert.match(richCard, /Spec 3\.1\.3/, 'spec reference on card');
+      assert.match(richCard, /GCSE 9-1/i, 'level label on card');
+      const p2Card = await cPage.locator('.lesson-card[data-lesson-id="cs8525-fetch-execute-cycle"]').innerText();
+      assert.match(p2Card, /Paper 2/, 'Paper 2 badge on card');
+      assert.match(p2Card, /Core/, 'difficulty band on card');
+      await cPage.locator('.lesson-card[data-lesson-id="cs8525-binary-search"]').scrollIntoViewIfNeeded();
+      await cPage.waitForTimeout(200);
+      await shot(cPage, '120-cs8525-library');
+      // Direct renderer check: C# code block, table, no raw fence or pipe markup, HTML escaped.
+      const csParserHtml = await cPage.evaluate(() => csHtml('```csharp\nConsole.WriteLine("<hi> & bye");\n```\n\n| A | B |\n| --- | --- |\n| 1 | 2 |'));
+      assert.match(csParserHtml, /class="cs-code lang-csharp"/, 'C# code block renderer');
+      assert.match(csParserHtml, /&lt;hi&gt; &amp; bye/, 'code text is escaped safely');
+      assert.match(csParserHtml, /class="cs-table"/, 'table renderer');
+      assert.match(csParserHtml, /<thead><tr><th>A<\/th><th>B<\/th><\/tr><\/thead>/, 'table header');
+      assert.ok(!/```|\| --- \|/.test(csParserHtml), 'no raw fence or table markup visible');
+      assert.ok(!/<hi>/.test(csParserHtml), 'raw HTML is escaped');
+
+      const sections = [
+        { id: 'cs8525-binary-search', title: /binary search/i, spec: /3\.1\.3/, rich: true },
+        { id: 'cs8525-nested-selection-iteration', title: /nested/i, spec: /3\.2\.2/, rich: true, code: true },
+        { id: 'cs8525-binary-addition', title: /binary addition/i, spec: /3\.3\.4/, rich: true },
+        { id: 'cs8525-fetch-execute-cycle', title: /fetch-decode-execute|fetch/i, spec: /3\.4\.5/, rich: true },
+        { id: 'cs8525-tcp-ip-model', title: /TCP\/IP/i, spec: /3\.5/, rich: true },
+        { id: 'cs8525-malware-virus-trojan-spyware', title: /malware/i, spec: /3\.6\.2\.2/, rich: true },
+        { id: 'cs8525-sql-delete', title: /DELETE/i, spec: /3\.7\.2/, rich: false, code: true },
+        { id: 'cs8525-environmental-impacts-e-waste', title: /environmental/i, spec: /3\.8/, rich: true }
+      ];
+      async function startCs(id) {
+        await cPage.evaluate(async ({ lessonId }) => {
+          const pre = await window.ontask.getSnapshot();
+          if (pre.activeLesson) throw new Error('another lesson is still active before ' + lessonId);
+          await window.ontask.startLesson({ lessonId: lessonId });
+        }, { lessonId: id });
+        await cPage.waitForSelector('.lesson-lock', { timeout: 12000 });
+        await waitText(cPage, 'Question 1 of');
+      }
+      async function endCsEarly() {
+        await click(cPage, '.ll-end-link');
+        await cPage.waitForSelector('.lock-dialog');
+        await click(cPage, '[data-action="lockOpenUnlock"]');
+        await cPage.waitForSelector('#unlock-code');
+        await fill(cPage, '#unlock-code', CODE);
+        await click(cPage, 'form[data-form="unlockSession"] button[type="submit"]');
+        await cPage.waitForSelector('.lessons-page', { timeout: 10000 });
+        await cPage.waitForTimeout(250);
+      }
+      let firstFadedChecked = false;
+      for (const item of sections) {
+        await startCs(item.id);
+        assert.match(await cPage.locator('.ll-title').innerText(), item.title, item.id + ' lesson title');
+        const meta = await cPage.locator('.ll-meta').innerText();
+        assert.match(meta, /AQA 8525A/, item.id + ' lock shows AQA 8525A');
+        assert.match(meta, /Paper [12]/, item.id + ' lock shows paper label');
+        assert.match(meta, item.spec, item.id + ' lock shows spec reference');
+        assert.match(meta, /Foundation|Core|Stretch/, item.id + ' lock shows difficulty band');
+        assert.match(await cPage.locator('.ll-subject').innerText(), /Computer Science/i, item.id + ' subject');
+        assert.match(await cPage.locator('.ll-subject').innerText(), /GCSE 9-1/i, item.id + ' level');
+        const teachText = await cPage.locator('.ll-card.ll-teach').innerText();
+        assert.ok(teachText.length > 120, item.id + ' has real teaching text');
+        assert.ok(!/```|\| --- \|/.test(teachText), item.id + ' has no raw markdown fence or table markup visible');
+        if (item.code) assert.ok(await cPage.locator('.ll-card.ll-teach .cs-code').count() >= 1, item.id + ' renders a C# code block');
+        if (item.rich) {
+          assert.equal(await cPage.locator('.rich-ways').count(), 1, item.id + ' shows rich explanation styles');
+          assert.ok(await cPage.locator('.rich-ways .rich-way').count() >= 3, item.id + ' has analogy, method and formal');
+          assert.equal(await cPage.locator('.rich-faded').count(), 1, item.id + ' shows a faded example');
+          if (!firstFadedChecked) {
+            await click(cPage, '.rich-faded > summary');
+            const faded = await cPage.evaluate(async () => {
+              const p = (await window.ontask.getSnapshot()).activeLesson;
+              return p.lesson.steps[0].faded;
+            });
+            await fill(cPage, '#rich-faded-input', String(faded.answer));
+            await click(cPage, 'form[data-form="richFaded"] button[type="submit"]');
+            await cPage.waitForSelector('.rich-faded-result.is-ok', { timeout: 6000 });
+            assert.match(await cPage.locator('.rich-faded-result').innerText(), /Faded example complete/i, 'faded example checks the answer');
+            firstFadedChecked = true;
+          }
+        } else {
+          assert.equal(await cPage.locator('.rich-ways').count(), 0, item.id + ' non-rich lesson has no rich box');
+        }
+        await click(cPage, '[data-action="lessonAdvance"]');
+        await cPage.waitForSelector('.ll-question-prompt', { timeout: 8000 });
+        const prompt = await cPage.locator('.ll-question-prompt').innerText();
+        assert.ok(prompt.length > 3, item.id + ' first question prompt renders');
+        assert.ok(!/```|\| --- \|/.test(prompt), item.id + ' question prompt has no raw markdown');
+        await endCsEarly();
+      }
+      assert.ok(firstFadedChecked, 'rich CS faded example was checked');
+
+      // Code and table snippets at 360 px and 320 px: C# code, SQL code and a truth/addition table.
+      const codeShots = [
+        { id: 'cs8525-nested-selection-iteration', key: 'csharp', sel: '.cs-code', label: 'C# code' },
+        { id: 'cs8525-sql-delete', key: 'sql', sel: '.cs-code', label: 'SQL code' }
+      ];
+      for (const s of codeShots) {
+        await startCs(s.id);
+        await resize(cApp, 360, 760);
+        await cPage.waitForTimeout(300);
+        await cPage.locator('.ll-card.ll-teach').scrollIntoViewIfNeeded();
+        await cPage.waitForTimeout(200);
+        await noHorizontalOverflow(cPage, '360/' + s.key);
+        assert.ok(await cPage.locator('.ll-card.ll-teach ' + s.sel).count() >= 1, s.key + ' renders ' + s.label + ' at 360 px');
+        const codeAt360 = await cPage.locator('.ll-card.ll-teach ' + s.sel).first().innerText();
+        assert.ok(codeAt360.length > 10 && !/```/.test(codeAt360), s.key + ' code text is clean at 360 px');
+        await shot(cPage, '128-cs8525-' + s.key + '-360');
+        await resize(cApp, 320, 700);
+        await cPage.waitForTimeout(300);
+        await cPage.locator('.ll-card.ll-teach').scrollIntoViewIfNeeded();
+        await cPage.waitForTimeout(200);
+        await noHorizontalOverflow(cPage, '320/' + s.key);
+        assert.ok(await cPage.locator('.ll-card.ll-teach ' + s.sel).count() >= 1, s.key + ' renders ' + s.label + ' at 320 px');
+        await shot(cPage, '129-cs8525-' + s.key + '-320');
+        await resize(cApp, 1320, 880);
+        await endCsEarly();
+      }
+      // Table lesson: XOR truth table renders in the teach card at step 1.
+      await startCs('cs8525-xor-gate-truth-table');
+      await cPage.waitForSelector('.ll-card.ll-teach .cs-table', { timeout: 8000 });
+      for (const w of [360, 320]) {
+        await resize(cApp, w, w === 360 ? 760 : 700);
+        await cPage.waitForTimeout(300);
+        await cPage.locator('.ll-card.ll-teach').scrollIntoViewIfNeeded();
+        await cPage.waitForTimeout(200);
+        await noHorizontalOverflow(cPage, w + '/table');
+        assert.ok(await cPage.locator('.ll-card.ll-teach .cs-table-wrap').count() >= 1, 'table wrapper renders at ' + w + ' px');
+        assert.ok(await cPage.locator('.ll-card.ll-teach .cs-table th').count() >= 2, 'table headers render at ' + w + ' px');
+        const tableText = await cPage.locator('.ll-card.ll-teach').innerText();
+        assert.ok(!/\| --- \|/.test(tableText), 'no raw table markup at ' + w + ' px');
+        assert.match(tableText, /XOR truth table/i, 'truth table title visible at ' + w + ' px');
+        await shot(cPage, (w === 360 ? '128' : '129') + '-cs8525-table-' + w);
+      }
+      await resize(cApp, 1320, 880);
+      await endCsEarly();
+
+      // Full rich lesson with real AQA/OCR past paper question: complete it, check teach-back and Real past paper.
+      await resize(cApp, 1320, 880);
+      await startCs('cs8525-binary-search');
+      let teachBackChecked = false, sawRealPP = false;
+      let guard = 0;
+      while (guard++ < 180) {
+        const cur = await lessonCurrent(cPage);
+        if (!cur) throw new Error('CS rich lesson ended unexpectedly');
+        if (cur.stage === 'done') break;
+        if (cur.stage === 'teach') { await click(cPage, '[data-action="lessonAdvance"]'); continue; }
+        if (cur.stage === 'recap') {
+          await cPage.waitForSelector('.rich-teachback', { timeout: 8000 });
+          const points = await cPage.evaluate(async () => (await window.ontask.getSnapshot()).activeLesson.lesson.teachBack || []);
+          await fill(cPage, '#rich-teachback-input', 'My explanation: ' + points.join('; '));
+          await click(cPage, 'form[data-form="richTeachBack"] button[type="submit"]');
+          await cPage.waitForSelector('.rich-teachback-result.is-ok', { timeout: 6000 });
+          assert.match(await cPage.locator('.rich-teachback-result').innerText(), /Teach-back complete/i, 'teach-back checks key ideas');
+          teachBackChecked = true;
+          await shot(cPage, '130-cs8525-rich-teachback');
+          await click(cPage, '[data-action="lessonAdvance"]');
+          continue;
+        }
+        if (cur.stage === 'question' || cur.stage === 'final') { await answerLessonQuestion(cPage, cur.q, 'right'); continue; }
+        if (cur.stage === 'feedback' || cur.stage === 'finalFeedback') { await click(cPage, '[data-action="lessonAdvance"]'); continue; }
+        if (cur.stage === 'pastpaper') {
+          if (!sawRealPP) {
+            assert.equal(await cPage.locator('.pp-card[data-past-paper="real"]').count(), 1, 'CS lesson shows a real past paper question');
+            await waitText(cPage, 'Real past paper');
+            assert.ok(!/Not a past paper/.test(await cPage.locator('.pp-card').innerText()), 'real question is not labelled Not a past paper');
+            await shot(cPage, '131-cs8525-real-past-paper');
+            sawRealPP = true;
+          }
+          if (!cur.pastPaper || !cur.pastPaper.attempted) { await submitPastPaperAttempt(cPage); continue; }
+          await click(cPage, '.pp-card [data-action="lessonAdvance"]');
+          await cPage.waitForTimeout(180);
+          continue;
+        }
+        throw new Error('unexpected CS lesson stage: ' + cur.stage);
+      }
+      await cPage.waitForSelector('.ll-done', { timeout: 10000 });
+      assert.ok(teachBackChecked, 'rich CS teach-back was checked');
+      assert.ok(sawRealPP, 'real CS past paper question was seen');
+      const doneText = await cPage.locator('.ll-done').innerText();
+      assert.match(doneText, /Past paper questions/, 'done screen lists past paper questions');
+      assert.match(doneText, /Real past paper/, 'done screen marks the real past paper question');
+      await shot(cPage, '132-cs8525-done');
+      zeroErrors();
+    } finally { await cApp.close(); }
   });
 
   await test('whiteboard: draw ink on the local page, recognise handwriting, edit misread words, send ink to Freebuff, mark point by point and save History', async () => {

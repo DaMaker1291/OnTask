@@ -29,7 +29,7 @@ module.exports = {
       why: 'The 1 bits are in the 128, 64, 16 and 4 columns: 128 + 64 + 16 + 4 = 212.',
       reteach: 'Write the place values 128, 64, 32, 16, 8, 4, 2, 1 above the bits, then add the place values under the 1s.',
       topics: ['binary', 'denary', 'decimal', 'bits', 'number base', 'binary to decimal', 'data representation'],
-      lessonIds: ['computing-binary-gcse']
+      lessonIds: ['computing-binary-gcse', 'cs8525-binary-denary-conversions' ]
     },
     {
       id: 'cs-aqa-85252-jun2022-q3-4',
@@ -57,7 +57,7 @@ module.exports = {
       reteach: 'Which sensors must be OFF (so need NOT), which must be ON, and which operator joins conditions that must all be true?',
       marksNote: 'Marked on three key points: NOT D, NOT L, and W joined with AND. The official mark scheme gives full marks for a fully correct symbolic expression and up to two marks for a correct expression in words.',
       topics: ['boolean', 'logic', 'logic gate', 'logic expression', 'truth table', 'and gate', 'or gate', 'not gate', 'condition'],
-      lessonIds: ['cs-selection-conditionals-gcse']
+      lessonIds: ['cs-selection-conditionals-gcse', 'cs8525-boolean-expressions-circuits' ]
     },
     {
       id: 'cs-aqa-85252-jun2022-q4-2',
@@ -86,7 +86,7 @@ module.exports = {
       reteach: 'Think of the jobs the operating system does: managing the CPU, memory, devices, files, security, users and applications.',
       marksNote: 'The official mark scheme allows any four functions from its list. OnTask groups similar functions into four mark bands so each of the four marks can be awarded point by point.',
       topics: ['operating system', 'system software', 'application software', 'software', 'memory management', 'file management', 'user interface', 'computer systems'],
-      lessonIds: []
+      lessonIds: ['cs8525-operating-system-functions']
     },
     {
       id: 'cs-aqa-85252-jun2022-q7-2',
@@ -115,7 +115,7 @@ module.exports = {
       reteach: 'Compare an interpreter with a compiler: does it make a saved executable, and how much code does it translate before running it?',
       marksNote: 'Official mark scheme uses level of response with four indicative content points. OnTask awards one mark for each of the four key points present.',
       topics: ['interpreter', 'translator', 'compiler', 'assembler', 'programming language', 'high-level', 'low-level', 'program translation'],
-      lessonIds: []
+      lessonIds: ['cs8525-compilers-interpreters-assemblers']
     },
     {
       id: 'cs-aqa-85252-jun2022-q8',
@@ -141,7 +141,7 @@ module.exports = {
       why: 'The official mark scheme gives one mark for RAM being cheaper per byte and one mark for cache capacity typically not being enough to store both data and programs.',
       reteach: 'Think about cost and capacity: why is cache small and why do we not make all memory from cache?',
       topics: ['ram', 'cache', 'memory', 'primary storage', 'secondary storage', 'cpu', 'storage'],
-      lessonIds: []
+      lessonIds: ['cs8525-ram-rom-cache-registers']
     },
     {
       id: 'cs-aqa-85252-jun2023-q4',
@@ -166,7 +166,7 @@ module.exports = {
       reteach: 'First divide bits by 8 to get bytes, then divide bytes by 1 000 000 to get megabytes.',
       marksNote: 'The whiteboard numeric marker gives one mark for the value and one mark for the unit, matching the two marks for the answer and working.',
       topics: ['bits', 'bytes', 'megabyte', 'megabytes', 'file size', 'units', 'conversion', 'data representation', 'binary'],
-      lessonIds: ['computing-binary-gcse']
+      lessonIds: ['computing-binary-gcse', 'cs8525-comparing-file-units' ]
     },
     {
       id: 'cs-aqa-85252-jun2023-q8-2',
@@ -193,7 +193,7 @@ module.exports = {
       why: 'The official mark scheme gives one mark for each component: clock (timing/speed or regular pulse), control unit (coordinates actions, decodes instructions or sends control signals), and register (holds data, results, instructions or addresses).',
       reteach: 'For each part, say what it does to time, instructions, or data inside the CPU.',
       topics: ['cpu', 'clock', 'control unit', 'register', 'processor', 'architecture', 'fetch-execute', 'computer systems'],
-      lessonIds: []
+      lessonIds: ['cs8525-cpu-components']
     },
     {
       id: 'cs-aqa-85252-jun2023-q13-4',
@@ -219,7 +219,7 @@ module.exports = {
       why: 'The official mark scheme gives one mark for "a set of rules" and one mark for "that allow devices/networks to communicate/transfer data".',
       reteach: 'Think of a protocol as an agreed set of rules, then say what those rules let networked devices do.',
       topics: ['protocol', 'network', 'http', 'tcp/ip', 'data transmission', 'lan', 'wan', 'packet switching'],
-      lessonIds: ['cs-networks-gcse']
+      lessonIds: ['cs-networks-gcse', 'cs8525-network-protocols-intro' ]
     },
     {
       id: 'cs-aqa-85252-jun2023-q14-5',
@@ -247,7 +247,7 @@ module.exports = {
       reteach: 'Name the table that stores loans, then give the condition on the book copy ID and the student ID so only Barry Tucker\'s PB002 loan is deleted.',
       marksNote: 'Official mark scheme requires both the CopyID condition and the StudentID condition in the WHERE clause. Case, spacing and single/double quotes are accepted.',
       topics: ['sql', 'database', 'delete', 'table', 'record', 'query', 'where', 'primary key', 'foreign key'],
-      lessonIds: ['cs-sql-databases-gcse']
+      lessonIds: ['cs-sql-databases-gcse', 'cs8525-sql-delete' ]
     },
     {
       id: 'cs-aqa-85252-jun2023-q16-1',
@@ -273,7 +273,7 @@ module.exports = {
       why: 'The official mark scheme gives one mark for protection of networks/computers/programs/data and one mark for protection from attack, damage or unauthorised access.',
       reteach: 'Say what is being protected, and what it is being protected from.',
       topics: ['cyber security', 'cyber', 'security', 'malware', 'attack', 'unauthorised access', 'hacking', 'cyberattack'],
-      lessonIds: []
+      lessonIds: ['cs8525-cyber-security-fundamentals']
     },
     {
       id: 'cs-ocr-j27702-jun2022-q2di',
@@ -300,7 +300,7 @@ module.exports = {
       reteach: 'Look for a function that changes a value from one type to another. Which line uses str(...)?',
       marksNote: 'The mark scheme does not accept "change to string" on its own as the definition; the definition must say one data type to another.',
       topics: ['casting', 'data type', 'string', 'integer', 'type conversion', 'programming', 'variables'],
-      lessonIds: ['cs-variables-data-types-ks3', 'bio-prog-python-io']
+      lessonIds: ['cs-variables-data-types-ks3', 'bio-prog-python-io', 'cs8525-type-conversion-casting' ]
     },
     {
       id: 'cs-ocr-j27702-jun2022-q3b',
@@ -328,7 +328,7 @@ module.exports = {
       why: 'The official mark scheme credits four steps: select the middle number, check whether it matches the target, discard the half that cannot contain the target, and repeat until the number is found or the remaining list has size 1 or 0.',
       reteach: 'Start in the middle, compare with the target, throw away the half that cannot contain it, and repeat until it is found or nothing is left.',
       topics: ['binary search', 'search', 'searching', 'algorithm', 'sorted list', 'linear search', 'divide and conquer', 'search algorithms'],
-      lessonIds: ['computing-search-algorithms-gcse', 'bio-alg-binary']
+      lessonIds: ['computing-search-algorithms-gcse', 'bio-alg-binary', 'cs8525-binary-search' ]
     }
   ]
 };

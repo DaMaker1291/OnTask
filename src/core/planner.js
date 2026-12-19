@@ -14,8 +14,8 @@
   const DAY = 86400000;
   // Percentage of weekly study time outside school lessons (sums to 100).
   const WEIGHTS = {
-    'spanish': 16, 'geography': 14, 'english-literature': 14, 'english-language': 12, 'physics': 16,
-    'chemistry': 9, 'biology': 7, 'maths': 4, 'computer-science': 4, 'design-technology': 4
+    'spanish': 15, 'geography': 13, 'english-literature': 13, 'english-language': 11, 'physics': 16,
+    'chemistry': 10, 'biology': 7, 'maths': 4, 'computer-science': 8, 'design-technology': 3
   };
   const SUBJECT_LABELS = {
     'english-language': 'English Language', 'english-literature': 'English Literature', 'spanish': 'Spanish', 'physics': 'Physics',
@@ -32,7 +32,7 @@
     { id: 'geography', subject: 'geography', title: 'Geography', y: 2027, m: 0, d: 13, h: 11, min: 30, durationMin: 90, paper: 'Trial exam' },
     { id: 'maths', subject: 'maths', title: 'Maths A 4MA1H', y: 2027, m: 0, d: 14, h: 9, min: 0, durationMin: 90, paper: 'Trial exam · Paper 1H / 2H · calculator allowed' },
     { id: 'design-technology', subject: 'design-technology', title: 'DT', y: 2027, m: 0, d: 14, h: 13, min: 30, durationMin: 90, paper: 'Trial exam' },
-    { id: 'computer-science', subject: 'computer-science', title: 'Computer Science', y: 2027, m: 0, d: 15, h: 9, min: 0, durationMin: 90, paper: 'Trial exam' },
+    { id: 'computer-science', subject: 'computer-science', title: 'Computing 8525A', y: 2027, m: 0, d: 15, h: 9, min: 0, durationMin: 90, paper: 'Trial exam · Paper 1 / Paper 2 · C# examples' },
     { id: 'fsmq', subject: 'maths', title: 'FSMQ Additional Maths', y: 2027, m: 0, d: 15, h: 11, min: 30, durationMin: 90, paper: 'Trial exam', fsmq: true }
   ];
   const COMPETITIONS = [
@@ -334,6 +334,14 @@
       topic('ma-probability', 'Maths: probability', 'maths-probability-gcse')
     ],
     'computer-science': [
+      topic('cs8525-algorithms', 'AQA 8525 Computing · Fundamentals of algorithms: decomposition, search and sort', 'cs8525-binary-search', { cs8525: true, section: 'algorithms', rich: true }),
+      topic('cs8525-programming', 'AQA 8525 Computing · Programming in C#: selection, iteration, arrays, subroutines and testing', 'cs8525-robust-secure-programming', { cs8525: true, section: 'programming', rich: true }),
+      topic('cs8525-data', 'AQA 8525 Computing · Data representation: binary, hex, images, sound and compression', 'cs8525-huffman-trees-codes', { cs8525: true, section: 'data', rich: true }),
+      topic('cs8525-systems', 'AQA 8525 Computing · Computer systems: Boolean logic, translators, CPU and memory', 'cs8525-fetch-execute-cycle', { cs8525: true, section: 'systems', rich: true }),
+      topic('cs8525-networks', 'AQA 8525 Computing · Networks: PAN/LAN/WAN, protocols, TCP/IP model and packets', 'cs8525-tcp-ip-model', { cs8525: true, section: 'networks', rich: true }),
+      topic('cs8525-security', 'AQA 8525 Computing · Cyber security: social engineering, malware, threats and layered protection', 'cs8525-layered-security-exam-practice', { cs8525: true, section: 'security', rich: true }),
+      topic('cs8525-databases', 'AQA 8525 Computing · Relational databases and SQL: keys, redundancy and SQL queries', 'cs8525-redundancy-inconsistency', { cs8525: true, section: 'databases', rich: true }),
+      topic('cs8525-ethics', 'AQA 8525 Computing · Ethical, legal and environmental impacts: privacy, laws, devices and e-waste', 'cs8525-environmental-impacts-e-waste', { cs8525: true, section: 'ethics', rich: true }),
       topic('cs-loops', 'Python loops and trace tables', 'computing-python-loops-gcse'),
       topic('cs-binary', 'Binary, hexadecimal and data representation', 'computing-binary-gcse'),
       topic('cs-search', 'Linear and binary search', 'computing-search-algorithms-gcse'),
@@ -428,7 +436,7 @@
       start: sl.start, end: sl.end, minutes: sl.minutes, dateKey: sl.dateKey, day: new Date(sl.start).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }),
       topicId: topicItem.id, title: topicItem.title, resource: resource, resourceLabel: label, revisit: !!revisit,
       core: topicItem.core !== false, bold: !!topicItem.bold, trial: topicItem.trial !== false, summer: !!topicItem.summer, examWindow: topicItem.examWindow || '',
-      checklistNote: topicItem.fsmq ? 'FSMQ Additional Maths 6993 · OCR' : (topicItem.maths4ma1 ? ('Edexcel IGCSE Mathematics A (4MA1) Higher · Paper 1H / 2H · calculator allowed · January trial list' + (topicItem.rich ? ' · Rich teaching' : '')) : (subject === 'chemistry' ? (topicItem.bold ? 'Extension / bold point (also needed for Core if non-bold list)' : 'Core paper only (non-bold) · Extension may include bold points') : (subject === 'physics' ? (topicItem.summer ? 'Summer exams only — not in the January trial' : 'January trial list') : (subject === 'biology' ? ('Edexcel IGCSE Biology 4BI1 · January trial list' + (topicItem.triple ? ' · Triple Award only (B)' : '') + (topicItem.practical ? ' · Core practical' : '')) : (subject === 'geography' ? ('AQA GCSE Geography 8035 · Paper ' + (topicItem.paper || 1) + ' · January trial list' + (topicItem.caseStudy ? ' · Case study' : '') + (topicItem.skills ? ' · Geographical skills' : '')) : (subject === 'english-language' || subject === 'english-literature' ? ((subject === 'english-language' ? 'Edexcel IGCSE English Language A 4EA1' : 'Edexcel IGCSE English Literature 4ET1') + ' · Paper ' + (topicItem.paper || 1) + ' · January trial list' + (topicItem.anthology ? ' · Anthology text' : '')) : ''))))))
+      checklistNote: (topicItem.cs8525 ? ('AQA GCSE Computer Science 8525 (school: AQA Computing 8525A) · Paper 1 / Paper 2 · C# examples · January trial list' + (topicItem.rich ? ' · Rich teaching' : '')) : (topicItem.fsmq ? 'FSMQ Additional Maths 6993 · OCR' : (topicItem.maths4ma1 ? ('Edexcel IGCSE Mathematics A (4MA1) Higher · Paper 1H / 2H · calculator allowed · January trial list' + (topicItem.rich ? ' · Rich teaching' : '')) : (subject === 'chemistry' ? (topicItem.bold ? 'Extension / bold point (also needed for Core if non-bold list)' : 'Core paper only (non-bold) · Extension may include bold points') : (subject === 'physics' ? (topicItem.summer ? 'Summer exams only — not in the January trial' : 'January trial list') : (subject === 'biology' ? ('Edexcel IGCSE Biology 4BI1 · January trial list' + (topicItem.triple ? ' · Triple Award only (B)' : '') + (topicItem.practical ? ' · Core practical' : '')) : (subject === 'geography' ? ('AQA GCSE Geography 8035 · Paper ' + (topicItem.paper || 1) + ' · January trial list' + (topicItem.caseStudy ? ' · Case study' : '') + (topicItem.skills ? ' · Geographical skills' : '')) : (subject === 'english-language' || subject === 'english-literature' ? ((subject === 'english-language' ? 'Edexcel IGCSE English Language A 4EA1' : 'Edexcel IGCSE English Literature 4ET1') + ' · Paper ' + (topicItem.paper || 1) + ' · January trial list' + (topicItem.anthology ? ' · Anthology text' : '')) : ''))))))))
     };
   }
   function makeSpecialBlock(sl, kind, subject, title, resource, note) {
@@ -449,7 +457,7 @@
     'physics': 'physics', 'chemistry': 'chemistry', 'biology': 'biology', 'maths': 'maths', 'mathematics': 'maths', 'maths + fsmq': 'maths', 'maths and fsmq': 'maths',
     'maths a 4ma1h': 'maths', 'maths a': 'maths', '4ma1': 'maths', '4ma1h': 'maths', 'edexcel igcse maths': 'maths', 'edexcel igcse mathematics a': 'maths', 'igcse mathematics a': 'maths', 'igcse maths a': 'maths', 'mathematics a': 'maths',
     'fsmq': 'maths', 'fsmq additional maths': 'maths', 'additional maths': 'maths', 'additional mathematics': 'maths', 'ocr fsmq': 'maths', 'ocr 6993': 'maths',
-    'computer science': 'computer-science', 'computer-science': 'computer-science', 'design and technology': 'design-technology', 'design-technology': 'design-technology', 'dt': 'design-technology',
+    'computer science': 'computer-science', 'computer-science': 'computer-science', 'computing': 'computer-science', 'computing 8525a': 'computer-science', 'aqa computing 8525a': 'computer-science', 'aqa computing': 'computer-science', 'aqa computer science': 'computer-science', '8525': 'computer-science', '8525a': 'computer-science', 'design and technology': 'design-technology', 'design-technology': 'design-technology', 'dt': 'design-technology',
     'english language': 'english-language', 'english-language': 'english-language', 'english literature': 'english-literature', 'english-literature': 'english-literature',
     'spanish': 'spanish', 'geography': 'geography'
   };
@@ -488,6 +496,10 @@
     if (l.mathsCourse) {
       const item = (CHECKLISTS.maths || []).find(function (it) { return it.maths4ma1 && it.section === String(l.section || ''); });
       return { subject: 'maths', topicId: item ? item.id : null, topicTitle: item ? item.title : (l.title || ''), lessonId: l.id || '', lessonTitle: l.title || '' };
+    }
+    if (l.csCourse) {
+      const item = (CHECKLISTS['computer-science'] || []).find(function (it) { return it.cs8525 && it.section === String(l.section || ''); });
+      return { subject: 'computer-science', topicId: item ? item.id : null, topicTitle: item ? item.title : (l.title || ''), lessonId: l.id || '', lessonTitle: l.title || '' };
     }
     let hit = null, hitSubject = '';
     const candidates = [];
@@ -620,7 +632,7 @@
       start: sl.start, end: sl.end, minutes: sl.minutes, dateKey: sl.dateKey, day: new Date(sl.start).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }),
       topicId: topicItem.id, title: topicItem.title, resource: resource, resourceLabel: label, revisit: !!revisit,
       core: topicItem.core !== false, bold: !!topicItem.bold, trial: topicItem.trial !== false, summer: !!topicItem.summer, examWindow: topicItem.examWindow || '',
-      checklistNote: topicItem.fsmq ? 'FSMQ Additional Maths 6993 · OCR' : (topicItem.maths4ma1 ? ('Edexcel IGCSE Mathematics A (4MA1) Higher · Paper 1H / 2H · calculator allowed · January trial list' + (topicItem.rich ? ' · Rich teaching' : '')) : (subject === 'chemistry' ? (topicItem.bold ? 'Extension / bold point (also needed for Core if non-bold list)' : 'Core paper only (non-bold) · Extension may include bold points') : (subject === 'physics' ? (topicItem.summer ? 'Summer exams only — not in the January trial' : 'January trial list') : (subject === 'biology' ? ('Edexcel IGCSE Biology 4BI1 · January trial list' + (topicItem.triple ? ' · Triple Award only (B)' : '') + (topicItem.practical ? ' · Core practical' : '')) : (subject === 'geography' ? ('AQA GCSE Geography 8035 · Paper ' + (topicItem.paper || 1) + ' · January trial list' + (topicItem.caseStudy ? ' · Case study' : '') + (topicItem.skills ? ' · Geographical skills' : '')) : (subject === 'english-language' || subject === 'english-literature' ? ((subject === 'english-language' ? 'Edexcel IGCSE English Language A 4EA1' : 'Edexcel IGCSE English Literature 4ET1') + ' · Paper ' + (topicItem.paper || 1) + ' · January trial list' + (topicItem.anthology ? ' · Anthology text' : '')) : ''))))))
+      checklistNote: (topicItem.cs8525 ? ('AQA GCSE Computer Science 8525 (school: AQA Computing 8525A) · Paper 1 / Paper 2 · C# examples · January trial list' + (topicItem.rich ? ' · Rich teaching' : '')) : (topicItem.fsmq ? 'FSMQ Additional Maths 6993 · OCR' : (topicItem.maths4ma1 ? ('Edexcel IGCSE Mathematics A (4MA1) Higher · Paper 1H / 2H · calculator allowed · January trial list' + (topicItem.rich ? ' · Rich teaching' : '')) : (subject === 'chemistry' ? (topicItem.bold ? 'Extension / bold point (also needed for Core if non-bold list)' : 'Core paper only (non-bold) · Extension may include bold points') : (subject === 'physics' ? (topicItem.summer ? 'Summer exams only — not in the January trial' : 'January trial list') : (subject === 'biology' ? ('Edexcel IGCSE Biology 4BI1 · January trial list' + (topicItem.triple ? ' · Triple Award only (B)' : '') + (topicItem.practical ? ' · Core practical' : '')) : (subject === 'geography' ? ('AQA GCSE Geography 8035 · Paper ' + (topicItem.paper || 1) + ' · January trial list' + (topicItem.caseStudy ? ' · Case study' : '') + (topicItem.skills ? ' · Geographical skills' : '')) : (subject === 'english-language' || subject === 'english-literature' ? ((subject === 'english-language' ? 'Edexcel IGCSE English Language A 4EA1' : 'Edexcel IGCSE English Literature 4ET1') + ' · Paper ' + (topicItem.paper || 1) + ' · January trial list' + (topicItem.anthology ? ' · Anthology text' : '')) : ''))))))))
     };
   }
   function makeSpecialBlock(sl, kind, subject, title, resource, note) {
@@ -954,10 +966,31 @@
         return !checked[key] && !secureKeys[key];
       });
     }
-    function pickWeighted(sl) {
+    function pickWeighted(sl, remainingIndex) {
       const t = sl.start;
-      const available = activeSubjects.filter(function (s) { return !!nextExam(s, t) && topicListFor(s).length > 0; });
+      let available = activeSubjects.filter(function (s) { return !!nextExam(s, t) && topicListFor(s).length > 0; });
       if (!available.length) return null;
+      // If a subject is running out of slots before its exam while it still has checklist
+      // topics with no block yet, give those topics priority over repeats. This keeps
+      // whole-course coverage (for example all 42 English Literature topics) even when a
+      // new course adds topics late in the plan.
+      function unvisited(s) { return Math.max(0, topicListFor(s).length - (perSubjectTopic[s] || 0)); }
+      const urgent = [];
+      const totalBaseW = available.reduce(function (sum, s) { return sum + (Number(weights[s]) || 0); }, 0) || 1;
+      available.forEach(function (s) {
+        if (unvisited(s) <= 0) return;
+        const ex = nextExam(s, t);
+        const examAt = ex ? examDate(ex) : Infinity;
+        let left = 0;
+        for (let i = remainingIndex; i < examSlots.length; i++) if (examSlots[i].start < examAt) left++;
+        // Only step in when the slots left before the exam are getting tight for
+        // the unvisited checklist topics (about two slots per topic).
+        if (unvisited(s) * 4 >= left) urgent.push({ s: s, slack: left - unvisited(s) * 4, unvisited: unvisited(s) });
+      });
+      if (urgent.length) {
+        urgent.sort(function (a, b) { return a.slack - b.slack || b.unvisited - a.unvisited; });
+        available = [urgent[0].s];
+      }
       const totalW = available.reduce(function (sum, s) { return sum + (Number(weights[s]) || 0); }, 0) || 1;
       const totalMin = available.reduce(function (sum, s) { return sum + minsBySubject[s]; }, 0);
       let best = null, bestDef = -Infinity;
@@ -972,8 +1005,8 @@
     const perSubjectTopic = {};
     const weakItemsByKey = {};
     weakEntries.forEach(function (w) { if (w.topicId) weakItemsByKey[w.subject + '|' + w.topicId] = w; });
-    examSlots.forEach(function (sl) {
-      const subj = pickWeighted(sl);
+    examSlots.forEach(function (sl, slotIndex) {
+      const subj = pickWeighted(sl, slotIndex);
       if (!subj) return;
       const list = topicListFor(subj);
       if (!list.length) return;
