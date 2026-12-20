@@ -71,7 +71,7 @@
     while ((m = HEDGE_CUE_RE.exec(slice))) { if (!inAnySpan(start + m.index, safeSpans)) return true; }
     return false;
   }
-  function assertedClauses(raw) {
+  function assertedRawClauses(raw) {
     const sentences = String(raw == null ? '' : raw).replace(/\r\n/g, '\n').split(/(?<=;)\s+|\n+|(?<=[.!?])\s+(?=[A-Z0-9])/);
     const out = [];
     sentences.forEach(function (sent) {
@@ -79,10 +79,13 @@
       if (!whole || MISSING_SENTENCE_RE.test(whole)) return;
       sent.split(CLAUSE_SPLIT_RE).forEach(function (part) {
         const clause = normalizeText(part);
-        if (clause) out.push(clause);
+        if (clause) out.push({ raw: String(part == null ? '' : part).trim(), norm: clause });
       });
     });
     return out;
+  }
+  function assertedClauses(raw) {
+    return assertedRawClauses(raw).map(function (x) { return x.norm; });
   }
   function phraseInAssertedClause(clause, phrase, safeSpans) {
     if (!phrase) return false;
@@ -138,6 +141,45 @@
       if (found) hit.push(k.label); else missed.push(k.label);
     });
     return { hit: hit, missed: missed };
+  }
+  function showsDoubt(raw) {
+    const s = String(raw == null ? '' : raw).toLowerCase();
+    HEDGE_CUE_RE.lastIndex = 0;
+    const hedge = HEDGE_CUE_RE.test(s);
+    HEDGE_CUE_RE.lastIndex = 0;
+    return hedge || /\b(?:i\s+do\s+not\s+know|i\s+don't\s+know|i\s+am\s+not\s+sure|not\s+sure|unsure|uncertain|i\s+guess|might\s+be|maybe|perhaps)\b/.test(s);
+  }
+  function teachPointsFor(question, missedLabels) {
+    const q = question || {};
+    const labels = Array.isArray(missedLabels) ? missedLabels : [];
+    const kps = Array.isArray(q.keyPoints) ? q.keyPoints : [];
+    const model = String(q.model || '');
+    const sentences = model.split(/(?<=[.!?])\s+/).map(function (x) { return x.trim(); }).filter(Boolean);
+    const fallback = String(q.reteach || '').trim();
+    return labels.map(function (label) {
+      const kp = kps.find(function (k) { return k && k.label === label; }) || null;
+      let tip = '';
+      if (kp && kp.reteach) tip = String(kp.reteach).trim();
+      else if (kp && kp.hint) tip = String(kp.hint).trim();
+      if (!tip && kp) {
+        const aliases = (kp.any || []).map(function (a) { return String(a || '').replace(/\\(.)/g, '$1'); })
+          .filter(function (a) { return a.length >= 3 && !/[\\[\](){}.*+?|^$]/.test(a); });
+        for (let i = 0; i < sentences.length; i += 1) {
+          const low = sentences[i].toLowerCase();
+          if (aliases.some(function (a) { return low.indexOf(a.toLowerCase()) >= 0; })) { tip = sentences[i]; break; }
+        }
+      }
+      if (!tip && label) {
+        const words = String(label).toLowerCase().split(/[^a-z0-9]+/).filter(function (w) { return w.length > 4; }).slice(0, 4);
+        for (let i = 0; i < sentences.length; i += 1) {
+          const low = sentences[i].toLowerCase();
+          if (words.length && words.filter(function (w) { return low.indexOf(w) >= 0; }).length >= Math.min(2, words.length)) { tip = sentences[i]; break; }
+        }
+      }
+      if (!tip) tip = fallback || ('Include this mark-scheme point clearly: ' + label + '.');
+      if (tip.length > 240) tip = tip.slice(0, 237).replace(/\s+\S*$/, '') + '...';
+      return { label: label, tip: tip };
+    });
   }
   function escapeHtmlText(v) {
     return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
@@ -300,7 +342,11 @@
         const label = str(k.label, 300);
         const any = (Array.isArray(k.any) ? k.any : [k.any]).map(function (x) { return str(x, 300).toLowerCase(); }).filter(Boolean);
         if (!label || !any.length) return null;
-        return { label: label, any: any };
+        const point = { label: label, any: any };
+        if (Number(k.marks) > 0) point.marks = Math.max(1, Math.round(Number(k.marks)));
+        if (k.reteach) point.reteach = str(k.reteach, 300);
+        if (k.hint) point.hint = str(k.hint, 300);
+        return point;
       }).filter(Boolean).slice(0, 8);
       out.keyPoints = kp;
       const min = Math.round(Number(q.minPoints));
@@ -1063,9 +1109,16 @@
     }
     const needed = Math.max(1, q.minPoints || 1);
     const ok = hit.length >= needed && words >= 3;
+    const pointMarks = {};
+    q.keyPoints.forEach(function (k) { pointMarks[k.label] = Number(k.marks) > 0 ? Math.round(Number(k.marks)) : 1; });
+    const totalMarks = q.keyPoints.reduce(function (s, k) { return s + pointMarks[k.label]; }, 0);
+    const awardedMarks = hit.reduce(function (s, l) { return s + (pointMarks[l] || 1); }, 0);
+    const doubt = showsDoubt(answer);
     return {
       correct: ok, result: {
         correct: ok, given: answer, expected: q.model, why: q.why, reteach: q.reteach, pointsHit: hit, pointsMissed: missed, pointsTotal: q.keyPoints.length, pointsNeeded: needed,
+        pointMarks: pointMarks, awardedMarks: awardedMarks, totalMarks: totalMarks, teachPoints: teachPointsFor(q, missed),
+        markingUnsure: doubt, markingNote: doubt ? 'Some words say you are not sure. OnTask only credits clear statements that state the idea.' : '',
         summary: ok ? 'Correct: you included ' + hit.length + ' of ' + q.keyPoints.length + ' key points.' : 'You included ' + hit.length + ' of ' + q.keyPoints.length + ' key points. This question needs ' + needed + '. ' + (words < 3 ? 'Write a fuller sentence.' : '')
       }
     };
@@ -1111,7 +1164,7 @@
         session.retryWrong = 0;
         session.lastFeedback = {
           correct: true, revealed: false, retrySolved: true, diagnosisId: retry.diagnosisId || '', attempt: attemptNo, firstTry: false,
-          why: q.why, expected: marked.result.expected, pointsHit: marked.result.pointsHit || [], pointsMissed: marked.result.pointsMissed || [], pointsTotal: marked.result.pointsTotal || 0, pointsNeeded: marked.result.pointsNeeded || 0,
+          why: q.why, expected: marked.result.expected, pointsHit: marked.result.pointsHit || [], pointsMissed: marked.result.pointsMissed || [], pointsTotal: marked.result.pointsTotal || 0, pointsNeeded: marked.result.pointsNeeded || 0, teachPoints: marked.result.teachPoints || [], markingNote: marked.result.markingNote || '',
           summary: 'You fixed that mistake. Now re-check the original question.'
         };
         session.stage = isFinal ? 'finalFeedback' : 'feedback';
@@ -1126,7 +1179,7 @@
           session.lastFeedback = {
             correct: false, revealed: true, attempt: attemptNo, firstTry: false, why: originalQ ? originalQ.why : q.why, reteach: diag ? diag.mini : (q.reteach || ''),
             expected: originalQ ? displayAnswer(originalQ) : marked.result.expected, diagnosis: diag || null,
-            pointsHit: marked.result.pointsHit || [], pointsMissed: marked.result.pointsMissed || [], pointsTotal: marked.result.pointsTotal || 0, pointsNeeded: marked.result.pointsNeeded || 0,
+            pointsHit: marked.result.pointsHit || [], pointsMissed: marked.result.pointsMissed || [], pointsTotal: marked.result.pointsTotal || 0, pointsNeeded: marked.result.pointsNeeded || 0, teachPoints: marked.result.teachPoints || [], markingNote: marked.result.markingNote || '',
             summary: 'Here is the answer and why it works.'
           };
           session.stage = isFinal ? 'finalFeedback' : 'feedback';
@@ -1135,7 +1188,7 @@
           session.lastFeedback = {
             correct: false, revealed: false, attempt: attemptNo, firstTry: false, why: q.why, reteach: diag ? diag.mini : (q.reteach || ''), expected: '',
             diagnosis: diag || null, retryStillWrong: true, goBack: true,
-            pointsHit: marked.result.pointsHit || [], pointsMissed: marked.result.pointsMissed || [], pointsTotal: marked.result.pointsTotal || 0, pointsNeeded: marked.result.pointsNeeded || 0,
+            pointsHit: marked.result.pointsHit || [], pointsMissed: marked.result.pointsMissed || [], pointsTotal: marked.result.pointsTotal || 0, pointsNeeded: marked.result.pointsNeeded || 0, teachPoints: marked.result.teachPoints || [], markingNote: marked.result.markingNote || '',
             summary: diag ? 'Not quite again — ' + diag.label.toLowerCase() + '.' : 'Not quite yet.'
           };
           session.stage = isFinal ? 'finalFeedback' : 'feedback';
@@ -1153,7 +1206,7 @@
       const skipAhead = firstTry && !isFinal && !isMathsLesson(lesson) && session.stepIndex + 1 < effectiveSteps(lesson, session).length;
       session.lastFeedback = {
         correct: true, revealed: false, attempt: attemptNo, firstTry: firstTry, why: q.why, expected: marked.result.expected,
-        pointsHit: marked.result.pointsHit || [], pointsMissed: marked.result.pointsMissed || [], pointsTotal: marked.result.pointsTotal || 0, pointsNeeded: marked.result.pointsNeeded || 0,
+        pointsHit: marked.result.pointsHit || [], pointsMissed: marked.result.pointsMissed || [], pointsTotal: marked.result.pointsTotal || 0, pointsNeeded: marked.result.pointsNeeded || 0, teachPoints: marked.result.teachPoints || [], markingNote: marked.result.markingNote || '',
         skippedAhead: skipAhead,
         summary: marked.result.summary || (session.tries > 0 || !firstTry ? 'Correct.' : 'Correct.')
       };
@@ -1167,7 +1220,7 @@
       const diag = diagnose(q, raw, marked);
       session.lastFeedback = {
         correct: false, revealed: true, attempt: attemptNo, firstTry: firstTry, why: q.why, reteach: q.reteach, expected: marked.result.expected,
-        diagnosis: diag || null, pointsHit: marked.result.pointsHit || [], pointsMissed: marked.result.pointsMissed || [], pointsTotal: marked.result.pointsTotal || 0, pointsNeeded: marked.result.pointsNeeded || 0,
+        diagnosis: diag || null, pointsHit: marked.result.pointsHit || [], pointsMissed: marked.result.pointsMissed || [], pointsTotal: marked.result.pointsTotal || 0, pointsNeeded: marked.result.pointsNeeded || 0, teachPoints: marked.result.teachPoints || [], markingNote: marked.result.markingNote || '',
         summary: 'Here is the answer and why it works.'
       };
       session.stage = isFinal ? 'finalFeedback' : 'feedback';
@@ -1191,7 +1244,7 @@
         reteach: diag ? (diag.mini || q.reteach) : q.reteach, expected: '',
         diagnosis: diag ? { id: diag.id, label: diag.label, diagnosis: diag.diagnosis, mini: diag.mini } : null,
         retryNext: !!similar, goBack: true, goBackToTeach: !similar, goBackFinal: isFinal,
-        pointsHit: marked.result.pointsHit || [], pointsMissed: marked.result.pointsMissed || [], pointsTotal: marked.result.pointsTotal || 0, pointsNeeded: marked.result.pointsNeeded || 0,
+        pointsHit: marked.result.pointsHit || [], pointsMissed: marked.result.pointsMissed || [], pointsTotal: marked.result.pointsTotal || 0, pointsNeeded: marked.result.pointsNeeded || 0, teachPoints: marked.result.teachPoints || [], markingNote: marked.result.markingNote || '',
         nearMiss: !!marked.nearMiss, summary: diag ? 'Not quite — ' + diag.label.toLowerCase() + '.' : (marked.result.summary || 'Not quite yet.')
       };
       session.stage = isFinal ? 'finalFeedback' : 'feedback';
@@ -1438,6 +1491,7 @@
     ensurePastPaper: ensurePastPaper, pastPaperSummary: pastPaperSummary, pastPaperView: pastPaperView, cleanPastPaperRecord: cleanPastPaperRecord,
     createSession: createSession, markAnswer: markAnswer, submitAnswer: submitAnswer, advance: advance, summary: summary, cleanHistoryRecord: cleanHistoryRecord,
     displayAnswer: displayAnswer, diagnose: diagnose, teachBackCheck: teachBackCheck,
-    sourceTextHtml: sourceTextHtml, sourceLinkHtml: sourceLinkHtml, keyPointsAsserted: keyPointsAsserted
+    sourceTextHtml: sourceTextHtml, sourceLinkHtml: sourceLinkHtml, keyPointsAsserted: keyPointsAsserted,
+    assertedRawClauses: assertedRawClauses, showsDoubt: showsDoubt, teachPointsFor: teachPointsFor
   };
 });

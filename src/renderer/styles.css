@@ -1852,6 +1852,12 @@ button.plan-title:hover { color: var(--accent-strong); }
 .ll-source .source-link { font-weight: 700; overflow-wrap: anywhere; }
 .ll-source-note { flex: 1 0 100%; color: var(--muted, #5d6b66); overflow-wrap: anywhere; }
 .ll-mark-note, .wb-mark-note { margin: 8px 0 0; font-size: 12px; color: var(--muted, #5d6b66); line-height: 1.4; }
+.wb-mark-unsure, .ll-mark-unsure { margin: 10px 0; padding: 10px 12px; border: 1px solid #e8c98b; border-radius: 10px; background: #fff7e6; color: #6b4a12; font-size: 13px; line-height: 1.45; }
+.ll-teach-points { margin: 12px 0; padding: 12px; border: 1px solid #cfe1da; border-radius: 12px; background: #f4faf7; }
+.ll-teach-points ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; }
+.ll-teach-points li strong { display: block; font-size: 13px; }
+.ll-teach-points li span { display: block; margin-top: 2px; font-size: 13px; color: #3d554d; line-height: 1.45; }
+.wb-teach li span { display: block; margin-top: 2px; }
 .oly-proof-review-list, .planner-proof-review-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; }
 .oly-proof-review-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 9px 11px; border: 1px solid var(--line, #e5ded0); border-radius: 10px; background: #fff; }
 .oly-proof-review-row > div { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1 1 220px; }

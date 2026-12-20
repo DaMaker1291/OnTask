@@ -1,7 +1,7 @@
 {
   "name": "ontask",
   "productName": "OnTask",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "A calm focus lock and learning planner for macOS and Windows.",
   "main": "src/main/main.js",
   "private": true,

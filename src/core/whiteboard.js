@@ -40,6 +40,16 @@
     if (sci) return Number(sci[1]) * Math.pow(10, Number(sci[2]));
     return Number(token);
   }
+  const LOW_OCR_CONFIDENCE = 60;
+  function doubtFields(text, rc, edited) {
+    const doubt = !!(Lesson && Lesson.showsDoubt && Lesson.showsDoubt(text));
+    const conf = rc ? Number(rc.confidence) || 0 : 0;
+    const raw = rc ? String(rc.rawText != null ? rc.rawText : (rc.text || '')) : '';
+    const lowOcr = !!(rc && !edited && raw.trim() && conf < LOW_OCR_CONFIDENCE);
+    if (lowOcr) return { markingUnsure: true, markingNote: 'I am not sure I read every word correctly (handwriting confidence ' + Math.round(conf) + '%). Check the recognised text before you trust this mark.' };
+    if (doubt) return { markingUnsure: true, markingNote: 'Some words say you are not sure. OnTask only credits clear statements that state the idea.' };
+    return { markingUnsure: false, markingNote: '' };
+  }
   function recognitionInfo() {
     return { available: true, reliable: 'needs-check', automatic: true, label: 'Offline pen-stroke reader', engine: OCR_ENGINE, gap: OCR_NOTE, note: 'Maths is read from real pen strokes; words use the offline Tesseract reader. If the reader is unsure it says so and never guesses a mark.', fallbacks: ['edit-ocr', 'type', 'freebuff'] };
   }
@@ -48,10 +58,13 @@
     const hit = Array.isArray(marked.pointsHit) ? marked.pointsHit : [];
     const missed = Array.isArray(marked.pointsMissed) ? marked.pointsMissed : [];
     const labels = [];
-    (q.keyPoints || []).forEach(function (k) { labels.push(k.label); });
-    if (!labels.length) return { points: [], hit: hit, missed: missed };
-    const points = labels.map(function (l) { return { label: l, earned: hit.indexOf(l) >= 0, marks: 1 }; });
-    return { points: points, hit: hit, missed: missed };
+    const marks = {};
+    (q.keyPoints || []).forEach(function (k) { labels.push(k.label); marks[k.label] = Number(k.marks) > 0 ? Math.round(Number(k.marks)) : 1; });
+    if (!labels.length) return { points: [], hit: hit, missed: missed, awardedMarks: 0, totalMarks: 0 };
+    const points = labels.map(function (l) { return { label: l, earned: hit.indexOf(l) >= 0, marks: marks[l] }; });
+    const awardedMarks = points.filter(function (p) { return p.earned; }).reduce(function (s, p) { return s + p.marks; }, 0);
+    const totalMarks = points.reduce(function (s, p) { return s + p.marks; }, 0);
+    return { points: points, hit: hit, missed: missed, awardedMarks: awardedMarks, totalMarks: totalMarks };
   }
   function markTyped(input) {
     const o = input || {};
@@ -66,6 +79,7 @@
       rawText: rawText, edited: edited, ms: Math.max(0, Math.round(Number(rc.ms) || 0)), gap: OCR_NOTE,
       note: edited ? 'OCR text checked and edited by the student before marking.' : 'OCR text marked as recognised; the student can edit it before marking.'
     } : { method: text ? 'typed-fallback' : 'ink-only', automatic: false, gap: GAP, rawText: '', edited: false };
+    const doubt = doubtFields(text, rc, edited);
     const base = {
       answer: text, recognisedText: rawText,
       ink: ink ? { image: clean(ink.image, 1600000), strokes: Math.max(0, Math.round(Number(ink.strokes) || 0)), width: Math.max(0, Math.round(Number(ink.width) || 0)), height: Math.max(0, Math.round(Number(ink.height) || 0)), provided: true } : null,
@@ -81,13 +95,14 @@
       const marked = MockPapers.markQuestion(o.mockQuestion, text);
       const points = (marked.points || []).slice();
       const missing = points.filter(function (p) { return !p.earned; });
+      const missingLabels = missing.map(function (p) { return p.label; });
       return {
         ok: true, marked: true, needsTyped: false,
-        record: Object.assign(base, {
+        record: Object.assign(base, doubt, {
           marked: true, correct: !!marked.correct, awarded: Number(marked.awarded) || 0, total: Number(marked.total) || 0,
           maxMarks: Number(marked.total) || 0, summary: marked.summary || '', why: marked.why || '', reteach: marked.reteach || '',
-          points: points, missingPoints: missing.map(function (p) { return p.label; }),
-          teachMissing: missing.length ? missing.map(function (p) { return p.label; }).join('; ') : '',
+          points: points, missingPoints: missingLabels,
+          teachMissing: missingLabels.join('; '), teachPoints: marked.teachPoints || [],
           model: marked.expected || '', retry: true
         })
       };
@@ -115,11 +130,15 @@
         const awarded = points.filter(function (p) { return p.earned; }).length;
         const missing = points.filter(function (p) { return !p.earned; }).map(function (p) { return p.label; });
         const correct = awarded === total;
-        return { ok: true, marked: true, needsTyped: false, record: Object.assign(pqBase, {
+        const teachPoints = missing.map(function (label) {
+          if (/unit/i.test(label) && needUnit) return { label: label, tip: 'Include the unit ' + needUnit + ' in your answer.' };
+          return { label: label, tip: (nq.reteach || ('Check the calculation for ' + (nq.display || nq.answer) + '.')) };
+        });
+        return { ok: true, marked: true, needsTyped: false, record: Object.assign(pqBase, doubt, {
           marked: true, correct: correct, awarded: awarded, total: total, maxMarks: total,
           summary: awarded + ' of ' + total + ' mark' + (total === 1 ? '' : 's') + '. ' + (correct ? 'Correct value' + (needUnit ? ' and unit.' : '.') : 'Missing: ' + missing.join('; ') + '.'),
           why: nq.why || '', reteach: nq.reteach || '', expected: String(nq.display || nq.answer) + (needUnit ? ' ' + needUnit : ''),
-          points: points, missingPoints: missing, teachMissing: missing.join('; '),
+          points: points, missingPoints: missing, teachMissing: missing.join('; '), teachPoints: teachPoints,
           model: String(nq.display || nq.answer) + (needUnit ? ' ' + needUnit : ''), retry: true
         }) };
       }
@@ -127,15 +146,16 @@
       if (!q.keyPoints.length) return { ok: false, marked: false, error: 'This past paper question has no mark-scheme points.' };
       const marked = Lesson.markAnswer(q, text);
       const pts = pointsFromLesson(q, marked.result);
-      const total = q.keyPoints.length;
-      const awarded = pts.hit.length;
+      const total = pts.totalMarks || q.keyPoints.length;
+      const awarded = pts.awardedMarks;
       const missing = pts.points.filter(function (p) { return !p.earned; }).map(function (p) { return p.label; });
       const correct = awarded === total;
-      return { ok: true, marked: true, needsTyped: false, record: Object.assign(pqBase, {
+      return { ok: true, marked: true, needsTyped: false, record: Object.assign(pqBase, doubt, {
         marked: true, correct: correct, awarded: awarded, total: total, maxMarks: total,
         summary: awarded + ' of ' + total + ' mark' + (total === 1 ? '' : 's') + '. ' + (correct ? 'Full marks.' : 'Missing: ' + missing.join('; ') + '.'),
         why: pq.why || '', reteach: pq.reteach || '', expected: pq.model || '', points: pts.points, missingPoints: missing,
-        teachMissing: missing.join('; '), model: pq.model || '', retry: true
+        teachMissing: missing.join('; '), teachPoints: Lesson.teachPointsFor(q, missing), model: pq.model || '', retry: true,
+        markingUnsure: !!(doubt.markingUnsure || marked.result.markingUnsure), markingNote: doubt.markingNote || marked.result.markingNote || ''
       }) };
     }
     if (!o.question) return { ok: false, marked: false, error: 'The question was not found.' };
@@ -153,21 +173,29 @@
       const missing = points.filter(function (p) { return !p.earned; }).map(function (p) { return p.label; });
       const correct = awarded === total;
       const summary = correct ? 'Correct value and unit.' : 'Value ' + (valueOk ? 'correct' : 'not correct') + (needUnit ? '; unit ' + (unitOk ? 'correct' : 'missing or wrong (needs ' + needUnit + ')') : '') + '.';
-      return { ok: true, marked: true, needsTyped: false, record: Object.assign(base, { marked: true, correct: correct, awarded: awarded, total: total, maxMarks: total, summary: summary, why: q.why || '', reteach: q.reteach || '', expected: String(q.answer) + (needUnit ? ' ' + needUnit : ''), points: points, missingPoints: missing, teachMissing: missing.join('; '), model: String(q.answer) + (needUnit ? ' ' + needUnit : ''), retry: true }) };
+      const teachPoints = missing.map(function (label) {
+        if (/unit/i.test(label) && needUnit) return { label: label, tip: 'Include the unit ' + needUnit + ' in your answer.' };
+        return { label: label, tip: q.reteach || 'Check the calculation step by step, then substitute the values again.' };
+      });
+      return { ok: true, marked: true, needsTyped: false, record: Object.assign(base, doubt, { marked: true, correct: correct, awarded: awarded, total: total, maxMarks: total, summary: summary, why: q.why || '', reteach: q.reteach || '', expected: String(q.answer) + (needUnit ? ' ' + needUnit : ''), points: points, missingPoints: missing, teachMissing: missing.join('; '), teachPoints: teachPoints, model: String(q.answer) + (needUnit ? ' ' + needUnit : ''), retry: true }) };
     }
     const marked = Lesson.markAnswer(q, text);
     const pts = pointsFromLesson(q, marked.result);
-    const total = q.type === 'written' ? Math.max(1, q.keyPoints.length) : 1;
-    const awarded = q.type === 'written' ? pts.hit.length : (marked.correct ? 1 : 0);
+    const total = q.type === 'written' ? Math.max(1, pts.totalMarks || q.keyPoints.length) : 1;
+    const awarded = q.type === 'written' ? pts.awardedMarks : (marked.correct ? 1 : 0);
     const missing = pts.points.filter(function (p) { return !p.earned; }).map(function (p) { return p.label; });
     const teach = missing.length ? missing.join('; ') : '';
+    const teachPoints = q.type === 'written'
+      ? (marked.result.teachPoints || Lesson.teachPointsFor(q, missing))
+      : (marked.correct ? [] : [{ label: 'Correct answer', tip: q.reteach || ('The answer is ' + Lesson.displayAnswer(q) + '.') }]);
     return {
       ok: true, marked: true, needsTyped: false,
-      record: Object.assign(base, {
+      record: Object.assign(base, doubt, {
         marked: true, correct: !!marked.correct, awarded: awarded, total: total, maxMarks: total,
         summary: marked.result.summary || (marked.correct ? 'Correct.' : 'Not quite.'), why: marked.result.why || q.why || '',
         reteach: marked.result.reteach || q.reteach || '', expected: q.type === 'written' ? q.model : Lesson.displayAnswer(q),
-        points: pts.points, missingPoints: missing, teachMissing: teach, model: q.model || '', retry: true
+        points: pts.points, missingPoints: missing, teachMissing: teach, teachPoints: teachPoints, model: q.model || '', retry: true,
+        markingUnsure: !!(doubt.markingUnsure || marked.result.markingUnsure), markingNote: doubt.markingNote || marked.result.markingNote || ''
       })
     };
   }

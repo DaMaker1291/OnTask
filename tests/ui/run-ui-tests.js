@@ -2736,6 +2736,82 @@ async function main() {
   });
 
 
+  await test('whiteboard: handwritten pen strokes become recognised maths text and are marked against the mark scheme', async () => {
+    const { app: hApp, page: hPage, errors: hErrors } = await launch({ seed: true });
+    try {
+      await waitText(hPage, 'An Inspector Calls');
+      // Reach the real FSMQ numeric question with answer 6 using the real lesson engine.
+      await hPage.evaluate(async () => {
+        await window.ontask.startLesson({ lessonId: 'fsmq-algebra-notation', level: 'GCSE' });
+        for (let i = 0; i < 120; i++) {
+          const snap = await window.ontask.getSnapshot();
+          const payload = snap.activeLesson;
+          if (!payload || !payload.view) throw new Error('lesson ended before the numeric question');
+          const st = payload.view.stage;
+          if (st === 'teach' || st === 'recap' || st === 'feedback' || st === 'finalFeedback') { await window.ontask.advanceLesson(); continue; }
+          if (st === 'question' || st === 'final') {
+            const sess = payload.session || {}, L = payload.lesson || {};
+            const q = sess.retry && sess.retry.question ? sess.retry.question : (st === 'final' ? L.finalCheck : (((L.steps || [])[sess.stepIndex] || {}).question));
+            const nq = window.OnTaskLesson.normalizeQuestion(q);
+            if (nq.type === 'numeric' && Number(nq.answer) === 6) return;
+            await window.ontask.submitLessonAnswer(window.OnTaskLesson.displayAnswer(nq));
+            continue;
+          }
+          throw new Error('unexpected lesson stage before whiteboard maths question: ' + st);
+        }
+        throw new Error('did not reach the FSMQ question with answer 6');
+      });
+      await hPage.waitForSelector('.lesson-lock', { timeout: 12000 });
+      await waitText(hPage, 'calculate g(6)');
+      await click(hPage, '[data-action="whiteboardOpen"]');
+      await hPage.waitForSelector('.wb-overlay');
+      await hPage.waitForSelector('#whiteboard-frame');
+      const frame = hPage.frameLocator('#whiteboard-frame');
+      const canvas = frame.locator('#board');
+      await canvas.waitFor({ state: 'visible', timeout: 10000 });
+      await hPage.waitForTimeout(400);
+      const box = await canvas.boundingBox();
+      assert.ok(box && box.width > 200 && box.height > 200, 'whiteboard canvas is visible');
+      // Draw the handwritten maths answer "6" with pointer strokes on the real whiteboard page.
+      const lay = layout('6', { scale: 1.0, maxWidth: Math.max(200, Math.floor(box.width - 20)), marginX: 24, marginY: 60, pen: 4.5 });
+      let drew = 0;
+      for (const group of lay.place) {
+        for (const st of group.strokes) {
+          if (!st.length) continue;
+          await hPage.mouse.move(box.x + st[0][0], box.y + st[0][1]);
+          await hPage.mouse.down();
+          for (let i = 1; i < st.length; i++) await hPage.mouse.move(box.x + st[i][0], box.y + st[i][1], { steps: 1 });
+          await hPage.mouse.up();
+          drew++;
+        }
+      }
+      assert.ok(drew >= 1, 'drew real pen strokes for 6: ' + drew);
+      await frame.locator('#done').click();
+      await waitText(hPage, 'Ink saved from the whiteboard', 10000);
+      await hPage.waitForSelector('.wb-ocr[data-wb-ocr-status="done"]', { timeout: 30000 });
+      const recognised = (await hPage.locator('[data-wb-ocr-text]').innerText()).trim();
+      assert.equal(recognised, '6', 'handwritten strokes became the text 6');
+      await hPage.waitForSelector('#wb-typed');
+      assert.equal((await hPage.locator('#wb-typed').inputValue()).trim(), '6', 'edit box is prefilled with the recognised maths');
+      await waitText(hPage, 'Recognised maths — check or fix it');
+      assert.equal(await hPage.locator('.wb-result').count(), 0, 'no mark before the learner checks the text');
+      await shot(hPage, '99-whiteboard-handwritten-text');
+      await click(hPage, '#whiteboard-dynamic button[type="submit"]');
+      await hPage.waitForSelector('.wb-result', { timeout: 10000 });
+      await waitText(hPage, '1 / 1 marks');
+      assert.match(await hPage.locator('.wb-result-method').innerText(), /recognised handwriting text \(OCR, no edits\)/i, 'marked from the recognised handwriting with no edits');
+      await shot(hPage, '100-whiteboard-handwritten-marked');
+      const snap = await hPage.evaluate(async () => await window.ontask.getSnapshot());
+      const rec = snap.derived.whiteboardHistory[0];
+      assert.ok(rec && rec.awarded === 1 && rec.total === 1 && rec.answer === '6', 'marked handwritten maths saved in History');
+      assert.equal(rec.recognition.method, 'ocr');
+      assert.equal(rec.recognisedText, '6');
+      assert.ok(rec.ink && rec.ink.strokes >= 1, 'real pen strokes count is saved with the mark');
+      assert.deepEqual(hErrors, []);
+    } finally { await hApp.close(); }
+  });
+
+
   await test('past paper questions: every subject has a real past paper step answered on the whiteboard, marked point by point, retried and counted in progress and completion', async () => {
     const subjects = [
       { key: 'biology', subject: 'Biology', lessonId: 'biology-nervous-system-gcse', handwriting: true },

@@ -31,6 +31,32 @@
   function normWritten(v) {
     return cleanText(v).replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/\s+/g, ' ').trim();
   }
+  const NEG_WORD_RE = /\b(?:no|not|never|neither|nor|without|cannot|can not|can't|could not|couldn't|did not|didn't|do not|don't|does not|doesn't|failed to|fail to|fails to|unable to|isn't|wasn't|aren't|weren't|won't|would not|wouldn't|should not|shouldn't|have not|haven't|has not|hasn't|had not|hadn't)\b/gi;
+  function patternAllowsDenial(pat) {
+    NEG_WORD_RE.lastIndex = 0;
+    const yes = NEG_WORD_RE.test(String(pat || ''));
+    NEG_WORD_RE.lastIndex = 0;
+    return yes;
+  }
+  function denialText(text) {
+    return String(text || '')
+      .replace(/\[\s*no\s*\]/g, ' ')
+      .replace(/\b(?:two|2)\s+no\b/g, ' ')
+      .replace(/\b(?:order|orders)\s+in\s+no\b/g, ' ')
+      .replace(/\bno2\b/g, ' ');
+  }
+  function regexAsserted(clause, pat) {
+    let re;
+    try { re = new RegExp(pat, 'i'); } catch (e) { return false; }
+    const m = re.exec(clause);
+    if (!m) return false;
+    if (patternAllowsDenial(pat)) return true;
+    const prefix = denialText(clause.slice(0, m.index + m[0].length));
+    NEG_WORD_RE.lastIndex = 0;
+    const denied = NEG_WORD_RE.test(prefix);
+    NEG_WORD_RE.lastIndex = 0;
+    return !denied;
+  }
   function normUnit(v) {
     return cleanText(v).replace(/\^/g, '').replace(/[\s·⋅]/g, '').replace(/[()]/g, '').trim();
   }
@@ -63,37 +89,46 @@
     if (!unitOk) correct = false;
     let summary = correct ? 'Correct.' : (res.result && res.result.summary) || 'Not quite.';
     if (!correct && res.correct && !unitOk) summary = 'The number is right, but the unit is missing or wrong. Include ' + nq.unit + '.';
+    const doubt = !!(Lesson && Lesson.showsDoubt && Lesson.showsDoubt(raw));
     return {
       awarded: correct ? total : 0, total: total, correct: correct, unitOk: unitOk,
       expected: expectedAnswer(question), given: String(raw == null ? '' : raw).slice(0, 4000),
-      summary: summary, why: nq.why || '', reteach: nq.reteach || '', points: []
+      summary: summary, why: nq.why || '', reteach: nq.reteach || '', points: [],
+      teachPoints: correct ? [] : [{ label: 'Correct answer', tip: nq.reteach || ('The answer is ' + expectedAnswer(question) + '.') }],
+      markingUnsure: doubt, markingNote: doubt ? 'Some words say you are not sure. OnTask only credits clear statements that state the idea.' : ''
     };
   }
   function markWritten(question, raw) {
     const total = Number(question && question.marks) || 1;
-    const text = normWritten(raw);
+    const cleaned = normWritten(raw);
+    const clauses = (Lesson && Lesson.assertedRawClauses) ? Lesson.assertedRawClauses(cleaned).map(function (c) { return normWritten(c.raw); }).filter(Boolean) : [cleaned];
     const kp = Array.isArray(question && question.keyPoints) ? question.keyPoints : [];
     let awarded = 0;
     const points = kp.map(function (k) {
       const marks = Number(k.marks) || 1;
       let hit = false;
-      if (text) {
+      if (cleaned) {
         hit = (Array.isArray(k.any) ? k.any : [k.any]).some(function (pat) {
           if (!pat) return false;
-          try { return new RegExp(pat, 'i').test(text); } catch (e) { return text.indexOf(normWritten(pat)) >= 0; }
+          if (Lesson && Lesson.assertedRawClauses) return clauses.some(function (c) { return regexAsserted(c, pat); }) || regexAsserted(cleaned, pat);
+          try { return new RegExp(pat, 'i').test(cleaned); } catch (e) { return cleaned.indexOf(normWritten(pat)) >= 0; }
         });
       }
       if (hit) awarded += marks;
       return { label: k.label || 'Key point', earned: !!hit, marks: marks };
     });
     const missed = points.filter(function (p) { return !p.earned; });
+    const missedLabels = missed.map(function (p) { return p.label; });
+    const doubt = !!(Lesson && Lesson.showsDoubt && Lesson.showsDoubt(raw));
     return {
-      awarded: awarded, total: total, correct: awarded >= total && text.length > 0, unitOk: true,
+      awarded: awarded, total: total, correct: awarded >= total && cleaned.length > 0, unitOk: true,
       expected: question.model || '', given: String(raw == null ? '' : raw).slice(0, 8000),
-      summary: text ? 'You earned ' + awarded + ' of ' + total + ' marks. ' + (missed.length ? 'Missed: ' + missed.map(function (p) { return p.label; }).join('; ') + '.' : 'Every key point was earned.') : 'Write an answer first.',
+      summary: cleaned ? 'You earned ' + awarded + ' of ' + total + ' marks. ' + (missed.length ? 'Missed: ' + missedLabels.join('; ') + '.' : 'Every key point was earned.') : 'Write an answer first.',
       why: question.why || '', reteach: question.reteach || '', points: points,
       pointsHit: points.filter(function (p) { return p.earned; }).map(function (p) { return p.label; }),
-      pointsMissed: missed.map(function (p) { return p.label; })
+      pointsMissed: missedLabels,
+      teachPoints: (Lesson && Lesson.teachPointsFor) ? Lesson.teachPointsFor({ keyPoints: kp, model: question.model || '', reteach: question.reteach || '' }, missedLabels) : [],
+      markingUnsure: doubt, markingNote: doubt ? 'Some words say you are not sure. OnTask only credits clear statements that state the idea.' : ''
     };
   }
   function markQuestion(question, raw) {
