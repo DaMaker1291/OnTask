@@ -2716,16 +2716,13 @@ async function main() {
       await dPage.waitForSelector('.wb-overlay', { state: 'detached' });
       assert.equal(await dPage.locator('.lesson-lock').count(), 1, 'lesson modal is still open after closing the whiteboard');
       const cur2 = await lessonCurrent(dPage);
-      if (cur2 && cur2.stage === 'feedback') {
-        await click(dPage, '[data-action="lessonAdvance"]');
-        await dPage.waitForTimeout(250);
-      }
-      const openBtn = dPage.locator('.lesson-lock [data-action="whiteboardOpen"]').filter({ visible: true }).first();
-      if (await openBtn.count()) {
-        await openBtn.click();
-      } else {
-        await click(dPage, '[data-action="whiteboardOpen"]');
-      }
+      assert.ok(cur2 && cur2.stage === 'question', 'back on the lesson question after closing the whiteboard');
+      await answerLessonQuestion(dPage, cur2.q, 'right');
+      await click(dPage, '[data-action="lessonAdvance"]');
+      await dPage.waitForTimeout(300);
+      const cur3 = await lessonCurrent(dPage);
+      assert.ok(cur3 && cur3.stage === 'question' && cur3.stepNumber > cur2.stepNumber, 'moved to the next question without closing the lesson modal');
+      await click(dPage, '[data-action="whiteboardOpen"]');
       await dPage.waitForSelector('.wb-overlay');
       await dPage.waitForSelector('#whiteboard-frame');
       frame = dPage.frameLocator('#whiteboard-frame');
