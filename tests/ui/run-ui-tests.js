@@ -2658,6 +2658,87 @@ async function main() {
   });
 
 
+  await test('whiteboard: Done works again after saving on the same page and when the whiteboard is opened again without closing the lesson modal', async () => {
+    const { app: dApp, page: dPage, errors: dErrors } = await launch({ seed: true });
+    try {
+      await waitText(dPage, 'An Inspector Calls');
+      await dPage.evaluate(() => window.ontask.startLesson({ topic: 'biology gas exchange six mark', level: 'GCSE' }));
+      await dPage.waitForSelector('.lesson-lock', { timeout: 12000 });
+      let guard = 0;
+      while (guard++ < 30) {
+        const cur = await lessonCurrent(dPage);
+        if (!cur) throw new Error('lesson ended before the first question');
+        if (cur.stage === 'question') break;
+        if (cur.stage === 'teach' || cur.stage === 'recap' || cur.stage === 'feedback') { await click(dPage, '[data-action="lessonAdvance"]'); continue; }
+        throw new Error('unexpected lesson stage before whiteboard: ' + cur.stage);
+      }
+      await click(dPage, '[data-action="whiteboardOpen"]');
+      await dPage.waitForSelector('.wb-overlay');
+      await dPage.waitForSelector('#whiteboard-frame');
+      let frame = dPage.frameLocator('#whiteboard-frame');
+      let canvas = frame.locator('#board');
+      await canvas.waitFor({ state: 'visible', timeout: 10000 });
+      await dPage.waitForTimeout(400);
+
+      async function drawOnBoard() {
+        const box = await canvas.boundingBox();
+        assert.ok(box && box.width > 200 && box.height > 200, 'whiteboard canvas is visible: ' + JSON.stringify(box));
+        const lay = layout('7.5', { scale: 1.0, maxWidth: Math.max(200, Math.floor(box.width - 20)), marginX: 24, marginY: 60, pen: 4.5 });
+        for (const group of lay.place) {
+          for (const st of group.strokes) {
+            if (!st.length) continue;
+            await dPage.mouse.move(box.x + st[0][0], box.y + st[0][1]);
+            await dPage.mouse.down();
+            for (let i = 1; i < st.length; i++) await dPage.mouse.move(box.x + st[i][0], box.y + st[i][1], { steps: 1 });
+            await dPage.mouse.up();
+          }
+        }
+      }
+      async function waitDoneReady() {
+        await frame.locator('#status').evaluate((el) => { el.textContent = ''; });
+        await frame.locator('#done').click();
+        await frame.locator('#status').filter({ hasText: 'Ink and pen strokes saved.' }).waitFor({ timeout: 10000 });
+        assert.equal(await frame.locator('#done').isDisabled(), false, 'Done is enabled after saving');
+        assert.equal((await frame.locator('#done').innerText()).trim(), 'Done', 'Done label returns after saving');
+      }
+
+      // First open: draw and press Done.
+      await drawOnBoard();
+      await waitDoneReady();
+      assert.equal(await dPage.locator('.lesson-lock').count(), 1, 'lesson modal stays open under the whiteboard');
+
+      // Same open whiteboard: draw more and press Done a second time.
+      await drawOnBoard();
+      await waitDoneReady();
+
+      // Close only the whiteboard overlay, open it again on the next question and press Done.
+      await click(dPage, '.wb-close-btn');
+      await dPage.waitForSelector('.wb-overlay', { state: 'detached' });
+      assert.equal(await dPage.locator('.lesson-lock').count(), 1, 'lesson modal is still open after closing the whiteboard');
+      const cur2 = await lessonCurrent(dPage);
+      if (cur2 && cur2.stage === 'feedback') {
+        await click(dPage, '[data-action="lessonAdvance"]');
+        await dPage.waitForTimeout(250);
+      }
+      const openBtn = dPage.locator('.lesson-lock [data-action="whiteboardOpen"]').filter({ visible: true }).first();
+      if (await openBtn.count()) {
+        await openBtn.click();
+      } else {
+        await click(dPage, '[data-action="whiteboardOpen"]');
+      }
+      await dPage.waitForSelector('.wb-overlay');
+      await dPage.waitForSelector('#whiteboard-frame');
+      frame = dPage.frameLocator('#whiteboard-frame');
+      canvas = frame.locator('#board');
+      await canvas.waitFor({ state: 'visible', timeout: 10000 });
+      await dPage.waitForTimeout(400);
+      await drawOnBoard();
+      await waitDoneReady();
+      assert.deepEqual(dErrors, []);
+    } finally { await dApp.close(); }
+  });
+
+
   await test('past paper questions: every subject has a real past paper step answered on the whiteboard, marked point by point, retried and counted in progress and completion', async () => {
     const subjects = [
       { key: 'biology', subject: 'Biology', lessonId: 'biology-nervous-system-gcse', handwriting: true },
