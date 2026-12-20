@@ -3038,6 +3038,61 @@ async function main() {
     } finally { await vApp.close(); }
   });
 
+  /* ---------- 8. Round 22: AI marking settings and honest fallback labels ---------- */
+  await test('AI settings: choice and setup are obvious, connection errors are plain, saving keeps the key hidden', async () => {
+    const { app: aApp, page: aPage, errors: aErrors } = await launch({ seed: true });
+    try {
+      await waitText(aPage, 'An Inspector Calls');
+      await click(aPage, '[data-action="go"][data-view="settings"]');
+      await aPage.waitForSelector('[data-ai-card]', { timeout: 10000 });
+      await waitText(aPage, 'AI marking and handwriting');
+      await waitText(aPage, 'Mark answers with a real AI model');
+      assert.match(await aPage.locator('[data-ai-badge]').innerText(), /Not set up|offline fallback/i, 'AI is off by default');
+      await shot(aPage, '140-ai-settings-off');
+      await aPage.selectOption('#ai-provider', 'compatible');
+      await fill(aPage, '#ai-base', 'http://127.0.0.1:1/v1');
+      await fill(aPage, '#ai-model', 'test-model');
+      await click(aPage, '[data-action="testAi"]');
+      await waitText(aPage, 'Could not connect', 8000);
+      await fill(aPage, '#ai-key', 'sk-ui-secret-key-do-not-echo');
+      await click(aPage, 'form[data-form="aiSettings"] button[type="submit"]');
+      await waitText(aPage, 'AI on', 8000);
+      await aPage.waitForSelector('[data-ai-badge]');
+      assert.match(await aPage.locator('[data-ai-badge]').innerText(), /AI on/i, 'badge shows AI is on after save');
+      assert.equal(await aPage.locator('#ai-key').inputValue(), '', 'saved key is not put back into the input');
+      assert.equal((await text(aPage)).includes('sk-ui-secret-key-do-not-echo'), false, 'saved API key is never echoed in the page');
+      await waitText(aPage, 'AI settings saved.', 8000);
+      await shot(aPage, '141-ai-settings-on');
+      assert.deepEqual(aErrors, []);
+    } finally { await aApp.close(); }
+  });
+
+  await test('AI fallback: with no model set up the lesson feedback says clearly that offline fallback was used', async () => {
+    const { app: fApp, page: fPage, errors: fErrors } = await launch({ seed: true });
+    try {
+      await waitText(fPage, 'An Inspector Calls');
+      await fPage.evaluate(() => window.ontask.startLesson({ topic: 'moles', level: 'GCSE' }));
+      await fPage.waitForSelector('.lesson-lock', { timeout: 12000 });
+      let cur = await lessonCurrent(fPage);
+      let guard = 0;
+      while (cur && guard++ < 12) {
+        if (cur.stage === 'teach') { await click(fPage, '[data-action="lessonAdvance"]'); cur = await lessonCurrent(fPage); continue; }
+        if (cur.stage === 'question') break;
+        if (cur.stage === 'recap') { await click(fPage, '[data-action="lessonAdvance"]'); cur = await lessonCurrent(fPage); continue; }
+        break;
+      }
+      assert.ok(cur && cur.stage === 'question' && cur.q, 'reached a lesson question');
+      await answerLessonQuestion(fPage, cur.q, 'wrong');
+      await fPage.waitForSelector('.ll-feedback [data-marker="fallback"]', { timeout: 8000 });
+      const fbText = await fPage.locator('.ll-feedback').innerText();
+      assert.match(fbText, /Offline fallback used/i, 'feedback says offline fallback was used');
+      assert.match(fbText, /Set up AI marking in Settings/i, 'feedback points to the setup step');
+      assert.ok(!/Marked by AI/i.test(fbText), 'fallback is never labelled as AI marking');
+      await shot(fPage, '142-ai-offline-fallback-label');
+      assert.deepEqual(fErrors, []);
+    } finally { await fApp.close(); }
+  });
+
   const failed = results.filter(r => !r.ok);
   fs.writeFileSync(path.join(ROOT, 'out', 'ui-test-results.json'), JSON.stringify({ when: new Date().toISOString(), total: results.length, passed: results.length - failed.length, failed: failed.length, results }, null, 2));
   console.log('\n' + (results.length - failed.length) + ' passed, ' + failed.length + ' failed, ' + results.length + ' total');

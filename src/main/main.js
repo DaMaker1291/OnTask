@@ -26,6 +26,7 @@ const { shouldBlockShortcut } = require('./shortcuts');
 const { buildSeed } = require('../core/seed');
 const whiteboardServer = require('./whiteboard-server');
 const ocr = require('./ocr');
+const aiMarker = require('./ai-marker');
 const inkHandoff = require('./ink-handoff');
 
 let win = null;
@@ -267,11 +268,34 @@ function registerIpc() {
       }
       if (method === 'readWhiteboard') {
         const payload = a[0] || {};
+        const settingsAi = service && service.engine ? service.engine.state.settings.ai : {};
+        const status = aiMarker.status(settingsAi);
+        let activeMeta = null;
+        try { activeMeta = service && service.engine ? service.engine.whiteboardQuestionMeta() : null; } catch (e) { activeMeta = null; }
+        let aiFail = null;
+        if (status.configured) {
+          const r = await aiMarker.readHandwriting({
+            image: payload.image,
+            subject: activeMeta ? activeMeta.subject : '',
+            title: activeMeta ? activeMeta.title : '',
+            prompt: activeMeta ? activeMeta.prompt : '',
+            strokeSummary: Array.isArray(payload.strokes) ? (payload.strokes.length + ' pen strokes') : ''
+          }, { settingsAi: settingsAi });
+          if (r && r.ok) return { ok: true, value: r };
+          // AI could read the image but was not sure: warn and ask for a rewrite or typing. Do not fall back to guessing.
+          if (r && r.configured && !r.callFailed && r.unsure) return { ok: true, value: r };
+          aiFail = r || { reason: 'The AI handwriting reader did not reply.' };
+        }
         const result = await ocr.recognize({
           image: payload.image,
           strokes: Array.isArray(payload.strokes) ? payload.strokes : [],
           maths: payload.maths !== false
         });
+        if (aiFail && status.configured) {
+          result.aiConfigured = true;
+          result.aiFallback = true;
+          result.fallbackNote = 'The AI handwriting reader was not available (' + (aiFail.reason || aiFail.error || 'it could not be reached') + '). OnTask used the offline handwriting reader instead.';
+        }
         return { ok: true, value: result };
       }
       if (method === 'sendInkFreebuff') {

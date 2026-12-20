@@ -352,6 +352,7 @@
       security: { codeHash: null, codeSalt: null },
       settings: {
         theme: 'system', strictMode: false, strictWaitSeconds: 60, reviewReminders: true,
+        ai: { provider: '', baseUrl: '', model: '', visionModel: '', apiKey: '' },
         blockedSites: DEFAULT_BLOCKED_SITES.slice(),
         allowedApps: defaultApps(DEFAULT_STUDY_IDS),
         blockedApps: defaultApps(DEFAULT_BLOCKED_IDS)
@@ -371,6 +372,14 @@
     state.meta = Object.assign({}, base.meta, raw.meta || {});
     state.security = Object.assign({}, base.security, raw.security || {});
     state.settings = Object.assign({}, base.settings, raw.settings || {});
+    const rai = (raw.settings && raw.settings.ai) || {};
+    state.settings.ai = {
+      provider: String(rai.provider == null ? '' : rai.provider).slice(0, 30),
+      baseUrl: String(rai.baseUrl == null ? '' : rai.baseUrl).slice(0, 300),
+      model: String(rai.model == null ? '' : rai.model).slice(0, 120),
+      visionModel: String(rai.visionModel == null ? '' : rai.visionModel).slice(0, 120),
+      apiKey: String(rai.apiKey == null ? '' : rai.apiKey).slice(0, 400)
+    };
     state.settings.strictWaitSeconds = clamp(Math.round(Number(state.settings.strictWaitSeconds) || 60), 5, 600);
     state.settings.blockedSites = normalizeSites(state.settings.blockedSites);
     state.settings.allowedApps = normalizeApps(state.settings.allowedApps);
@@ -598,6 +607,17 @@
       const p = patch || {};
       if (p.theme === 'light' || p.theme === 'dark' || p.theme === 'system') this.state.settings.theme = p.theme;
       if (typeof p.reviewReminders === 'boolean') this.state.settings.reviewReminders = p.reviewReminders;
+      if (p.ai && typeof p.ai === 'object') {
+        const cur = this.state.settings.ai || { provider: '', baseUrl: '', model: '', visionModel: '', apiKey: '' };
+        const next = Object.assign({}, cur);
+        if (p.ai.provider !== undefined) next.provider = String(p.ai.provider == null ? '' : p.ai.provider).trim().slice(0, 30);
+        if (p.ai.baseUrl !== undefined) next.baseUrl = String(p.ai.baseUrl == null ? '' : p.ai.baseUrl).trim().slice(0, 300);
+        if (p.ai.model !== undefined) next.model = String(p.ai.model == null ? '' : p.ai.model).trim().slice(0, 120);
+        if (p.ai.visionModel !== undefined) next.visionModel = String(p.ai.visionModel == null ? '' : p.ai.visionModel).trim().slice(0, 120);
+        if (p.ai.clearKey) next.apiKey = '';
+        else if (p.ai.apiKey) next.apiKey = String(p.ai.apiKey).trim().slice(0, 400);
+        this.state.settings.ai = next;
+      }
       this.touch(t);
       return this.state.settings;
     }
@@ -1160,9 +1180,13 @@
       } else if (x.pastPaperQuestion && x.kind !== 'pastpaper') {
         x.kind = 'pastpaper';
       }
-      const marked = Whiteboard.markTyped(x);
+      const marked = Whiteboard.markTyped(x, x.aiMark);
       if (!marked || !marked.ok || !marked.record) return marked || { ok: false, marked: false, error: 'Could not mark that answer.' };
       const rec = marked.record;
+      if (x.aiFail) {
+        rec.marker = { mode: 'fallback', provider: x.aiFail.provider || '', model: x.aiFail.model || '', reason: x.aiFail.reason || 'AI marking was not available.' };
+        rec.markingNote = ((rec.markingNote ? rec.markingNote + ' ' : '') + 'Offline fallback used: the AI marker could not mark this answer (' + (x.aiFail.reason || 'not available') + ').');
+      }
       if (rec.ink && rec.ink.image && rec.ink.image.length > 500000) rec.ink.image = rec.ink.image.slice(0, 500000);
       const record = Object.assign({ id: uid('wb'), at: t, studentName: this.studentName() }, rec);
       if (!Array.isArray(this.state.whiteboardAttempts)) this.state.whiteboardAttempts = [];
@@ -1184,6 +1208,8 @@
                   awarded: Number(record.awarded) || 0, total: Number(record.total) || 0, correct: !!record.correct,
                   summary: record.summary || '', points: (record.points || []).map(function (p) { return { label: p.label, earned: !!p.earned, marks: Number(p.marks) || 1 }; }),
                   missingPoints: (record.missingPoints || []).slice(), model: record.model || '', why: record.why || '', reteach: record.reteach || '',
+                  teachPoints: (record.teachPoints || []).slice(), marker: record.marker || null,
+                  markingUnsure: !!record.markingUnsure, markingNote: record.markingNote || '',
                   attempts: (prev ? Number(prev.attempts) || 1 : 0) + 1, at: t
                 };
                 pp.state.attempts = (Number(pp.state.attempts) || 0) + 1;
@@ -1229,6 +1255,7 @@
           questionRef: paper.id + ':' + q.id, questionNumber: idx + 1, questionCount: paper.questions.length,
           prompt: q.kind === 'written' ? q.prompt : q.question.prompt,
           marks: q.marks || 1, questionType: q.kind === 'written' ? 'written' : ((q.question && q.question.type) || 'objective'),
+          tolerance: Number(q.question && q.question.tolerance) || 0,
           keyPoints: (q.keyPoints || []).map(function (k) { return { label: k.label || '', any: k.any || [], marks: k.marks || 1 }; }),
           model: q.model || q.expected || '', why: q.why || '', reteach: q.reteach || '',
           unit: (q.question && q.question.unit) || '', answer: q.kind === 'written' ? '' : String(MockPapers.expectedAnswer(q) || '')
@@ -1265,7 +1292,8 @@
         questionRef: lesson.id + ':' + (isFinal ? 'final' : 'step-' + ((s.stepIndex || 0) + 1)),
         stepLabel: 'Question ' + prog.questionNumber + ' of ' + prog.totalQuestions + (isFinal ? ' · Final check' : '') + (prog.hard ? ' · harder' : ''),
         prompt: q.prompt || '', marks: q.type === 'written' ? Math.max(1, (q.keyPoints || []).length) : (q.unit ? 2 : 1), questionType: q.type,
-        keyPoints: (q.keyPoints || []).map(function (k) { return { label: k.label || '', any: k.any || [], marks: 1 }; }),
+        keyPoints: (q.keyPoints || []).map(function (k) { return { label: k.label || '', any: k.any || [], marks: Number(k.marks) > 0 ? Math.round(Number(k.marks)) : 1 }; }),
+        minPoints: q.minPoints || 1, tolerance: Number(q.tolerance) || 0,
         model: q.model || (q.type === 'written' ? '' : String(q.answer != null ? q.answer : '') + (q.unit ? ' ' + q.unit : '')),
         why: q.why || '', reteach: q.reteach || '', unit: q.unit || '',
         answer: q.type === 'written' ? '' : Lesson.displayAnswer(q)
@@ -1406,7 +1434,7 @@
         allSubmitted: mock.submittedCount >= paper.questions.length, lastQuestion: idx === paper.questions.length - 1, stage: 'paper'
       };
     }
-    submitMockAnswer(raw, now) {
+    submitMockAnswer(raw, now, aiMark, aiFail) {
       const t = nowMs(now);
       const pair = this._mockForActive();
       const paper = pair.paper, mock = pair.mock;
@@ -1415,7 +1443,11 @@
       if (mock.answers[q.id]) throw new Error('This answer was already submitted. Move to the next question.');
       const text = String(raw == null ? '' : raw).trim();
       if (!text) throw new Error('Write an answer before you submit.');
-      const marked = MockPapers.markQuestion(q, text);
+      const marked = MockPapers.markQuestion(q, text, aiMark);
+      if (aiFail) {
+        marked.marker = { mode: 'fallback', provider: aiFail.provider || '', model: aiFail.model || '', reason: aiFail.reason || 'AI marking was not available.' };
+        marked.markingNote = ((marked.markingNote ? marked.markingNote + ' ' : '') + 'Offline fallback used: the AI marker could not mark this answer (' + (aiFail.reason || 'not available') + ').');
+      }
       mock.answers[q.id] = { answer: text.slice(0, 8000), at: t, marked: marked };
       mock.submittedCount = Object.keys(mock.answers).length;
       if (Planner && Planner.classifyPaperQuestion) {
@@ -1522,11 +1554,15 @@
       if (lesson.recap && Array.isArray(lesson.recap.points)) lesson.recap.points.forEach(scan);
       return urls;
     }
-    submitLessonAnswer(raw, now) {
+    submitLessonAnswer(raw, now, aiMark, aiFail) {
       const t = nowMs(now);
       const pair = this._lessonForActive();
-      Lesson.submitAnswer(pair.active.lesson, pair.lesson, raw, t);
+      Lesson.submitAnswer(pair.active.lesson, pair.lesson, raw, t, aiMark);
       const s = pair.active.lesson, fb = s.lastFeedback || {};
+      if (aiFail && s.lastFeedback) {
+        s.lastFeedback.marker = { mode: 'fallback', provider: aiFail.provider || '', model: aiFail.model || '', reason: aiFail.reason || 'AI marking was not available.' };
+        s.lastFeedback.markingNote = ((s.lastFeedback.markingNote ? s.lastFeedback.markingNote + ' ' : '') + 'Offline fallback used: the AI marker could not mark this answer (' + (aiFail.reason || 'not available') + ').');
+      }
       const attempts = s.attempts || [];
       const entry = attempts[attempts.length - 1] || {};
       if (Planner && Planner.classifyLesson) {

@@ -8,7 +8,8 @@ const METHODS = [
   'startSession', 'finishSession', 'openAllowedApp', 'recordBlockedSite', 'clearWarning', 'exportPack', 'importPack', 'saveResource', 'openExternal', 'saveSubmissionFile',
   'startLesson', 'submitLessonAnswer', 'advanceLesson', 'finishLesson', 'saveLesson', 'deleteLesson', 'importLessonFile',
   'startMockPaper', 'submitMockAnswer', 'advanceMock', 'finishMockPaper',
-  'savePlannerTimetable', 'togglePlannerTopic', 'completePlannerBlock', 'missPlannerBlock', 'markWhiteboard'
+  'savePlannerTimetable', 'togglePlannerTopic', 'completePlannerBlock', 'missPlannerBlock', 'markWhiteboard',
+  'saveAiConfig', 'testAiConfig'
 ];
 const api = {};
 METHODS.forEach((method) => {

@@ -1050,10 +1050,67 @@
     };
   }
 
+  // Round 22: AI marking result mapped onto the lesson question.
+  function aiLessonResult(q, answer, aiMark) {
+    const r = aiMark.result || {};
+    const marker = aiMark.marker || { mode: 'ai', provider: aiMark.provider || '', model: aiMark.model || '', label: 'AI marker' };
+    const unsure = !!r.unsure;
+    const note = unsure ? 'The AI marker was not sure about this answer' + (r.unsureReason ? ': ' + r.unsureReason + '.' : '.') + ' Check the wording or write it again.' : '';
+    if (q.type === 'written') {
+      const aiPts = Array.isArray(r.points) ? r.points : [];
+      const byLabel = {};
+      aiPts.forEach(function (p) { if (p && p.label != null) byLabel[String(p.label)] = p; });
+      const hit = []; const missed = [];
+      const pointMarks = {};
+      let totalMarks = 0; let awardedMarks = 0;
+      (q.keyPoints || []).forEach(function (k) {
+        const marks = Number(k.marks) > 0 ? Math.round(Number(k.marks)) : 1;
+        pointMarks[k.label] = marks; totalMarks += marks;
+        const p = byLabel[k.label] || aiPts.find(function (x) { return x && x.label === k.label; });
+        if (p && p.earned && !unsure) { hit.push(k.label); awardedMarks += marks; } else missed.push(k.label);
+      });
+      const needed = Math.max(1, q.minPoints || 1);
+      const ok = !unsure && hit.length >= needed;
+      return {
+        correct: ok, result: {
+          correct: ok, given: answer, expected: q.model, why: q.why, reteach: r.reteach || q.reteach,
+          pointsHit: hit, pointsMissed: missed, pointsTotal: (q.keyPoints || []).length, pointsNeeded: needed,
+          pointMarks: pointMarks, awardedMarks: awardedMarks, totalMarks: totalMarks,
+          teachPoints: Array.isArray(r.teachPoints) && r.teachPoints.length ? r.teachPoints : teachPointsFor(q, missed),
+          feedback: r.feedback || '',
+          markingUnsure: unsure, markingNote: note, marker: marker,
+          summary: r.summary || ('You earned ' + awardedMarks + ' of ' + totalMarks + ' marks.')
+        }
+      };
+    }
+    const ok = !!r.correct && !unsure;
+    const expected = q.type === 'numeric' ? q.display : (q.accept && q.accept[0]) || '';
+    const aiPts = Array.isArray(r.points) && r.points.length ? r.points : null;
+    const pts = aiPts
+      ? aiPts.map(function (p) { return { label: p.label || 'Correct answer', earned: !!p.earned && !unsure, marks: Number(p.marks) > 0 ? Math.round(Number(p.marks)) : 1 }; })
+      : [{ label: 'Correct answer', earned: ok, marks: 1 }];
+    const totalMarks = pts.reduce(function (s, p) { return s + p.marks; }, 0) || 1;
+    const awardedMarks = pts.filter(function (p) { return p.earned; }).reduce(function (s, p) { return s + p.marks; }, 0);
+    const pointMarks = {}; pts.forEach(function (p) { pointMarks[p.label] = p.marks; });
+    const missedPts = pts.filter(function (p) { return !p.earned; });
+    return {
+      correct: ok, result: {
+        correct: ok, given: answer, expected: expected, why: q.why, reteach: r.reteach || q.reteach,
+        pointsHit: pts.filter(function (p) { return p.earned; }).map(function (p) { return p.label; }),
+        pointsMissed: missedPts.map(function (p) { return p.label; }), pointsTotal: pts.length, pointsNeeded: pts.length,
+        pointMarks: pointMarks, awardedMarks: awardedMarks, totalMarks: totalMarks,
+        teachPoints: Array.isArray(r.teachPoints) && r.teachPoints.length ? r.teachPoints : (missedPts.length ? missedPts.map(function (p) { return { label: p.label, tip: r.reteach || q.reteach || 'Check the method and try again.' }; }) : []),
+        feedback: r.feedback || '',
+        markingUnsure: unsure, markingNote: note, marker: marker,
+        summary: r.summary || (ok ? 'Correct.' : 'Not quite.')
+      }
+    };
+  }
   // Mark an answer. Returns { correct, result } where result is stored on the session.
-  function markAnswer(question, raw) {
+  function markAnswer(question, raw, aiMark) {
     const q = normalizeQuestion(question);
     const answer = raw == null ? '' : String(raw);
+    if (aiMark && aiMark.ok && aiMark.result && q.type !== 'choice') return aiLessonResult(q, answer, aiMark);
     if (q.type === 'numeric') {
       const num = parseNumber(answer);
       if (num == null) return { correct: false, result: { correct: false, given: answer, expected: q.display, summary: 'That is not a number the app can read. Type a number, for example 12 or 0.5.', reason: q.reteach, reteach: q.reteach } };
@@ -1141,7 +1198,7 @@
   function teachBackCheck(lesson, raw) {
     return Teaching ? Teaching.checkTeachBack(lesson, raw) : { ok: false, summary: 'Teach-back is not available.', pointsHit: [], pointsMissed: [], pointsTotal: 0, pointsNeeded: 1 };
   }
-  function submitAnswer(session, lesson, raw, now) {
+  function submitAnswer(session, lesson, raw, now, aiMark) {
     const t = nowMs(now);
     if (session.stage !== 'question' && session.stage !== 'final') throw new Error('There is no question to check right now.');
     const retry = session.retry && session.retry.question ? session.retry : null;
@@ -1150,7 +1207,7 @@
     const originalQ = isFinal ? finalQuestionFor(lesson, session) : (stepsNow[session.stepIndex] ? stepsNow[session.stepIndex].question : null);
     const q = retry ? retry.question : originalQ;
     if (!q) throw new Error('That question was not found.');
-    const marked = markAnswer(q, raw);
+    const marked = markAnswer(q, raw, aiMark);
     const attemptNo = retry ? Math.max(1, session.tries || 1) : (session.tries || 0) + 1;
     const firstTry = !retry && attemptNo === 1;
     const entry = {
@@ -1164,7 +1221,8 @@
         session.retryWrong = 0;
         session.lastFeedback = {
           correct: true, revealed: false, retrySolved: true, diagnosisId: retry.diagnosisId || '', attempt: attemptNo, firstTry: false,
-          why: q.why, expected: marked.result.expected, pointsHit: marked.result.pointsHit || [], pointsMissed: marked.result.pointsMissed || [], pointsTotal: marked.result.pointsTotal || 0, pointsNeeded: marked.result.pointsNeeded || 0, teachPoints: marked.result.teachPoints || [], markingNote: marked.result.markingNote || '',
+          why: q.why, expected: marked.result.expected, pointsHit: marked.result.pointsHit || [], pointsMissed: marked.result.pointsMissed || [], pointsTotal: marked.result.pointsTotal || 0, pointsNeeded: marked.result.pointsNeeded || 0, teachPoints: marked.result.teachPoints || [], markingNote: marked.result.markingNote || '', marker: marked.result.marker || null,
+          feedback: marked.result.feedback || '', awardedMarks: marked.result.awardedMarks, totalMarks: marked.result.totalMarks, pointMarks: marked.result.pointMarks || null,
           summary: 'You fixed that mistake. Now re-check the original question.'
         };
         session.stage = isFinal ? 'finalFeedback' : 'feedback';
@@ -1179,7 +1237,8 @@
           session.lastFeedback = {
             correct: false, revealed: true, attempt: attemptNo, firstTry: false, why: originalQ ? originalQ.why : q.why, reteach: diag ? diag.mini : (q.reteach || ''),
             expected: originalQ ? displayAnswer(originalQ) : marked.result.expected, diagnosis: diag || null,
-            pointsHit: marked.result.pointsHit || [], pointsMissed: marked.result.pointsMissed || [], pointsTotal: marked.result.pointsTotal || 0, pointsNeeded: marked.result.pointsNeeded || 0, teachPoints: marked.result.teachPoints || [], markingNote: marked.result.markingNote || '',
+            pointsHit: marked.result.pointsHit || [], pointsMissed: marked.result.pointsMissed || [], pointsTotal: marked.result.pointsTotal || 0, pointsNeeded: marked.result.pointsNeeded || 0, teachPoints: marked.result.teachPoints || [], markingNote: marked.result.markingNote || '', marker: marked.result.marker || null,
+          feedback: marked.result.feedback || '', awardedMarks: marked.result.awardedMarks, totalMarks: marked.result.totalMarks, pointMarks: marked.result.pointMarks || null,
             summary: 'Here is the answer and why it works.'
           };
           session.stage = isFinal ? 'finalFeedback' : 'feedback';
@@ -1188,7 +1247,8 @@
           session.lastFeedback = {
             correct: false, revealed: false, attempt: attemptNo, firstTry: false, why: q.why, reteach: diag ? diag.mini : (q.reteach || ''), expected: '',
             diagnosis: diag || null, retryStillWrong: true, goBack: true,
-            pointsHit: marked.result.pointsHit || [], pointsMissed: marked.result.pointsMissed || [], pointsTotal: marked.result.pointsTotal || 0, pointsNeeded: marked.result.pointsNeeded || 0, teachPoints: marked.result.teachPoints || [], markingNote: marked.result.markingNote || '',
+            pointsHit: marked.result.pointsHit || [], pointsMissed: marked.result.pointsMissed || [], pointsTotal: marked.result.pointsTotal || 0, pointsNeeded: marked.result.pointsNeeded || 0, teachPoints: marked.result.teachPoints || [], markingNote: marked.result.markingNote || '', marker: marked.result.marker || null,
+          feedback: marked.result.feedback || '', awardedMarks: marked.result.awardedMarks, totalMarks: marked.result.totalMarks, pointMarks: marked.result.pointMarks || null,
             summary: diag ? 'Not quite again — ' + diag.label.toLowerCase() + '.' : 'Not quite yet.'
           };
           session.stage = isFinal ? 'finalFeedback' : 'feedback';
@@ -1206,7 +1266,8 @@
       const skipAhead = firstTry && !isFinal && !isMathsLesson(lesson) && session.stepIndex + 1 < effectiveSteps(lesson, session).length;
       session.lastFeedback = {
         correct: true, revealed: false, attempt: attemptNo, firstTry: firstTry, why: q.why, expected: marked.result.expected,
-        pointsHit: marked.result.pointsHit || [], pointsMissed: marked.result.pointsMissed || [], pointsTotal: marked.result.pointsTotal || 0, pointsNeeded: marked.result.pointsNeeded || 0, teachPoints: marked.result.teachPoints || [], markingNote: marked.result.markingNote || '',
+        pointsHit: marked.result.pointsHit || [], pointsMissed: marked.result.pointsMissed || [], pointsTotal: marked.result.pointsTotal || 0, pointsNeeded: marked.result.pointsNeeded || 0, teachPoints: marked.result.teachPoints || [], markingNote: marked.result.markingNote || '', marker: marked.result.marker || null,
+          feedback: marked.result.feedback || '', awardedMarks: marked.result.awardedMarks, totalMarks: marked.result.totalMarks, pointMarks: marked.result.pointMarks || null,
         skippedAhead: skipAhead,
         summary: marked.result.summary || (session.tries > 0 || !firstTry ? 'Correct.' : 'Correct.')
       };
@@ -1220,7 +1281,8 @@
       const diag = diagnose(q, raw, marked);
       session.lastFeedback = {
         correct: false, revealed: true, attempt: attemptNo, firstTry: firstTry, why: q.why, reteach: q.reteach, expected: marked.result.expected,
-        diagnosis: diag || null, pointsHit: marked.result.pointsHit || [], pointsMissed: marked.result.pointsMissed || [], pointsTotal: marked.result.pointsTotal || 0, pointsNeeded: marked.result.pointsNeeded || 0, teachPoints: marked.result.teachPoints || [], markingNote: marked.result.markingNote || '',
+        diagnosis: diag || null, pointsHit: marked.result.pointsHit || [], pointsMissed: marked.result.pointsMissed || [], pointsTotal: marked.result.pointsTotal || 0, pointsNeeded: marked.result.pointsNeeded || 0, teachPoints: marked.result.teachPoints || [], markingNote: marked.result.markingNote || '', marker: marked.result.marker || null,
+          feedback: marked.result.feedback || '', awardedMarks: marked.result.awardedMarks, totalMarks: marked.result.totalMarks, pointMarks: marked.result.pointMarks || null,
         summary: 'Here is the answer and why it works.'
       };
       session.stage = isFinal ? 'finalFeedback' : 'feedback';
@@ -1244,8 +1306,9 @@
         reteach: diag ? (diag.mini || q.reteach) : q.reteach, expected: '',
         diagnosis: diag ? { id: diag.id, label: diag.label, diagnosis: diag.diagnosis, mini: diag.mini } : null,
         retryNext: !!similar, goBack: true, goBackToTeach: !similar, goBackFinal: isFinal,
-        pointsHit: marked.result.pointsHit || [], pointsMissed: marked.result.pointsMissed || [], pointsTotal: marked.result.pointsTotal || 0, pointsNeeded: marked.result.pointsNeeded || 0, teachPoints: marked.result.teachPoints || [], markingNote: marked.result.markingNote || '',
-        nearMiss: !!marked.nearMiss, summary: diag ? 'Not quite — ' + diag.label.toLowerCase() + '.' : (marked.result.summary || 'Not quite yet.')
+        pointsHit: marked.result.pointsHit || [], pointsMissed: marked.result.pointsMissed || [], pointsTotal: marked.result.pointsTotal || 0, pointsNeeded: marked.result.pointsNeeded || 0, teachPoints: marked.result.teachPoints || [], markingNote: marked.result.markingNote || '', marker: marked.result.marker || null,
+          feedback: marked.result.feedback || '', awardedMarks: marked.result.awardedMarks, totalMarks: marked.result.totalMarks, pointMarks: marked.result.pointMarks || null,
+        nearMiss: !!marked.nearMiss, summary: (marked.result.marker && marked.result.marker.mode === 'ai' && marked.result.summary) ? marked.result.summary : (diag ? 'Not quite — ' + diag.label.toLowerCase() + '.' : (marked.result.summary || 'Not quite yet.'))
       };
       session.stage = isFinal ? 'finalFeedback' : 'feedback';
     }

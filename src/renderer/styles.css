@@ -1483,6 +1483,8 @@ button.plan-title:hover { color: var(--accent-strong); }
 .ll-feedback.is-reveal .ll-feedback-mark { background: var(--accent-soft); color: var(--accent-strong); }
 .ll-feedback.is-wrong .eyebrow { color: var(--amber); }
 .ll-feedback-sum { font-size: 15.5px; color: var(--ink-2); margin: 0 0 8px; line-height: 1.55; }
+.ll-ai-feedback { font-size: 14.5px; color: var(--ink-2); margin: 0 0 10px; line-height: 1.55; padding: 10px 12px; border-radius: 12px; background: var(--soft); border: 1px solid var(--line); }
+.ll-point-ms { color: var(--ink-3); font-size: 12.5px; white-space: nowrap; }
 .ll-points { margin: 8px 0; }
 .ll-points ul { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .ll-points li { display: flex; align-items: flex-start; gap: 7px; font-size: 14px; line-height: 1.45; }
@@ -2115,3 +2117,26 @@ sup, sub { font-size: .72em; line-height: 0; }
 .math-preview .m-radicand { border-top: 1.5px solid currentColor; padding: 0 .12em; margin-left: .05em; }
 .wb-ocr-unsure { border-color: #e6c47a; background: #fff8e6; }
 .wb-ocr-unsure .eyebrow { color: #6b4b0f; }
+
+/* Round 22: AI marking and handwritten reader */
+.badge.is-warn { background: #fdf1d6; color: #7a4b00; border-color: #efcf8a; }
+.ai-card { border-color: var(--accent); }
+.ai-settings-form { display: flex; flex-direction: column; gap: 12px; margin-top: 12px; }
+.ai-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.ai-test-result { margin: 4px 0 0; font-size: 13.5px; color: var(--ink-2); overflow-wrap: anywhere; }
+.ai-test-result.is-ok { color: #1f6f5c; font-weight: 600; }
+.ai-test-result.is-bad { color: #9b2c2c; font-weight: 600; }
+.ll-marker, .wb-marker, .pp-marker, .mock-marker {
+  display: flex; align-items: flex-start; gap: 8px; margin: 10px 0; padding: 8px 11px; border-radius: 10px;
+  font-size: 13px; line-height: 1.45; overflow-wrap: anywhere;
+}
+.ll-marker.is-ai { background: rgba(31, 111, 92, 0.09); border: 1px solid rgba(31, 111, 92, 0.28); color: #174f42; }
+.ll-marker.is-fallback { background: #fdf6e7; border: 1px solid #efd9a8; color: #6b4a08; }
+.ll-marker.is-rules { background: var(--surface-2); border: 1px solid var(--line); color: var(--ink-2); }
+.ll-marker svg { flex: 0 0 auto; margin-top: 2px; }
+.wb-ocr-fallback { margin: 6px 0 0; padding: 7px 10px; border-radius: 9px; background: #fdf6e7; border: 1px solid #efd9a8; color: #6b4a08; font-size: 12.5px; }
+html[data-theme="dark"] .badge.is-warn { background: #3a2f15; color: #f1d38f; border-color: #6b5522; }
+html[data-theme="dark"] .ll-marker.is-ai { background: rgba(61, 175, 148, 0.14); color: #b8e6da; border-color: rgba(61, 175, 148, 0.4); }
+html[data-theme="dark"] .ll-marker.is-fallback, html[data-theme="dark"] .wb-ocr-fallback { background: #3a2f15; color: #f1d38f; border-color: #6b5522; }
+html[data-theme="dark"] .ai-test-result.is-ok { color: #7fd3bf; }
+html[data-theme="dark"] .ai-test-result.is-bad { color: #f2a3a3; }

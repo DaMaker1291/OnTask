@@ -66,8 +66,28 @@
     const totalMarks = points.reduce(function (s, p) { return s + p.marks; }, 0);
     return { points: points, hit: hit, missed: missed, awardedMarks: awardedMarks, totalMarks: totalMarks };
   }
-  function markTyped(input) {
+  function aiRecordFields(aiMark, baseFallback) {
+    const r = aiMark.result || {};
+    const pts = Array.isArray(r.points) ? r.points.map(function (p) { return { label: p.label, earned: !!p.earned, marks: Number(p.marks) || 1 }; }) : [];
+    const total = pts.reduce(function (s, p) { return s + p.marks; }, 0) || (Number(r.total) || 0);
+    const awarded = pts.filter(function (p) { return p.earned; }).reduce(function (s, p) { return s + p.marks; }, 0);
+    const missing = pts.filter(function (p) { return !p.earned; }).map(function (p) { return p.label; });
+    const unsure = !!r.unsure;
+    return Object.assign({}, baseFallback || {}, {
+      marked: true, correct: !!r.correct && !unsure, awarded: awarded, total: total, maxMarks: total,
+      summary: r.summary || ('You earned ' + awarded + ' of ' + total + ' marks.'),
+      why: r.feedback || (baseFallback && baseFallback.why) || '', reteach: r.reteach || (baseFallback && baseFallback.reteach) || '', expected: baseFallback && baseFallback.model ? baseFallback.model : '',
+      points: pts, missingPoints: missing, teachMissing: missing.join('; '),
+      teachPoints: Array.isArray(r.teachPoints) ? r.teachPoints : missing.map(function (l) { return { label: l, tip: r.reteach || 'Include this point clearly.' }; }),
+      model: baseFallback && baseFallback.model ? baseFallback.model : '', retry: true,
+      marker: aiMark.marker || { mode: 'ai' },
+      markingUnsure: unsure, markingNote: unsure ? 'The AI marker was not sure about this answer' + (r.unsureReason ? ': ' + r.unsureReason + '.' : '.') + ' Check the wording or write it again.' : ''
+    });
+  }
+  function markTyped(input, aiMarkArg) {
     const o = input || {};
+    const aiMark = aiMarkArg || o.aiMark || null;
+    const aiOk = !!(aiMark && aiMark.ok && aiMark.result);
     const text = clean(o.answerText, 8000);
     const ink = o.ink || null;
     const rc = o.recognition && typeof o.recognition === 'object' ? o.recognition : null;
@@ -92,7 +112,7 @@
     }
     if (o.kind === 'mock') {
       if (!o.mockQuestion || !MockPapers || !MockPapers.markQuestion) return { ok: false, marked: false, error: 'The mock question was not found.' };
-      const marked = MockPapers.markQuestion(o.mockQuestion, text);
+      const marked = MockPapers.markQuestion(o.mockQuestion, text, aiMark);
       const points = (marked.points || []).slice();
       const missing = points.filter(function (p) { return !p.earned; });
       const missingLabels = missing.map(function (p) { return p.label; });
@@ -103,7 +123,9 @@
           maxMarks: Number(marked.total) || 0, summary: marked.summary || '', why: marked.why || '', reteach: marked.reteach || '',
           points: points, missingPoints: missingLabels,
           teachMissing: missingLabels.join('; '), teachPoints: marked.teachPoints || [],
-          model: marked.expected || '', retry: true
+          model: marked.expected || '', retry: true,
+          marker: marked.marker || (aiMark && aiMark.marker) || null,
+          markingUnsure: !!(doubt.markingUnsure || marked.markingUnsure), markingNote: doubt.markingNote || marked.markingNote || ''
         })
       };
     }
@@ -119,6 +141,15 @@
       });
       if (pq.questionType === 'numeric' || pq.type === 'numeric') {
         const nq = Lesson.normalizeQuestion({ type: 'numeric', prompt: pq.prompt, answer: pq.answer, tolerance: pq.tolerance, unit: pq.unit, why: pq.why, reteach: pq.reteach }, o.title);
+        if (aiOk) {
+          const aiRec = aiRecordFields(aiMark, {
+            model: String(nq.display || nq.answer) + (nq.unit ? ' ' + nq.unit : ''), reteach: nq.reteach || '', why: nq.why || ''
+          });
+          return { ok: true, marked: true, needsTyped: false, record: Object.assign(pqBase, doubt, aiRec, {
+            marker: aiMark.marker || { mode: 'ai' },
+            markingUnsure: !!(aiRec.markingUnsure || doubt.markingUnsure), markingNote: doubt.markingNote || aiRec.markingNote || ''
+          }) };
+        }
         const tol = Math.abs(Number(nq.tolerance) || 0);
         const needUnit = nq.unit ? String(nq.unit) : '';
         const given = readNumericAnswer(text, needUnit);
@@ -144,7 +175,7 @@
       }
       const q = Lesson.normalizeQuestion({ type: 'written', prompt: pq.prompt, keyPoints: pq.keyPoints || [], minPoints: pq.minPoints || 1, model: pq.model || '', why: pq.why || '', reteach: pq.reteach || '' }, o.title);
       if (!q.keyPoints.length) return { ok: false, marked: false, error: 'This past paper question has no mark-scheme points.' };
-      const marked = Lesson.markAnswer(q, text);
+      const marked = Lesson.markAnswer(q, text, aiMark);
       const pts = pointsFromLesson(q, marked.result);
       const total = pts.totalMarks || q.keyPoints.length;
       const awarded = pts.awardedMarks;
@@ -152,14 +183,43 @@
       const correct = awarded === total;
       return { ok: true, marked: true, needsTyped: false, record: Object.assign(pqBase, doubt, {
         marked: true, correct: correct, awarded: awarded, total: total, maxMarks: total,
-        summary: awarded + ' of ' + total + ' mark' + (total === 1 ? '' : 's') + '. ' + (correct ? 'Full marks.' : 'Missing: ' + missing.join('; ') + '.'),
-        why: pq.why || '', reteach: pq.reteach || '', expected: pq.model || '', points: pts.points, missingPoints: missing,
-        teachMissing: missing.join('; '), teachPoints: Lesson.teachPointsFor(q, missing), model: pq.model || '', retry: true,
+        summary: marked.result.summary || ('You earned ' + awarded + ' of ' + total + ' marks. ' + (correct ? 'Full marks.' : 'Missing: ' + missing.join('; ') + '.')),
+        why: pq.why || '', reteach: marked.result.reteach || pq.reteach || '', expected: pq.model || '', points: pts.points, missingPoints: missing,
+        teachMissing: missing.join('; '), teachPoints: marked.result.teachPoints || Lesson.teachPointsFor(q, missing), model: pq.model || '', retry: true,
+        marker: marked.result.marker || null,
         markingUnsure: !!(doubt.markingUnsure || marked.result.markingUnsure), markingNote: doubt.markingNote || marked.result.markingNote || ''
       }) };
     }
     if (!o.question) return { ok: false, marked: false, error: 'The question was not found.' };
     const q = Lesson.normalizeQuestion(o.question, o.title);
+    if (aiOk && q.type !== 'choice') {
+      const markedAi = Lesson.markAnswer(q, text, aiMark);
+      const pts = pointsFromLesson(q, markedAi.result);
+      const total = q.type === 'written' ? Math.max(1, pts.totalMarks || q.keyPoints.length) : Math.max(1, Number(aiMark.result.total) || pts.totalMarks || 1);
+      const awarded = q.type === 'written' ? pts.awardedMarks : (Number(aiMark.result.awarded) || 0);
+      const missing = pts.points.filter(function (p) { return !p.earned; }).map(function (p) { return p.label; });
+      if (!pts.points.length && q.type !== 'written') {
+        const okAi = !!markedAi.correct;
+        return { ok: true, marked: true, needsTyped: false, record: Object.assign(base, doubt, {
+          marked: true, correct: okAi, awarded: okAi ? total : 0, total: total, maxMarks: total,
+          summary: markedAi.result.summary || (okAi ? 'Correct.' : 'Not quite.'), why: markedAi.result.why || q.why || '', reteach: markedAi.result.reteach || q.reteach || '',
+          expected: q.type === 'written' ? q.model : Lesson.displayAnswer(q),
+          points: [], missingPoints: [], teachMissing: '', teachPoints: markedAi.result.teachPoints || [], model: q.model || '', retry: true,
+          marker: markedAi.result.marker || aiMark.marker || null,
+          markingUnsure: !!(doubt.markingUnsure || markedAi.result.markingUnsure), markingNote: doubt.markingNote || markedAi.result.markingNote || ''
+        }) };
+      }
+      return { ok: true, marked: true, needsTyped: false, record: Object.assign(base, doubt, {
+        marked: true, correct: !!markedAi.correct, awarded: awarded, total: total, maxMarks: total,
+        summary: markedAi.result.summary || ('You earned ' + awarded + ' of ' + total + ' marks.'),
+        why: markedAi.result.why || q.why || '', reteach: markedAi.result.reteach || q.reteach || '',
+        expected: q.type === 'written' ? q.model : Lesson.displayAnswer(q),
+        points: pts.points, missingPoints: missing, teachMissing: missing.join('; '),
+        teachPoints: markedAi.result.teachPoints || [], model: q.model || '', retry: true,
+        marker: markedAi.result.marker || aiMark.marker || null,
+        markingUnsure: !!(doubt.markingUnsure || markedAi.result.markingUnsure), markingNote: doubt.markingNote || markedAi.result.markingNote || ''
+      }) };
+    }
     if (q.type === 'numeric') {
       const tol = Math.abs(Number(q.tolerance) || 0);
       const needUnit = q.unit ? String(q.unit) : '';
@@ -179,7 +239,7 @@
       });
       return { ok: true, marked: true, needsTyped: false, record: Object.assign(base, doubt, { marked: true, correct: correct, awarded: awarded, total: total, maxMarks: total, summary: summary, why: q.why || '', reteach: q.reteach || '', expected: String(q.answer) + (needUnit ? ' ' + needUnit : ''), points: points, missingPoints: missing, teachMissing: missing.join('; '), teachPoints: teachPoints, model: String(q.answer) + (needUnit ? ' ' + needUnit : ''), retry: true }) };
     }
-    const marked = Lesson.markAnswer(q, text);
+    const marked = Lesson.markAnswer(q, text, aiMark);
     const pts = pointsFromLesson(q, marked.result);
     const total = q.type === 'written' ? Math.max(1, pts.totalMarks || q.keyPoints.length) : 1;
     const awarded = q.type === 'written' ? pts.awardedMarks : (marked.correct ? 1 : 0);
@@ -195,6 +255,7 @@
         summary: marked.result.summary || (marked.correct ? 'Correct.' : 'Not quite.'), why: marked.result.why || q.why || '',
         reteach: marked.result.reteach || q.reteach || '', expected: q.type === 'written' ? q.model : Lesson.displayAnswer(q),
         points: pts.points, missingPoints: missing, teachMissing: teach, teachPoints: teachPoints, model: q.model || '', retry: true,
+        marker: marked.result.marker || null,
         markingUnsure: !!(doubt.markingUnsure || marked.result.markingUnsure), markingNote: doubt.markingNote || marked.result.markingNote || ''
       })
     };

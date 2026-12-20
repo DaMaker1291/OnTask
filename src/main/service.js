@@ -9,6 +9,7 @@ const Engine = require('../core/engine');
 const unlock = require('../core/unlock');
 const srs = require('../core/srs');
 const { buildSample, SAMPLE_CODE } = require('../core/seed');
+const aiMarker = require('./ai-marker');
 
 const PROTECTED_BUNDLE_IDS = Engine.helpers.PROTECTED_BUNDLE_IDS;
 const PROTECTED_NAMES = Engine.helpers.PROTECTED_NAMES;
@@ -79,7 +80,36 @@ class OnTaskService {
   _publicData() {
     const data = clone(this.engine.state);
     delete data.security;
+    if (data.settings && data.settings.ai) {
+      const ai = data.settings.ai;
+      delete ai.apiKey;
+    }
     return data;
+  }
+  _aiReady() { return aiMarker.status(this.engine.state.settings.ai).configured; }
+  saveAiConfig(patch) {
+    const p = patch && typeof patch === 'object' ? patch : {};
+    const aiPatch = {};
+    ['provider', 'baseUrl', 'model', 'visionModel'].forEach((k) => { if (p[k] !== undefined) aiPatch[k] = p[k]; });
+    if (p.apiKey) aiPatch.apiKey = p.apiKey;
+    if (p.clearKey) aiPatch.clearKey = true;
+    this.engine.updatePreferences({ ai: aiPatch }, this.now());
+    this._persist(true);
+    this._broadcastState();
+    return aiMarker.status(this.engine.state.settings.ai);
+  }
+  async testAiConfig(patch) {
+    const cur = Object.assign({}, this.engine.state.settings.ai || {});
+    const p = patch && typeof patch === 'object' ? patch : {};
+    const candidate = Object.assign({}, cur, {
+      provider: p.provider !== undefined ? p.provider : cur.provider,
+      baseUrl: p.baseUrl !== undefined ? p.baseUrl : cur.baseUrl,
+      model: p.model !== undefined ? p.model : cur.model,
+      visionModel: p.visionModel !== undefined ? p.visionModel : cur.visionModel
+    });
+    if (p.clearKey) candidate.apiKey = '';
+    else if (p.apiKey) candidate.apiKey = p.apiKey;
+    return aiMarker.testConnection(candidate);
   }
   _activeLessonPayload() {
     const active = this.engine.state.activeSession;
@@ -100,6 +130,7 @@ class OnTaskService {
     const active = this.engine.state.activeSession;
     return {
       data: this._publicData(),
+      aiStatus: aiMarker.status(this.engine.state.settings.ai),
       derived: this.engine.derive(now),
       activeLesson: this._activeLessonPayload(),
       flags: {
@@ -642,10 +673,21 @@ class OnTaskService {
     const active = this.engine.state.activeSession;
     if (!active || active.mode !== 'lesson') throw new Error('No lesson is running.');
     if (active.kind === 'mock') throw new Error('A mock paper is running. Submit your mock answer instead.');
+    let meta = null;
+    try { meta = this.engine.whiteboardQuestionMeta(); } catch (e) { meta = null; }
+    if (this._aiReady() && meta && meta.questionType !== 'choice') return this._submitLessonAnswerAI(answer, meta);
     this.engine.submitLessonAnswer(answer, this.now());
     this._persist(true);
     this._broadcastState();
     return { ok: true };
+  }
+  async _submitLessonAnswerAI(answer, meta) {
+    const aiMark = await aiMarker.mark(Object.assign({}, meta, { answer: String(answer == null ? '' : answer), markingMode: 'lesson' }), { settingsAi: this.engine.state.settings.ai });
+    if (aiMark.ok) this.engine.submitLessonAnswer(answer, this.now(), aiMark, null);
+    else this.engine.submitLessonAnswer(answer, this.now(), null, aiMark);
+    this._persist(true);
+    this._broadcastState();
+    return { ok: true, ai: aiMark.ok ? 'ai' : 'fallback' };
   }
   startMockPaper(input) {
     if (this.hasActiveSession()) throw new Error('A focus session, lesson or mock paper is already running.');
@@ -671,10 +713,22 @@ class OnTaskService {
   submitMockAnswer(answer) {
     const active = this.engine.state.activeSession;
     if (!active || active.mode !== 'lesson' || active.kind !== 'mock') throw new Error('No mock paper is running.');
+    let meta = null;
+    try { meta = this.engine.whiteboardQuestionMeta(); } catch (e) { meta = null; }
+    if (this._aiReady() && meta && meta.questionType !== 'choice') return this._submitMockAnswerAI(answer, meta);
     const marked = this.engine.submitMockAnswer(answer, this.now());
     this._persist(true);
     this._broadcastState();
     return { ok: true, marked: marked };
+  }
+  async _submitMockAnswerAI(answer, meta) {
+    const aiMark = await aiMarker.mark(Object.assign({}, meta, { answer: String(answer == null ? '' : answer), markingMode: 'full' }), { settingsAi: this.engine.state.settings.ai });
+    let marked;
+    if (aiMark.ok) marked = this.engine.submitMockAnswer(answer, this.now(), aiMark, null);
+    else marked = this.engine.submitMockAnswer(answer, this.now(), null, aiMark);
+    this._persist(true);
+    this._broadcastState();
+    return { ok: true, marked: marked, ai: aiMark.ok ? 'ai' : 'fallback' };
   }
   advanceMock() {
     const active = this.engine.state.activeSession;
@@ -728,7 +782,37 @@ class OnTaskService {
   togglePlannerTopic(subject, topicId) { const r = this.engine.togglePlannerTopic(subject, topicId, this.now()); this._persist(true); this._broadcastState(); return r; }
   completePlannerBlock(blockId) { const r = this.engine.completePlannerBlock(blockId); this._persist(true); this._broadcastState(); return r; }
   missPlannerBlock(blockId) { const r = this.engine.missPlannerBlock(blockId); this._persist(true); this._broadcastState(); return r; }
-  markWhiteboard(input) { const r = this.engine.markWhiteboard(input, this.now()); if (r && r.marked) { this._persist(true); this._broadcastState(); } return r; }
+  markWhiteboard(input) {
+    const x = Object.assign({}, input || {});
+    if (this._aiReady()) {
+      let meta = null;
+      try { meta = this.engine.whiteboardQuestionMeta(); } catch (e) { meta = null; }
+      if (meta) return this._markWhiteboardAI(x, meta);
+    }
+    const r = this.engine.markWhiteboard(x, this.now());
+    if (r && r.marked) { this._persist(true); this._broadcastState(); }
+    return r;
+  }
+  async _markWhiteboardAI(x, meta) {
+    const answer = String(x.answerText == null ? (x.answer == null ? '' : x.answer) : x.answerText).trim();
+    const input = Object.assign({}, meta);
+    if ((input.questionType === 'numeric') && input.unit && input.kind !== 'mock') {
+      input.objectivePoints = [{ label: 'Correct value', marks: 1 }, { label: 'Correct unit (' + input.unit + ')', marks: 1 }];
+      input.marks = Math.max(Number(input.marks) || 1, 2);
+    }
+    input.answer = answer;
+    input.markingMode = (input.kind === 'lesson' && input.questionType === 'written') ? 'lesson' : 'full';
+    if (input.minPoints == null) input.minPoints = 1;
+    let aiMark = null;
+    if (answer && input.questionType !== 'choice') {
+      aiMark = await aiMarker.mark(input, { settingsAi: this.engine.state.settings.ai });
+      if (aiMark.ok || aiMark.configured) x.aiMark = aiMark;
+      if (!aiMark.ok) x.aiFail = aiMark;
+    }
+    const r = this.engine.markWhiteboard(x, this.now());
+    if (r && r.marked) { this._persist(true); this._broadcastState(); }
+    return r;
+  }
   saveLesson(input) {
     if (!this.flags.teacherUnlocked) throw new Error('Enter the unlock code to add a class lesson.');
     const saved = this.engine.saveLesson(input, 'teacher', this.now());

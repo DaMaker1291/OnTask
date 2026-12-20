@@ -78,10 +78,29 @@
     }
     return Lesson.displayAnswer(nq);
   }
-  function markObjective(question, raw) {
+  function aiUnsureNote(r) {
+    return r && r.unsure ? 'The AI marker was not sure about this answer' + (r.unsureReason ? ': ' + r.unsureReason + '.' : '.') + ' Check the wording or write it again.' : '';
+  }
+  function markObjective(question, raw, aiMark) {
     const qRaw = (question && question.question) || {};
     const nq = Lesson.normalizeQuestion(qRaw, 'mock');
     const total = Number(question && question.marks) || 1;
+    if (aiMark && aiMark.ok && aiMark.result) {
+      const r = aiMark.result;
+      const unsure = !!r.unsure;
+      const correct = !!r.correct && !unsure;
+      const pts = Array.isArray(r.points) ? r.points.map(function (p) { return { label: p.label, earned: !!p.earned, marks: Number(p.marks) || 1 }; }) : [];
+      const missed = pts.filter(function (p) { return !p.earned; }).map(function (p) { return p.label; });
+      const answerTotal = pts.reduce(function (s, p) { return s + p.marks; }, 0);
+      return {
+        awarded: correct ? (answerTotal > 1 ? answerTotal : total) : 0, total: total, correct: correct, unitOk: correct,
+        expected: expectedAnswer(question), given: String(raw == null ? '' : raw).slice(0, 4000),
+        summary: r.summary || (correct ? 'Correct.' : 'Not quite.'), why: nq.why || '', reteach: r.reteach || nq.reteach || '', points: pts,
+        pointsHit: pts.filter(function (p) { return p.earned; }).map(function (p) { return p.label; }), pointsMissed: missed,
+        teachPoints: Array.isArray(r.teachPoints) && r.teachPoints.length ? r.teachPoints : (correct ? [] : [{ label: 'Correct answer', tip: r.reteach || nq.reteach || ('The answer is ' + expectedAnswer(question) + '.') }]),
+        markingUnsure: unsure, markingNote: aiUnsureNote(r), marker: aiMark.marker || { mode: 'ai' }
+      };
+    }
     const res = Lesson.markAnswer(nq, raw == null ? '' : String(raw));
     let correct = !!res.correct;
     let unitOk = true;
@@ -98,8 +117,44 @@
       markingUnsure: doubt, markingNote: doubt ? 'Some words say you are not sure. OnTask only credits clear statements that state the idea.' : ''
     };
   }
-  function markWritten(question, raw) {
+  function markWritten(question, raw, aiMark) {
     const total = Number(question && question.marks) || 1;
+    if (aiMark && aiMark.ok && aiMark.result) {
+      const r = aiMark.result;
+      const unsure = !!r.unsure;
+      const kp = Array.isArray(question && question.keyPoints) ? question.keyPoints : [];
+      const aiPts = Array.isArray(r.points) ? r.points : [];
+      const byLabel = {};
+      aiPts.forEach(function (p) { if (p && p.label != null) byLabel[String(p.label)] = p; });
+      let awarded = 0; let sumMarks = 0;
+      const points = kp.map(function (k, i) {
+        const marks = Number(k.marks) > 0 ? Math.round(Number(k.marks)) : 1;
+        sumMarks += marks;
+        const label = k.label || 'Key point';
+        const src = byLabel[label] || (aiPts.length === kp.length ? aiPts[i] : null);
+        const earned = !!(src && src.earned) && !unsure;
+        if (earned) awarded += marks;
+        return { label: label, earned: earned, marks: marks };
+      });
+      const missed = points.filter(function (p) { return !p.earned; });
+      const missedLabels = missed.map(function (p) { return p.label; });
+      const totalMarks = Math.max(total, sumMarks);
+      const correct = awarded >= totalMarks && cleanedLen(raw) > 0 && !unsure;
+      const rawTeach = Array.isArray(r.teachPoints) ? r.teachPoints : [];
+      const teachPoints = missed.map(function (p) {
+        const t = rawTeach.find(function (x) { return x && String(x.label) === p.label; });
+        return { label: p.label, tip: (t && t.tip) || r.reteach || question.reteach || ('Include this point clearly: ' + p.label) };
+      });
+      return {
+        awarded: awarded, total: totalMarks, correct: correct, unitOk: true,
+        expected: question.model || '', given: String(raw == null ? '' : raw).slice(0, 8000),
+        summary: r.summary || ('You earned ' + awarded + ' of ' + totalMarks + ' marks.'),
+        why: question.why || '', reteach: r.reteach || question.reteach || '', points: points,
+        pointsHit: points.filter(function (p) { return p.earned; }).map(function (p) { return p.label; }),
+        pointsMissed: missedLabels, teachPoints: teachPoints,
+        markingUnsure: unsure, markingNote: aiUnsureNote(r), marker: aiMark.marker || { mode: 'ai' }
+      };
+    }
     const cleaned = normWritten(raw);
     const clauses = (Lesson && Lesson.assertedRawClauses) ? Lesson.assertedRawClauses(cleaned).map(function (c) { return normWritten(c.raw); }).filter(Boolean) : [cleaned];
     const kp = Array.isArray(question && question.keyPoints) ? question.keyPoints : [];
@@ -131,8 +186,9 @@
       markingUnsure: doubt, markingNote: doubt ? 'Some words say you are not sure. OnTask only credits clear statements that state the idea.' : ''
     };
   }
-  function markQuestion(question, raw) {
-    return question && question.kind === 'written' ? markWritten(question, raw) : markObjective(question, raw);
+  function cleanedLen(raw) { return String(raw == null ? '' : raw).trim().length; }
+  function markQuestion(question, raw, aiMark) {
+    return question && question.kind === 'written' ? markWritten(question, raw, aiMark) : markObjective(question, raw, aiMark);
   }
   function totalMarks(paper) {
     return (paper && Array.isArray(paper.questions) ? paper.questions : []).reduce(function (sum, q) { return sum + (Number(q.marks) || 0); }, 0);

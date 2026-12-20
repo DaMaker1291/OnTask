@@ -583,12 +583,29 @@ function plainSourceHtml(v) {
   const L = window.OnTaskLesson;
   return (L && typeof L.sourceTextHtml === 'function') ? L.sourceTextHtml(v) : nl2br(v);
 }
+function aiMarkerStatus() { return (typeof S !== 'undefined' && S.snap && S.snap.aiStatus) ? S.snap.aiStatus : null; }
+function markerNoteHtml(marker, extraClass) {
+  const m = marker || null;
+  if (m && m.mode === 'ai') {
+    return '<p class="ll-marker is-ai' + (extraClass ? ' ' + extraClass : '') + '" data-marker="ai" role="note">' + icon('spark', 14) + ' Marked by AI' + (m.provider ? ' · ' + esc(m.provider) : '') + (m.model ? ' · ' + esc(m.model) : '') + '. AI marking can still make mistakes; check each point.</p>';
+  }
+  const st = aiMarkerStatus();
+  const reason = m && m.reason ? ' (' + esc(m.reason) + ')' : (st && !st.configured && st.reason ? ' (' + esc(st.reason) + ')' : '');
+  const setup = st && st.configured ? '' : ' Set up AI marking in Settings.';
+  return '<p class="ll-marker is-fallback' + (extraClass ? ' ' + extraClass : '') + '" data-marker="fallback" role="note">' + icon('book', 14) + ' Offline fallback used: no AI model marked this answer' + reason + '.' + setup + '</p>';
+}
 function lessonPointsHtml(fb, isMaths, isCs) {
   const hit = fb.pointsHit || [];
   const missed = fb.pointsMissed || [];
   if (!hit.length && !missed.length) return '';
   const me = v => isCs ? csHtml(v) : (isMaths ? mathHtml(v) : esc(v));
-  return '<div class="ll-points"><p class="eyebrow">Mark scheme</p><ul>' + hit.map(x => '<li class="is-hit">' + icon('check', 14) + '<span>' + me(x) + '</span></li>').join('') + missed.map(x => '<li class="is-miss"><span class="ll-point-dot" aria-hidden="true"></span><span>' + me(x) + '</span></li>').join('') + '</ul></div>';
+  const pm = fb.pointMarks || {};
+  const hasScore = fb.awardedMarks != null && fb.totalMarks != null;
+  const label = (v) => {
+    const n = Number(pm[v]);
+    return me(v) + (n > 0 ? ' <span class="ll-point-ms">(' + n + ' mark' + (n === 1 ? '' : 's') + ')</span>' : '');
+  };
+  return '<div class="ll-points"><p class="eyebrow">Mark scheme' + (hasScore ? ' — ' + Number(fb.awardedMarks) + ' / ' + Number(fb.totalMarks) + ' marks' : '') + '</p><ul>' + hit.map(x => '<li class="is-hit">' + icon('check', 14) + '<span>' + label(x) + '</span></li>').join('') + missed.map(x => '<li class="is-miss"><span class="ll-point-dot" aria-hidden="true"></span><span>' + label(x) + '</span></li>').join('') + '</ul></div>';
 }
 function lessonFeedbackHtml(lesson, view, session, isFinal) {
   const fb = view.lastFeedback || {};
@@ -598,28 +615,31 @@ function lessonFeedbackHtml(lesson, view, session, isFinal) {
   const me = v => isCs ? csHtml(v) : (isMaths ? mathHtml(v) : esc(v));
   const mh = v => isCs ? csNl2br(v) : (isMaths ? mathNl2br(v) : nl2br(v));
   const nextLabel = isFinal ? 'See my summary' : (fb.correct || fb.revealed ? 'Next step' : 'Try the question again');
-  const matchNote = q && q.type === 'written' && (q.keyPoints || []).length ? '<p class="ll-mark-note" data-mark-note>Marking is key-point matching. It can miss nuance; it is not examiner-level marking.</p>' : '';
+  const isChoiceQ = q && q.type === 'choice';
+  const markerHtml = isChoiceQ ? '<p class="ll-marker is-rules" data-marker="exact">' + icon('check', 14) + ' Multiple-choice answers are checked exactly against the correct option.</p>' : markerNoteHtml(fb.marker);
+  const matchNote = q && q.type === 'written' && (q.keyPoints || []).length && !(fb.marker && fb.marker.mode === 'ai') ? '<p class="ll-mark-note" data-mark-note>Marking is key-point matching. It can miss nuance; it is not examiner-level marking.</p>' : '';
   const diagHtml = fb.diagnosis ? '<div class="ll-diagnosis" data-misconception="' + attr(fb.misconceptionId || '') + '"><p class="eyebrow">' + icon('target', 14) + ' Misconception check</p><p>' + mh(fb.diagnosis) + '</p></div>' : '';
   const teachPointsHtml = (fb.teachPoints && fb.teachPoints.length) ? '<div class="ll-teach-points" data-teach-points><p class="eyebrow">' + icon('book', 14) + ' Targeted re-teach</p><ul>' + fb.teachPoints.map(t => '<li><strong>' + me(t.label) + '</strong><span>' + me(t.tip || '') + '</span></li>').join('') + '</ul></div>' : '';
   const markingUnsureHtml = fb.markingNote ? '<p class="ll-mark-unsure" data-mark-unsure role="note">' + esc(fb.markingNote) + '</p>' : '';
+  const aiFeedbackHtml = (fb.marker && fb.marker.mode === 'ai' && fb.feedback) ? '<p class="ll-ai-feedback" data-ai-feedback><strong>AI feedback:</strong> ' + esc(fb.feedback) + '</p>' : '';
   if (fb.correct) {
     return '<section class="ll-card ll-feedback is-correct" aria-labelledby="ll-feedback-title"><div class="ll-feedback-mark">' + icon('check', 30) + '</div><p class="eyebrow">' + (isFinal ? 'Final check' : 'Marked') + ' · correct</p><h1 class="ll-heading" id="ll-feedback-title">' + (fb.firstTry ? 'Right first time.' : 'That is it.') + '</h1>' +
-      (fb.summary && fb.summary !== 'Correct.' ? '<p class="ll-feedback-sum">' + esc(fb.summary) + '</p>' : '') +
+      (fb.summary && fb.summary !== 'Correct.' ? '<p class="ll-feedback-sum">' + esc(fb.summary) + '</p>' : '') + aiFeedbackHtml +
       (fb.skippedAhead ? '<p class="ll-adaptive-note" role="note">' + icon('spark', 14) + ' You got this right first try, so OnTask skips ahead to the next question.</p>' : '') +
-      '<div class="ll-why"><p class="eyebrow">Why this is right</p><p>' + mh(fb.why || '') + '</p></div>' + lessonPointsHtml(fb, isMaths, isCs) + matchNote +
+      '<div class="ll-why"><p class="eyebrow">Why this is right</p><p>' + mh(fb.why || '') + '</p></div>' + lessonPointsHtml(fb, isMaths, isCs) + markerHtml + matchNote +
       '<div class="ll-actions"><button type="button" class="btn btn-primary btn-lg" data-action="lessonAdvance" data-autofocus>' + esc(nextLabel) + ' ' + icon('arrowRight', 18) + '</button></div></section>';
   }
   if (fb.revealed) {
     return '<section class="ll-card ll-feedback is-reveal" aria-labelledby="ll-feedback-title"><div class="ll-feedback-mark">' + icon('book', 28) + '</div><p class="eyebrow">' + (isFinal ? 'Final check' : 'Marked') + ' · answer shown</p><h1 class="ll-heading" id="ll-feedback-title">Here is the answer and why it works.</h1>' +
       (diagHtml) +
       '<div class="ll-answer-box"><p class="eyebrow">Answer</p><p class="ll-answer-value">' + mh(fb.expected || '') + '</p></div>' +
-      '<div class="ll-why"><p class="eyebrow">Why</p><p>' + mh(fb.why || '') + '</p></div>' + lessonPointsHtml(fb, isMaths, isCs) + markingUnsureHtml + matchNote + teachPointsHtml +
+      '<div class="ll-why"><p class="eyebrow">Why</p><p>' + mh(fb.why || '') + '</p></div>' + lessonPointsHtml(fb, isMaths, isCs) + markerHtml + aiFeedbackHtml + markingUnsureHtml + matchNote + teachPointsHtml +
       '<div class="ll-reteach"><p class="eyebrow">Remember this</p><p>' + mh(fb.reteach || q.reteach || '') + '</p></div>' +
       '<div class="ll-actions"><button type="button" class="btn btn-primary btn-lg" data-action="lessonAdvance" data-autofocus>' + esc(nextLabel) + ' ' + icon('arrowRight', 18) + '</button></div></section>';
   }
   return '<section class="ll-card ll-feedback is-wrong" aria-labelledby="ll-feedback-title"><div class="ll-feedback-mark">' + icon('rotate', 28) + '</div><p class="eyebrow">' + (isFinal ? 'Final check' : 'Marked') + ' · not quite</p><h1 class="ll-heading" id="ll-feedback-title">Not quite yet. Let us look at it another way.</h1>' +
-    (fb.summary ? '<p class="ll-feedback-sum">' + esc(fb.summary) + (fb.nearMiss ? ' You are very close — check the spelling.' : '') + '</p>' : '') +
-    diagHtml + markingUnsureHtml + teachPointsHtml +
+    (fb.summary ? '<p class="ll-feedback-sum">' + esc(fb.summary) + (fb.nearMiss ? ' You are very close — check the spelling.' : '') + '</p>' : '') + aiFeedbackHtml +
+    (fb.pointsHit || fb.pointsMissed ? lessonPointsHtml(fb, isMaths, isCs) : '') + diagHtml + markerHtml + markingUnsureHtml + teachPointsHtml +
     '<div class="ll-reteach"><p class="eyebrow">Try this way</p><p>' + mh(fb.reteach || q.reteach || '') + '</p></div>' + matchNote +
     '<p class="form-hint">' + (fb.goBackToTeach ? 'OnTask takes you back to the explanation before you try again.' : fb.retryNext ? 'OnTask will give you an easier step next.' : 'You have another try. The answer is not shown yet. Use the re-teach above.') + '</p>' +
     '<div class="ll-actions"><button type="button" class="btn btn-primary btn-lg" data-action="lessonAdvance" data-autofocus>' + me(nextLabel) + ' ' + icon('rotate', 18) + '</button></div></section>';
@@ -696,6 +716,12 @@ function whiteboardNote() { return (window.OnTaskWhiteboard && window.OnTaskWhit
 function whiteboardGapText() { return (window.OnTaskWhiteboard && window.OnTaskWhiteboard.GAP) || 'OnTask did not get any text from the handwriting. It will not guess a mark from ink. Type the answer you wrote on the whiteboard, or send the ink image to Freebuff.'; }
 function whiteboardMethodLine(rec) {
   const r = rec.recognition || {};
+  const m = rec.marker || null;
+  const hand = r.method === 'ocr' || r.method === 'ocr-edited';
+  if (m && m.mode === 'ai') {
+    return 'Marked by AI' + (m.provider ? ' · ' + m.provider : '') + (m.model ? ' · ' + m.model : '') + (hand ? ' from the recognised handwriting text.' : ' from the typed answer.') + (r.method === 'ocr-edited' ? ' You fixed the recognised text before marking.' : '') + ' Ink attached.';
+  }
+  if (m && m.mode === 'fallback') return 'Offline fallback used: the AI marker was not available (' + (m.reason || 'not available') + '). Marked by key-point matching' + (hand ? ' from the recognised handwriting text' : ' from the typed answer') + '. Check each point against your handwriting.';
   if (r.method === 'ocr') return 'Marked from the recognised handwriting text (OCR, no edits). Ink attached. Check any misread words in the recognised text below.';
   if (r.method === 'ocr-edited') return 'Marked from the recognised text after you fixed misread words. Ink attached.';
   return 'Marked from the typed fallback; check each point against your handwriting. Ink attached.';
@@ -704,19 +730,22 @@ function whiteboardOcrBlockHtml(wb) {
   const o = wb.ocr;
   if (!wb.ink) return '';
   if (!o || o.status === 'reading') {
-    return '<div class="wb-ocr wb-ocr-reading" data-wb-ocr-status="reading" role="status"><p class="eyebrow">' + icon('book', 14) + ' Reading handwriting…</p><p>The offline reader is reading your ink on this Mac. No internet is used.</p></div>';
+    const stR = aiMarkerStatus();
+    return '<div class="wb-ocr wb-ocr-reading" data-wb-ocr-status="reading" role="status"><p class="eyebrow">' + icon('book', 14) + ' Reading handwriting…</p><p>' + (stR && stR.configured ? 'The AI handwriting reader is reading your ink and your answer.' : 'No AI reader is set up, so the offline reader is reading your ink on this Mac. No internet is used. Add an AI reader in Settings for handwriting in every subject.') + '</p></div>';
   }
   if (o.status === 'unsure') {
-    return '<div class="wb-ocr wb-ocr-unsure" data-wb-ocr-status="unsure" role="status"><p class="eyebrow">' + icon('rotate', 14) + ' Not sure I read that</p><p>' + esc(o.reason || 'I am not sure I read all of your marks correctly. Please write it again clearly, or type the answer in the maths box.') + '</p><p class="form-hint">OnTask will not guess a mark. Write it again more clearly on the whiteboard, or type the answer below. Reader: ' + esc(o.engine || 'offline reader') + '.</p></div>';
+    return '<div class="wb-ocr wb-ocr-unsure" data-wb-ocr-status="unsure" role="status"><p class="eyebrow">' + icon('rotate', 14) + ' Could not read your handwriting with confidence</p><p>' + esc(o.reason || 'I am not sure I read all of your marks correctly. Please write it again clearly, or type the answer in the box.') + '</p><p class="form-hint">OnTask will not guess a mark. Write it again more clearly on the whiteboard, or type the answer below. Reader: ' + esc(o.engine || 'handwriting reader') + (o.fallbackNote ? '. ' + esc(o.fallbackNote) : '') + '.</p></div>';
   }
   if (o.status === 'error') {
-    return '<div class="wb-ocr wb-ocr-error" data-wb-ocr-status="error" role="note"><p class="eyebrow">' + icon('x', 14) + ' Could not read the handwriting</p><p>' + esc(o.error || o.reason || 'The reader could not read this image.') + '</p><p class="form-hint">' + esc(whiteboardGapText()) + '</p></div>';
+    const stE = aiMarkerStatus();
+    return '<div class="wb-ocr wb-ocr-error" data-wb-ocr-status="error" role="note"><p class="eyebrow">' + icon('x', 14) + ' Could not read the handwriting</p><p>' + esc(o.error || o.reason || 'The reader could not read this image.') + '</p><p class="form-hint">' + esc(whiteboardGapText()) + (stE && !stE.configured ? ' No AI reader is set up: add one in Settings to read handwriting in every subject.' : '') + '</p></div>';
   }
   const text = String(o.text || '');
   const has = !!text.trim();
-  return '<div class="wb-ocr" data-wb-ocr-status="done"><p class="eyebrow">' + icon('check', 14) + ' Recognised handwriting</p>' +
+  const aiRead = o.engineKind === 'ai-vision';
+  return '<div class="wb-ocr" data-wb-ocr-status="done"><p class="eyebrow">' + icon('check', 14) + ' Recognised handwriting' + (aiRead ? ' · AI reader' : ' · offline reader') + '</p>' +
     '<div class="wb-ocr-text' + (has ? '' : ' is-empty') + '" data-wb-ocr-text>' + (has ? esc(text) : 'No words were recognised. Write the words you wrote in the box below, or send the ink to Freebuff.') + '</div>' +
-    '<p class="form-hint">Reader: ' + esc(o.engine || 'tesseract.js offline') + ' · confidence ' + Math.round(Number(o.confidence) || 0) + '%. Handwriting can be misread: check every word and number in the box below and fix any misread words before marking.</p></div>';
+    '<p class="form-hint">Reader: ' + esc(o.engine || 'tesseract.js offline') + ' · confidence ' + Math.round(Number(o.confidence) || 0) + '%. ' + (aiRead ? 'Read by AI from the image. Check every word, number and symbol in the box below and fix any misread words before marking.' : 'Handwriting can be misread: check every word and number in the box below and fix any misread words before marking.') + '</p>' + (o.fallbackNote ? '<p class="wb-ocr-fallback" data-wb-ocr-fallback role="note">' + esc(o.fallbackNote) + '</p>' : '') + '</div>';
 }
 function whiteboardDynamicHtml() {
   const wb = UI.whiteboard; if (!wb || !wb.open) return '';
@@ -738,9 +767,11 @@ function whiteboardDynamicHtml() {
     const missing = (rec.missingPoints && rec.missingPoints.length) ? '<div class="wb-missing"><h4>Missing mark-scheme points</h4><ul>' + rec.missingPoints.map(m => '<li>' + esc(m) + '</li>').join('') + '</ul></div>' : '';
     const teachList = (rec.teachPoints && rec.teachPoints.length) ? rec.teachPoints : (rec.missingPoints || []).map(m => ({ label: m, tip: 'Include this point clearly in a full-mark answer.' }));
     const teach = teachList.length ? '<div class="wb-teach"><p class="eyebrow">' + icon('book', 14) + ' Teach the missing points</p><ul>' + teachList.map(t => '<li><strong>' + esc(t.label) + '</strong><span>' + esc(t.tip || 'Include this point clearly in a full-mark answer.') + '</span></li>').join('') + '</ul>' + (rec.model ? '<p class="wb-model"><strong>Model answer:</strong> ' + nl2br(rec.model) + '</p>' : '') + (rec.reteach ? '<p class="wb-reteach">' + nl2br(rec.reteach) + '</p>' : '') + '<button type="button" class="btn btn-primary btn-lg" data-action="whiteboardRetry">' + icon('rotate', 17) + ' Try this question again</button></div>' : '<p class="wb-full-marks">' + icon('spark', 15) + ' Every mark-scheme point earned.</p>';
-    const markNote = (rec.points && rec.points.length) ? '<p class="wb-mark-note" data-mark-note>Marking is key-point matching. It can miss nuance; it is not examiner-level marking.</p>' : '';
+    const aiMark = rec.marker && rec.marker.mode === 'ai';
+    const markNote = (rec.points && rec.points.length && !aiMark) ? '<p class="wb-mark-note" data-mark-note>Marking is key-point matching. It can miss nuance; it is not examiner-level marking.</p>' : '';
+    const markerLine = markerNoteHtml(rec.marker, 'wb-marker');
     const markUnsure = rec.markingUnsure && rec.markingNote ? '<p class="wb-mark-unsure" data-wb-mark-unsure role="note">' + icon('rotate', 14) + ' ' + esc(rec.markingNote) + '</p>' : '';
-    result = '<div class="wb-result" data-wb-result><div class="wb-result-head"><p class="eyebrow">' + icon('check', 15) + ' Marked against the mark scheme</p><h3 class="wb-result-score">' + (rec.awarded || 0) + ' / ' + (rec.total || 0) + ' marks</h3>' + (rec.sourceLabel ? '<p class="wb-result-source">' + esc(rec.sourceLabel) + (rec.real ? ' · Real past paper' : ' · Original exam-style') + '</p>' : '') + '<p class="wb-result-sum">' + esc(rec.summary || '') + '</p>' + markUnsure + '</div>' + (pts ? '<ul class="wb-points">' + pts + '</ul>' : '') + missing + (rec.why ? '<p class="wb-feedback">' + nl2br(rec.why) + '</p>' : '') + teach + markNote + '<div class="wb-result-actions"><button type="button" class="btn btn-secondary" data-action="whiteboardClose">Close whiteboard</button></div><p class="wb-result-method">' + esc(whiteboardMethodLine(rec)) + '</p></div>';
+    result = '<div class="wb-result" data-wb-result><div class="wb-result-head"><p class="eyebrow">' + icon('check', 15) + ' Marked against the mark scheme</p><h3 class="wb-result-score">' + (rec.awarded || 0) + ' / ' + (rec.total || 0) + ' marks</h3>' + (rec.sourceLabel ? '<p class="wb-result-source">' + esc(rec.sourceLabel) + (rec.real ? ' · Real past paper' : ' · Original exam-style') + '</p>' : '') + '<p class="wb-result-sum">' + esc(rec.summary || '') + '</p>' + markerLine + markUnsure + '</div>' + (pts ? '<ul class="wb-points">' + pts + '</ul>' : '') + missing + (rec.why ? '<p class="wb-feedback">' + nl2br(rec.why) + '</p>' : '') + teach + markNote + '<div class="wb-result-actions"><button type="button" class="btn btn-secondary" data-action="whiteboardClose">Close whiteboard</button></div><p class="wb-result-method">' + esc(whiteboardMethodLine(rec)) + '</p></div>';
   }
   let form = '';
   const ocrReady = !!(o && (o.status === 'done' || o.status === 'error' || o.status === 'unsure'));
@@ -785,14 +816,14 @@ function runWhiteboardOcr(wb, ink) {
     const cur = UI.whiteboard;
     if (!cur || !cur.open || cur !== wb || seq !== whiteboardOcrSeq) return;
     if (res && res.ok && res.text) {
-      cur.ocr = { status: 'done', text: String(res.text || ''), confidence: Number(res.confidence) || 0, engine: res.engine || '', engineKind: res.engineKind || '', readBy: res.readBy || '', ms: Number(res.ms) || 0 };
+      cur.ocr = { status: 'done', text: String(res.text || ''), confidence: Number(res.confidence) || 0, engine: res.engine || '', engineKind: res.engineKind || '', readBy: res.readBy || '', ms: Number(res.ms) || 0, fallbackNote: res.fallbackNote || '' };
       cur.typed = cur.ocr.text;
       cur.ocrEdited = false;
     } else if (res && res.unsure) {
-      cur.ocr = { status: 'unsure', reason: res.reason || res.error || 'I am not sure I read all of your marks. Please write it again clearly, or type the answer in the maths box.', engine: res.engine || '', confidence: Number(res.confidence) || 0 };
+      cur.ocr = { status: 'unsure', reason: res.reason || res.error || 'I am not sure I read all of your marks. Please write it again clearly, or type the answer in the box.', engine: res.engine || '', confidence: Number(res.confidence) || 0, engineKind: res.engineKind || '', fallbackNote: res.fallbackNote || '' };
       cur.typed = '';
     } else {
-      cur.ocr = { status: 'error', error: (res && (res.error || res.reason || res.gap)) || 'The handwriting reader could not read this image.' };
+      cur.ocr = { status: 'error', error: (res && (res.error || res.reason || res.gap)) || 'The handwriting reader could not read this image.', fallbackNote: (res && res.fallbackNote) || '' };
       cur.typed = '';
     }
     renderWhiteboardDynamic();
@@ -866,13 +897,17 @@ function mockLockHtml() {
   let qbody = '';
   if (submitted && result) {
     const pts = current.kind === 'written' && result.points && result.points.length ? '<div class="ll-points mock-points-live"><p class="eyebrow">Mark scheme — key points</p><ul>' + result.points.map(p => '<li class="' + (p.earned ? 'is-hit' : 'is-miss') + '">' + (p.earned ? icon('check', 14) : '<span class="ll-point-dot" aria-hidden="true"></span>') + '<span>' + esc(p.label) + ' (' + p.marks + ' mark' + (p.marks === 1 ? '' : 's') + ' · ' + (p.earned ? 'earned' : 'missed') + ')</span></li>').join('') + '</ul></div>' : '';
+    const isChoiceMock = current.kind !== 'written' && current.inputType === 'choice';
+    const mockMarker = isChoiceMock ? '<p class="ll-marker is-rules" data-marker="exact">' + icon('check', 14) + ' Multiple-choice answers are checked exactly against the correct option.</p>' : markerNoteHtml(result.marker, 'mock-marker');
+    const mockUnsure = result.markingNote ? '<p class="ll-mark-unsure" data-mark-unsure role="note">' + esc(result.markingNote) + '</p>' : '';
+    const mockTeach = (result.teachPoints && result.teachPoints.length) ? '<div class="ll-teach-points" data-teach-points><p class="eyebrow">' + icon('book', 14) + ' Targeted re-teach</p><ul>' + result.teachPoints.map(t => '<li><strong>' + esc(t.label) + '</strong><span>' + esc(t.tip || 'Include this point clearly.') + '</span></li>').join('') + '</ul></div>' : '';
     qbody = '<section class="ll-card ll-feedback mock-feedback ' + (result.correct ? 'is-correct' : 'is-reteach') + '" aria-labelledby="ll-heading">' +
       '<p class="eyebrow">' + icon('check', 15) + ' Submitted · marked ' + (result.awarded || 0) + ' / ' + (result.total || current.marks || 0) + '</p>' +
       '<h1 class="ll-heading" id="ll-heading">' + esc(current.topicTitle || 'Question ' + num) + '</h1>' +
       '<p class="ll-feedback-sum"><strong>' + esc(result.summary || '') + '</strong></p>' +
       '<p class="mock-given">Your answer: <span>' + esc(String(current.given || '').slice(0, 500)) + '</span></p>' +
       (current.kind !== 'written' && result.expected != null ? '<p class="mock-given">Correct answer: <span>' + esc(String(result.expected)) + '</span></p>' : '') +
-      pts +
+      mockMarker + mockUnsure + pts + mockTeach +
       '<div class="ll-actions">' + (timeUp || view.lastQuestion ? '<button type="button" class="btn btn-primary btn-lg" data-action="mockFinish" data-autofocus>Finish paper and see report ' + icon('arrowRight', 18) + '</button>' : '<button type="button" class="btn btn-primary btn-lg" data-action="mockNext" data-autofocus>Next question ' + icon('arrowRight', 18) + '</button>') + '</div></section>';
   } else if (timeUp) {
     qbody = '<section class="ll-card mock-timeup" aria-labelledby="ll-heading"><p class="eyebrow">' + icon('clock', 15) + ' Time is up</p><h1 class="ll-heading" id="ll-heading">Time ran out on this paper.</h1><p class="ll-feedback-sum">You cannot submit more answers. Finish the paper to see your score, time taken, weak topics and redo buttons.</p><div class="ll-actions"><button type="button" class="btn btn-primary btn-lg" data-action="mockFinish" data-autofocus>Finish paper and see report ' + icon('arrowRight', 18) + '</button></div></section>';
@@ -949,10 +984,12 @@ function pastPaperPanelHtml(lesson, view, payload) {
   } else {
     const pts = (res.points || []).map(p => '<li class="' + (p.earned ? 'is-earned' : 'is-missed') + '">' + (p.earned ? icon('check', 14) : icon('x', 14)) + '<span>' + esc(p.label) + '</span><span class="wb-point-mark">' + (p.earned ? 'earned' : 'missing') + (p.marks ? ' · ' + p.marks : '') + '</span></li>').join('');
     const missing = (res.missingPoints && res.missingPoints.length) ? '<div class="wb-missing"><h4>Missing mark-scheme points</h4><ul>' + res.missingPoints.map(m => '<li>' + esc(m) + '</li>').join('') + '</ul></div>' : '';
+    const ppUnsure = res.markingNote ? '<p class="ll-mark-unsure" data-mark-unsure role="note">' + esc(res.markingNote) + '</p>' : '';
+    const ppTeach = (res.teachPoints && res.teachPoints.length) ? '<div class="ll-teach-points" data-teach-points><p class="eyebrow">' + icon('book', 14) + ' Targeted re-teach</p><ul>' + res.teachPoints.map(t => '<li><strong>' + esc(t.label) + '</strong><span>' + esc(t.tip || 'Include this point clearly.') + '</span></li>').join('') + '</ul></div>' : '';
     body = '<div class="pp-result" data-pp-result><p class="eyebrow">' + icon('check', 15) + ' Marked point by point against the mark scheme</p><h3 class="pp-score">' + (res.awarded || 0) + ' / ' + (res.total || 0) + ' marks</h3><p class="pp-sum">' + esc(res.summary || '') + '</p>' +
-      (pts ? '<ul class="wb-points pp-points">' + pts + '</ul>' : '') + missing +
+      markerNoteHtml(res.marker, 'pp-marker') + ppUnsure + (pts ? '<ul class="wb-points pp-points">' + pts + '</ul>' : '') + missing +
       (res.model ? '<div class="pp-model"><p class="eyebrow">Worked answer</p><p>' + mh(res.model) + '</p></div>' : '') +
-      (res.why ? '<p class="wb-feedback">' + mh(res.why) + '</p>' : '') +
+      (res.why ? '<p class="wb-feedback">' + mh(res.why) + '</p>' : '') + ppTeach +
       (res.reteach ? '<div class="ll-reteach"><p class="eyebrow">Remember this</p><p>' + mh(res.reteach) + '</p></div>' : '') +
       (q.marksNote ? '<p class="form-hint">' + esc(q.marksNote) + '</p>' : '') + '</div>' +
       '<div class="ll-actions"><button type="button" class="btn btn-primary btn-lg" data-action="lessonAdvance" data-autofocus>' + (number < total ? 'Next past paper question' : 'Finish past-paper questions') + ' ' + icon('arrowRight', 18) + '</button><button type="button" class="btn btn-secondary btn-lg" data-action="whiteboardOpen">' + icon('rotate', 17) + ' Try again on the whiteboard</button><button type="button" class="btn btn-quiet btn-lg" data-action="whiteboardOpen" data-mode="type">' + icon('edit', 17) + ' Type instead</button></div>' +
@@ -1334,6 +1371,29 @@ const actions = {
   weekNext() { UI.view = 'week'; UI.weekOffset += 1; renderApp(); },
   weekToday() { UI.view = 'week'; UI.weekOffset = 0; renderApp(); },
   async setTheme(btn) { try { await api.updatePreferences({ theme: btn.dataset.theme }); } catch (e) { toast(errText(e), 'error'); } },
+  async testAi(btn) {
+    const form = document.querySelector('form[data-form="aiSettings"]');
+    const patch = form ? {
+      provider: formVal(form, 'provider'), baseUrl: formVal(form, 'baseUrl').trim(), model: formVal(form, 'model').trim(),
+      visionModel: formVal(form, 'visionModel').trim(), apiKey: formVal(form, 'apiKey').trim()
+    } : {};
+    const out = document.querySelector('[data-ai-test-result]');
+    if (btn) busyButton(btn, true, 'Testing…');
+    try {
+      const res = await api.testAiConfig(patch);
+      const msg = res && res.ok
+        ? 'Connection worked' + (res.providerLabel ? ' · ' + res.providerLabel : '') + (res.model ? ' · ' + res.model : '') + (res.ms ? ' (' + Math.round(res.ms) + ' ms)' : '') + '.'
+        : 'Could not connect: ' + ((res && (res.reason || res.error)) || 'unknown error');
+      UI.aiTest = msg;
+      if (out) { out.textContent = msg; out.className = 'ai-test-result ' + (res && res.ok ? 'is-ok' : 'is-bad'); }
+      toast(msg, res && res.ok ? undefined : 'error');
+    } catch (e) { if (out) { out.textContent = errText(e); out.className = 'ai-test-result is-bad'; } toast(errText(e), 'error'); }
+    finally { if (btn) busyButton(btn, false); }
+  },
+  async clearAiKey() {
+    try { await api.saveAiConfig({ clearKey: true }); UI.aiTest = 'Saved API key removed. Offline fallback will be used until you add a key again.'; await syncSnapshot(); toast('Saved API key removed.'); }
+    catch (e) { toast(errText(e), 'error'); }
+  },
   async onboardStart(btn) {
     busyButton(btn, true, 'Making a code…');
     try { const res = await api.createSetupCode(); UI.onboard.code = res.code; UI.onboard.step = 2; UI.onboard.error = ''; renderOnboarding(); }
@@ -1914,6 +1974,28 @@ const forms = {
       await api.savePlannerTimetable(tt);
       await syncSnapshot();
       toast('Timetable saved. The plan moved around your school lessons.');
+    } catch (e) { if (btn) busyButton(btn, false); setFormError(form, errText(e)); }
+  },
+  async aiSettings(form) {
+    clearFormError(form);
+    const provider = formVal(form, 'provider');
+    const baseUrl = formVal(form, 'baseUrl').trim();
+    const model = formVal(form, 'model').trim();
+    const visionModel = formVal(form, 'visionModel').trim();
+    const apiKey = formVal(form, 'apiKey').trim();
+    const st = S.snap.aiStatus || {};
+    if (provider && provider !== 'ollama' && !model) { setFormError(form, 'Add a model name, for example gpt-4o-mini, claude-sonnet-4-5 or qwen2.5vl:3b.'); return; }
+    if (provider === 'compatible' && !baseUrl) { setFormError(form, 'Add the OpenAI-compatible base URL, for example https://openrouter.ai/api/v1.'); return; }
+    if ((provider === 'openai' || provider === 'anthropic') && !apiKey && !st.hasKey) { setFormError(form, 'Add your ' + (provider === 'openai' ? 'OpenAI' : 'Anthropic') + ' API key, or choose Ollama (local model) to use a free local model.'); return; }
+    const patch = { provider: provider, baseUrl: baseUrl, model: model, visionModel: visionModel };
+    if (apiKey) patch.apiKey = apiKey;
+    const btn = form.querySelector('button[type="submit"]');
+    if (btn) busyButton(btn, true, 'Saving…');
+    try {
+      await api.saveAiConfig(patch);
+      UI.aiTest = 'AI settings saved.';
+      await syncSnapshot();
+      toast('AI settings saved.');
     } catch (e) { if (btn) busyButton(btn, false); setFormError(form, errText(e)); }
   },
   async lessonAnswer(form) {

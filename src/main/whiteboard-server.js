@@ -31,7 +31,7 @@ canvas{width:100%;height:100%;background:#fff;border:1px solid #b9cdc5;border-ra
 <button id="done" class="done" type="button">Done</button>
 </div>
 <div class="wrap"><canvas id="board"></canvas></div>
-<div class="status" id="status"><strong>Pen-stroke reader:</strong> When you press Done, OnTask sends the real pen strokes to this Mac. Maths is read from the stroke shapes; words use the offline Tesseract reader. If the reader is unsure it says so and will not guess a mark.</div>
+<div class="status" id="status"><strong>Handwriting reader:</strong> When you press Done, OnTask sends your ink to this Mac. If an AI reader is set up in OnTask Settings it reads all subjects; otherwise the offline Tesseract reader is used and OnTask says so. If the reader is unsure it says so and will not guess a mark.</div>
 <script>
 (function(){
  const p=new URLSearchParams(location.search); const token=p.get('token')||''; const session=p.get('session')||''; const prompt=p.get('prompt')||'';
