@@ -144,18 +144,18 @@ test('Maths 4MA1 Higher rich lessons: 32 rich lessons cover calculus, 3D trig/ve
   });
 });
 
-test('every Maths 4MA1 lesson is a full mastery session: 20 mixed questions, harder tail, self-marking is consistent', function () {
+test('every Maths 4MA1 lesson is a mastery session: 10 progressive questions, harder tail, self-marking is consistent', function () {
   maths.forEach(function (l) {
-    assert.equal(l.minQuestions, 20, l.id + ' minQuestions 20');
-    assert.equal(l.drill, true, l.id + ' drill flag');
+    assert.equal(l.minQuestions, 10, l.id + ' minQuestions 10');
+    assert.equal(l.drill, false, l.id + ' drill flag');
     assert.equal(l.estimatedMin, 30, l.id + ' 30 min');
-    assert.equal(l.steps.length, 19, l.id + ' 19 steps');
+    assert.equal(l.steps.length, 9, l.id + ' 9 steps');
     const qs = l.steps.map(function (s) { return s.question; }).concat([l.finalCheck]);
-    assert.equal(qs.length, 20, l.id + ' 20 questions');
+    assert.equal(qs.length, 10, l.id + ' 10 questions');
     const types = new Set(qs.map(function (q) { return q.type; }));
     ['typed', 'choice', 'numeric', 'written'].forEach(function (t) { assert.ok(types.has(t), l.id + ' needs ' + t); });
     qs.slice(-3).forEach(function (q) { assert.equal(q.hard, true, l.id + ' last 3 questions harder'); });
-    assert.equal(new Set(qs.map(function (q) { return q.prompt; })).size, 20, l.id + ' 20 distinct prompts');
+    assert.equal(new Set(qs.map(function (q) { return q.prompt; })).size, 10, l.id + ' 10 distinct prompts');
     assert.ok(l.recap && l.recap.points.length >= 2, l.id + ' recap');
     assert.equal(l.glossary.length, 4, l.id + ' four key terms');
     qs.forEach(function (q, i) {
@@ -201,26 +201,26 @@ test('maths metadata survives cleaning and reaches the live lesson view', functi
   assert.match(v.qualification, /4MA1/);
   assert.equal(v.specPoint, '3.4');
   assert.equal(v.rich, true);
-  assert.equal(v.questionTotal, 20, 'Maths lesson opens a 20-question mastery session');
+  assert.equal(v.questionTotal, 10, 'Maths lesson opens a 10-question mastery session');
 });
 
-test('Maths 4MA1 mastery sessions: all right finishes at 20; misses add new questions until mastery', function () {
+test('Maths 4MA1 mastery sessions: all right finishes at 10; misses add new questions until mastery', function () {
   let e = freshEngine();
   const p = play(e, 'maths4ma1-differentiation-powers', NOW, {});
   assert.ok(p.record, 'Maths lesson should finish');
   assert.equal(p.record.completed, true);
-  assert.equal(p.record.totalQuestions, 20);
-  assert.equal(p.record.firstTryCorrect, 20);
+  assert.equal(p.record.totalQuestions, 10);
+  assert.equal(p.record.firstTryCorrect, 10);
   assert.equal(p.record.mastery.percent, 100);
   assert.equal(p.record.mastery.last3Correct, true);
   assert.equal(p.record.mastery.met, true);
-  assert.equal(p.seenExt.length, 0, 'no extra questions when mastery met at 20');
+  assert.equal(p.seenExt.length, 0, 'no extra questions when mastery met at 10');
 
   e = freshEngine();
   const m = play(e, 'maths4ma1-conditional-probability-trees', NOW, { wrongKeys: ['s0', 's1', 's2', 's3', 's4', 's5'] });
   assert.ok(m.record, 'Maths rich lesson should finish after mastery');
   assert.equal(m.record.completed, true);
-  assert.ok(m.record.totalQuestions > 20, 'below 80% must add new questions beyond 20');
+  assert.ok(m.record.totalQuestions > 10, 'below 80% must add new questions beyond 10');
   assert.ok(m.seenExt.length >= 1, 'new questions added on missed points');
   assert.equal(m.record.mastery.met, true);
   assert.ok(m.record.mastery.percent >= 80 && m.record.mastery.last3Correct, 'finishes only at mastery');
@@ -317,7 +317,7 @@ test('Maths 4MA1 planner: trial date and weighting, 9 new checklist topics, bloc
   assert.equal(v.mathsCourse, true);
   assert.equal(v.levelLabel, 'IGCSE Higher');
   assert.match(v.specPoint, /^\d+\.\d+$/);
-  assert.equal(v.questionTotal, 20);
+  assert.equal(v.questionTotal, 10);
 });
 
 function m4TopicsCheck(m4, blocks, m4Blocks) {

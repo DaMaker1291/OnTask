@@ -28,9 +28,9 @@ raw.forEach(function (l) {
     if (!/^\d+\.\d+$/.test(clean.specPoint)) throw new Error('bad spec ref: ' + clean.specPoint);
     if (!['Foundation', 'Core', 'Stretch'].includes(clean.difficulty)) throw new Error('bad difficulty: ' + clean.difficulty);
     if (!clean.section || !clean.sectionTitle || clean.unit !== clean.section) throw new Error('bad section metadata');
-    if (clean.steps.length !== 19 || !clean.finalCheck) throw new Error('not 19 steps plus final check');
+    if (clean.steps.length !== 9 || !clean.finalCheck) throw new Error('not 9 steps plus final check');
     const qs = clean.steps.map(function (s) { return s.question; }).concat([clean.finalCheck]);
-    if (qs.length !== 20) throw new Error('not 20 questions');
+    if (qs.length !== 10) throw new Error('not 10 questions');
     const types = new Set(qs.map(function (q) { return q.type; }));
     ['typed', 'choice', 'numeric', 'written'].forEach(function (t) { if (!types.has(t)) throw new Error('missing question type ' + t); });
     qs.forEach(function (q, i) {

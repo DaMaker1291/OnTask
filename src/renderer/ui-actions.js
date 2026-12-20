@@ -505,9 +505,67 @@ function focusLockHtml() {
     (requiresCode ? '' : '<div class="lock-tools-wrap"><p class="lock-tools-label">Study apps that can stay open</p><div class="lock-tools">' + tools + '</div></div>') +
     '</main><footer class="lock-foot"><span>' + icon('lock', 14) + 'Other apps close. Listed sites stay blocked in Study web.</span><span>Study apps open in front. The menu-bar timer keeps the time.</span></footer></div>';
 }
+/* ---------- Round 19 maths answer box (LaTeX input + live preview) ---------- */
+function mathToolbarHtml() {
+  const keys = [
+    ['\\frac{}{}', 'a/b', 'Fraction'],
+    ['\\sqrt{}', '√', 'Square root'],
+    ['^{}', 'x²', 'Power'],
+    ['\\pi', 'π', 'Pi'],
+    ['\\theta', 'θ', 'Theta'],
+    ['\\times', '×', 'Times'],
+    ['\\div', '÷', 'Divide'],
+    ['\\le', '≤', 'Less than or equal'],
+    ['\\ge', '≥', 'Greater than or equal'],
+    ['\\ne', '≠', 'Not equal'],
+    ['\\pm', '±', 'Plus or minus'],
+    ['^{\\circ}', '°', 'Degrees'],
+    ['(', '(', 'Open bracket'],
+    [')', ')', 'Close bracket']
+  ];
+  return '<div class="math-toolbar" role="toolbar" aria-label="Maths symbol palette">' +
+    keys.map(k => '<button type="button" class="btn btn-quiet btn-sm math-key" data-action="mathInsert" data-insert="' + attr(k[0]) + '" title="' + attr(k[2]) + '" aria-label="' + attr(k[2]) + '">' + esc(k[1]) + '</button>').join('') +
+    '</div>';
+}
+function updateMathPreview(el) {
+  if (!el) return;
+  const box = el.closest ? el.closest('[data-math-answer]') : null;
+  if (!box) return;
+  const pv = box.querySelector('[data-math-preview]');
+  if (!pv) return;
+  const raw = String(el.value == null ? '' : el.value);
+  pv.innerHTML = raw.trim() ? mathHtml(raw) : '<span class="math-preview-empty">Rendered maths appears here as you type.</span>';
+}
+function lessonIsMaths(lesson) {
+  if (!lesson) return false;
+  if (window.OnTaskLesson && typeof window.OnTaskLesson.isMathsLesson === 'function') return !!window.OnTaskLesson.isMathsLesson(lesson);
+  return !!(lesson.mathsCourse || lesson.category === 'maths' || lesson.category === 'fsmq' || /mathematics|fsmq/i.test(lesson.subject || ''));
+}
+function mathAnswerBoxHtml(q, isMaths) {
+  const written = q.type === 'written';
+  const id = 'lesson-answer';
+  const label = 'Your maths answer';
+  const placeholder = written ? 'Show your steps and answer, e.g. 3(2 - \\sqrt{3}) = 6 - 3\\sqrt{3}' : (q.type === 'numeric' ? 'Type a number or maths, e.g. 7.5, 3/4, 3\\sqrt{2}' : 'Type or build your answer, e.g. 3\\sqrt{2} or \\frac{5}{6}');
+  const control = written
+    ? '<textarea class="textarea ll-answer-area math-input" id="' + id + '" name="answer" rows="4" maxlength="3000" placeholder="' + attr(placeholder) + '" data-input="mathAnswer" data-math-input data-autofocus required></textarea>'
+    : '<input class="input ll-answer-input math-input" id="' + id + '" name="answer" type="text" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="' + attr(placeholder) + '" data-input="mathAnswer" data-math-input data-autofocus required>';
+  const unit = (!written && q.unit) ? '<span class="ll-unit">' + esc(q.unit) + '</span>' : '';
+  const hint = written
+    ? 'Type steps and words, or use the buttons for symbols. LaTeX like \\frac{a}{b}, \\sqrt{x} and x^2 is rendered below. Equivalent forms count.'
+    : 'Type LaTeX or use the buttons. Fractions, roots, powers, pi and inequalities render below. Equivalent forms count (for example 3\\sqrt{2} and \\sqrt{18}).';
+  return '<div class="field math-answer-box" data-math-answer>' +
+    '<label for="' + id + '">' + label + '</label>' +
+    mathToolbarHtml() +
+    '<div class="ll-answer-row">' + control + unit + '</div>' +
+    '<div class="math-preview" data-math-preview aria-live="polite"><span class="math-preview-empty">Rendered maths appears here as you type.</span></div>' +
+    '<p class="form-hint">' + esc(hint) + '</p>' +
+    '<p class="form-hint">Tip: on the Surface pen, write the answer on the whiteboard and press Done. Whiteboard ink and typed answers use the same mark scheme.</p>' +
+    '</div>';
+}
 /* ---------- lesson lock ---------- */
 function lessonQuestionHtml(q, isFinal, tries, isMaths, isCs) {
   const autofocus = ' data-autofocus';
+  if (isMaths && q.type !== 'choice') return mathAnswerBoxHtml(q, isMaths);
   const me = v => isCs ? csHtml(v) : (isMaths ? mathHtml(v) : esc(v));
   if (q.type === 'choice') {
     return '<fieldset class="ll-choice-field"><legend class="sr-only">Choose one answer</legend><div class="ll-choices">' + (q.options || []).map((o, i) => '<label class="ll-choice"><input type="radio" name="answer" value="#' + i + '"' + (i === 0 ? autofocus : '') + ' required><span class="ll-choice-key" aria-hidden="true">' + String.fromCharCode(65 + i) + '</span><span class="ll-choice-text">' + me(o) + '</span></label>').join('') + '</div></fieldset>';
@@ -535,7 +593,7 @@ function lessonPointsHtml(fb, isMaths, isCs) {
 function lessonFeedbackHtml(lesson, view, session, isFinal) {
   const fb = view.lastFeedback || {};
   const q = isFinal ? lesson.finalCheck : ((lesson.steps || [])[session.stepIndex] || {}).question || {};
-  const isMaths = !!(lesson && lesson.mathsCourse);
+  const isMaths = lessonIsMaths(lesson);
   const isCs = !!(lesson && (lesson.csCourse || lesson.dtCourse));
   const me = v => isCs ? csHtml(v) : (isMaths ? mathHtml(v) : esc(v));
   const mh = v => isCs ? csNl2br(v) : (isMaths ? mathNl2br(v) : nl2br(v));
@@ -646,8 +704,11 @@ function whiteboardOcrBlockHtml(wb) {
   if (!o || o.status === 'reading') {
     return '<div class="wb-ocr wb-ocr-reading" data-wb-ocr-status="reading" role="status"><p class="eyebrow">' + icon('book', 14) + ' Reading handwriting…</p><p>The offline reader is reading your ink on this Mac. No internet is used.</p></div>';
   }
+  if (o.status === 'unsure') {
+    return '<div class="wb-ocr wb-ocr-unsure" data-wb-ocr-status="unsure" role="status"><p class="eyebrow">' + icon('rotate', 14) + ' Not sure I read that</p><p>' + esc(o.reason || 'I am not sure I read all of your marks correctly. Please write it again clearly, or type the answer in the maths box.') + '</p><p class="form-hint">OnTask will not guess a mark. Write it again more clearly on the whiteboard, or type the answer below. Reader: ' + esc(o.engine || 'offline reader') + '.</p></div>';
+  }
   if (o.status === 'error') {
-    return '<div class="wb-ocr wb-ocr-error" data-wb-ocr-status="error" role="note"><p class="eyebrow">' + icon('x', 14) + ' Could not read the handwriting</p><p>' + esc(o.error || 'The reader could not read this image.') + '</p><p class="form-hint">' + esc(whiteboardGapText()) + '</p></div>';
+    return '<div class="wb-ocr wb-ocr-error" data-wb-ocr-status="error" role="note"><p class="eyebrow">' + icon('x', 14) + ' Could not read the handwriting</p><p>' + esc(o.error || o.reason || 'The reader could not read this image.') + '</p><p class="form-hint">' + esc(whiteboardGapText()) + '</p></div>';
   }
   const text = String(o.text || '');
   const has = !!text.trim();
@@ -678,17 +739,24 @@ function whiteboardDynamicHtml() {
     result = '<div class="wb-result" data-wb-result><div class="wb-result-head"><p class="eyebrow">' + icon('check', 15) + ' Marked against the mark scheme</p><h3 class="wb-result-score">' + (rec.awarded || 0) + ' / ' + (rec.total || 0) + ' marks</h3>' + (rec.sourceLabel ? '<p class="wb-result-source">' + esc(rec.sourceLabel) + (rec.real ? ' · Real past paper' : ' · Original exam-style') + '</p>' : '') + '<p class="wb-result-sum">' + esc(rec.summary || '') + '</p></div>' + (pts ? '<ul class="wb-points">' + pts + '</ul>' : '') + missing + (rec.why ? '<p class="wb-feedback">' + nl2br(rec.why) + '</p>' : '') + teach + markNote + '<div class="wb-result-actions"><button type="button" class="btn btn-secondary" data-action="whiteboardClose">Close whiteboard</button></div><p class="wb-result-method">' + esc(whiteboardMethodLine(rec)) + '</p></div>';
   }
   let form = '';
-  if (((wb.ink && wb.ink.image && o && (o.status === 'done' || o.status === 'error')) || wb.typeInstead) && !rec) {
-    const hasInk = !!(wb.ink && wb.ink.image && o && (o.status === 'done' || o.status === 'error'));
+  const ocrReady = !!(o && (o.status === 'done' || o.status === 'error' || o.status === 'unsure'));
+  if (((wb.ink && wb.ink.image && ocrReady) || wb.typeInstead) && !rec) {
+    const hasInk = !!(wb.ink && wb.ink.image && ocrReady);
     const raw = hasInk && o.status === 'done' ? String(o.text || '') : '';
-    const label = hasInk ? (raw.trim() ? 'Recognised text — fix any misread words' : 'Type the answer you wrote') : 'Type your answer';
+    const label = hasInk ? (raw.trim() ? (wb.maths ? 'Recognised maths — check or fix it' : 'Recognised text — fix any misread words') : (wb.maths ? 'Type the maths answer' : 'Type the answer you wrote')) : (wb.maths ? 'Your maths answer' : 'Type your answer');
     const hint = hasInk
       ? (raw.trim()
-        ? 'Check this against your handwriting. Edit anything the reader misread, then mark. OnTask marks the text in this box, point by point.'
-        : 'OnTask did not get reliable text from the ink. Type what you wrote so OnTask can mark it, or send the ink to Freebuff.')
-      : 'Type your answer instead of using the pen. OnTask marks your text point by point against the mark scheme and shows what is missing.';
+        ? 'Check this against your handwriting. Edit anything the reader misread, then mark. OnTask marks this answer against the mark scheme; equivalent forms count.'
+        : (wb.maths ? 'The pen reader was unsure, so OnTask will not guess. Write it again more clearly, or type the answer in the maths box below.' : 'OnTask did not get reliable text from the ink. Type what you wrote so OnTask can mark it, or send the ink to Freebuff.'))
+      : 'Type or build your maths answer instead of using the pen. OnTask marks it point by point against the mark scheme and shows what is missing.';
     const freebuffBtn = hasInk ? '<button type="button" class="btn btn-secondary btn-lg wb-freebuff-btn" data-action="whiteboardFreebuff">' + icon('spark', 16) + ' Send ink image to Freebuff</button>' : '';
-    form = '<form class="wb-fallback" data-form="whiteboardMark" novalidate><div class="field"><label for="wb-typed">' + label + '</label><textarea class="textarea" id="wb-typed" name="answer" rows="5" maxlength="6000" placeholder="' + (hasInk ? 'Check the recognised words or type what you wrote on the whiteboard.' : 'Type your answer here.') + '" data-input="whiteboardTyped">' + esc(hasInk ? (wb.typed || '') : '') + '</textarea><p class="form-hint">' + hint + '</p></div><p class="form-error" role="alert" hidden></p><div class="wb-fallback-actions"><button type="submit" class="btn btn-primary btn-lg">' + icon('check', 18) + ' Mark this answer</button>' + freebuffBtn + '</div>' + (wb.freebuff ? '<p class="wb-freebuff-status" role="status">' + esc(wb.freebuff) + '</p>' : '') + '</form>';
+    const mathAttrs = wb.maths ? ' data-math-answer' : '';
+    const toolbar = wb.maths ? mathToolbarHtml() : '';
+    const preview = wb.maths ? '<div class="math-preview" data-math-preview aria-live="polite"><span class="math-preview-empty">Rendered maths appears here as you type.</span></div>' : '';
+    const controlCls = 'textarea' + (wb.maths ? ' math-input' : '');
+    const controlInput = wb.maths ? ' data-math-input' : '';
+    const placeholder = wb.maths ? 'Type or build the maths answer, e.g. 3\\sqrt{2} or 6 - 3\\sqrt{3}' : (hasInk ? 'Check the recognised words or type what you wrote on the whiteboard.' : 'Type your answer here.');
+    form = '<form class="wb-fallback" data-form="whiteboardMark" novalidate><div class="field' + (wb.maths ? ' math-answer-box' : '') + '"' + mathAttrs + '><label for="wb-typed">' + label + '</label>' + toolbar + '<textarea class="' + controlCls + '" id="wb-typed" name="answer" rows="5" maxlength="6000" placeholder="' + attr(placeholder) + '" data-input="whiteboardTyped"' + controlInput + '>' + esc(hasInk ? (wb.typed || '') : '') + '</textarea>' + preview + '<p class="form-hint">' + esc(hint) + '</p></div><p class="form-error" role="alert" hidden></p><div class="wb-fallback-actions"><button type="submit" class="btn btn-primary btn-lg">' + icon('check', 18) + ' Mark this answer</button>' + freebuffBtn + '</div>' + (wb.freebuff ? '<p class="wb-freebuff-status" role="status">' + esc(wb.freebuff) + '</p>' : '') + '</form>';
   } else if (wb.ink && wb.ink.image && (!o || o.status === 'reading')) {
     form = '<div class="wb-fallback wb-form-wait"><p class="form-hint">The edit box will appear here after the reader finishes. You can still send the ink to Freebuff once the ink is saved.</p></div>';
   } else if (rec) {
@@ -709,15 +777,18 @@ function runWhiteboardOcr(wb, ink) {
   const seq = ++whiteboardOcrSeq;
   wb.ocr = { status: 'reading' };
   renderWhiteboardDynamic();
-  api.readWhiteboard(ink.image).then((res) => {
+  api.readWhiteboard(ink.image, { strokes: ink.strokeData || ink.strokesData || [], maths: !!wb.maths }).then((res) => {
     const cur = UI.whiteboard;
     if (!cur || !cur.open || cur !== wb || seq !== whiteboardOcrSeq) return;
-    if (res && res.ok) {
-      cur.ocr = { status: 'done', text: String(res.text || ''), confidence: Number(res.confidence) || 0, engine: res.engine || '', ms: Number(res.ms) || 0 };
+    if (res && res.ok && res.text) {
+      cur.ocr = { status: 'done', text: String(res.text || ''), confidence: Number(res.confidence) || 0, engine: res.engine || '', engineKind: res.engineKind || '', readBy: res.readBy || '', ms: Number(res.ms) || 0 };
       cur.typed = cur.ocr.text;
       cur.ocrEdited = false;
+    } else if (res && res.unsure) {
+      cur.ocr = { status: 'unsure', reason: res.reason || res.error || 'I am not sure I read all of your marks. Please write it again clearly, or type the answer in the maths box.', engine: res.engine || '', confidence: Number(res.confidence) || 0 };
+      cur.typed = '';
     } else {
-      cur.ocr = { status: 'error', error: (res && (res.error || res.gap)) || 'The handwriting reader could not read this image.' };
+      cur.ocr = { status: 'error', error: (res && (res.error || res.reason || res.gap)) || 'The handwriting reader could not read this image.' };
       cur.typed = '';
     }
     renderWhiteboardDynamic();
@@ -735,18 +806,29 @@ function renderWhiteboardDynamic() {
   if (box) box.innerHTML = whiteboardDynamicHtml();
   const fb = document.getElementById('whiteboard-freebuff');
   if (fb) fb.innerHTML = whiteboardFreebuffHtml();
+  if (UI.whiteboard && UI.whiteboard.open && UI.whiteboard.maths) {
+    const el = document.getElementById('wb-typed');
+    if (el) updateMathPreview(el);
+  }
 }
 function refreshWhiteboard() {
   if (!S.snap) return;
   if (S.snap.flags && S.snap.flags.phase !== 'idle' && S.snap.flags.phase !== 'recall') renderLock();
   else { renderApp(); }
+  if (UI.whiteboard && UI.whiteboard.open && UI.whiteboard.maths) {
+    const el = document.getElementById('wb-typed');
+    if (el) updateMathPreview(el);
+  }
+}
+function whiteboardIsMaths(payload) {
+  return lessonIsMaths(payload && payload.lesson);
 }
 function whiteboardPanelHtml() {
   const wb = UI.whiteboard; if (!wb || !wb.open) return '';
-  const lan = (wb.lanUrls || []).join('  ·  ');
+  const lan = (wb.lanUrls && wb.lanUrls.length) ? wb.lanUrls[0] : '';
   return '<div class="wb-overlay" data-wb-overlay><div class="wb-panel" role="dialog" aria-modal="true" aria-label="Write your answer on the whiteboard">' +
     '<header class="wb-head"><div><p class="eyebrow">' + icon('spark', 14) + ' Whiteboard answer' + (wb.pastPaper ? ' · ' + (wb.pastPaper.real ? 'Real past paper' : 'Original exam-style') : '') + '</p><h2 class="wb-title">Write your answer</h2>' + (wb.pastPaper && wb.pastPaper.sourceLabel ? '<p class="wb-source">' + esc(wb.pastPaper.sourceLabel) + '</p>' : '') + '<p class="wb-prompt">' + esc((wb.title ? wb.title + ' · ' : '') + (wb.prompt || '')) + '</p></div><button type="button" class="btn btn-secondary wb-close-btn" data-action="whiteboardClose" aria-label="Close whiteboard">' + icon('x', 16) + ' Close</button></header>' +
-    '<div class="wb-body"><div class="wb-board-col"><div class="wb-wifi" role="note">' + icon('week', 14) + '<div><strong>Use a pen on the Surface over Wi-Fi.</strong><span>On the Mac this page is also shown below. On the Surface open: </span><code class="wb-url">' + esc(lan || 'same Wi-Fi address is not available; use the whiteboard below') + '</code><span>Serve locally from this Mac. No Vercel or internet needed.</span></div></div>' +
+    '<div class="wb-body"><div class="wb-board-col"><div class="wb-wifi" role="note">' + icon('week', 14) + '<div><strong>Use a pen on the Surface over Wi-Fi.</strong><span>On the Mac this page is also shown below. On the Surface open this address on the same Wi-Fi: </span><code class="wb-url">' + esc(lan || 'Mac Wi-Fi address not found; use the whiteboard below') + '</code><span>OnTask listens on all local interfaces (0.0.0.0). If the Surface cannot open it, check both devices are on the same Wi-Fi and allow incoming connections for OnTask in macOS System Settings → Network → Firewall. No Vercel or internet needed.</span></div></div>' +
     '<iframe id="whiteboard-frame" class="wb-frame" src="' + attr(wb.frameUrl) + '" title="OnTask local whiteboard — pen, eraser, undo, clear, done"></iframe></div>' +
     '<div class="wb-side"><div id="whiteboard-dynamic">' + whiteboardDynamicHtml() + '</div><div id="whiteboard-freebuff">' + whiteboardFreebuffHtml() + '</div></div></div></div>';
 }
@@ -847,7 +929,7 @@ function richTeachBackHtml(lesson) {
 function pastPaperPanelHtml(lesson, view, payload) {
   const pp = view.pastPaper || {}, q = pp.current || {}, res = pp.result || null;
   const total = pp.total || 0, number = pp.number || 1, real = !!q.real;
-  const isMaths = !!(lesson && lesson.mathsCourse);
+  const isMaths = lessonIsMaths(lesson);
   const isCs = !!(lesson && (lesson.csCourse || lesson.dtCourse));
   const mh = v => isCs ? csNl2br(v) : (isMaths ? mathNl2br(v) : nl2br(v));
   const me = v => isCs ? csHtml(v) : (isMaths ? mathHtml(v) : esc(v));
@@ -885,6 +967,7 @@ function lessonLockHtml() {
   if (payload && (payload.mock || (payload.view && payload.view.kind === 'mock'))) return mockLockHtml();
   if (!payload || !payload.lesson || !payload.view) return '<div class="lesson-lock"><div class="ll-wrap"><p class="ll-loading">Opening your lesson…</p></div></div>';
   const lesson = payload.lesson, view = payload.view, session = payload.session || {};
+  const isMaths = lessonIsMaths(lesson);
   const stage = view.stage, total = view.pathTotal || view.totalSteps || 1, num = view.pathNumber || view.stepNumber || 1;
   const steps = lesson.steps || [];
   const step = steps[session.stepIndex] || null;
@@ -900,10 +983,10 @@ function lessonLockHtml() {
       (view.reteachFirst ? '<div class="ll-reteach-first" role="note"><p class="eyebrow">' + icon('rotate', 14) + ' Re-teach first</p><p>You missed this topic before. Read this explanation first, then try the question again.</p>' + (view.reteachReminder ? '<p class="ll-reteach-line">' + esc(view.reteachReminder) + '</p>' : '') + '</div>' : '') +
       '<p class="eyebrow">' + icon('book', 15) + ' Question ' + num + ' of ' + total + ' · ' + (view.reteachFirst ? 'Re-teach' : 'Learn') + (step.hard ? ' · harder' : '') + '</p>' +
       '<h1 class="ll-heading" id="ll-heading">' + esc(step.title) + '</h1>' +
-      (!view.reteachFirst && view.reminder ? '<div class="ll-reteach ll-inline-reteach"><p class="eyebrow">' + icon('rotate', 15) + ' Go back to the explanation</p><p>' + ((lesson.csCourse || lesson.dtCourse) ? csNl2br(view.reminder) : (lesson.mathsCourse ? mathNl2br(view.reminder) : nl2br(view.reminder))) + '</p></div>' : '') +
-      '<p class="ll-teach-text">' + ((lesson.csCourse || lesson.dtCourse) ? csNl2br(step.teach) : (lesson.mathsCourse ? mathNl2br(step.teach) : plainSourceHtml(step.teach))) + '</p>' +
-      (step.example ? '<div class="ll-example"><p class="eyebrow">' + icon('spark', 15) + ' Worked example</p><p>' + ((lesson.csCourse || lesson.dtCourse) ? csNl2br(step.example) : (lesson.mathsCourse ? mathNl2br(step.example) : plainSourceHtml(step.example))) + '</p></div>' : '') +
-      ((lesson.mathsCourse || lesson.csCourse || lesson.dtCourse) && lesson.rich ? richStepExtrasHtml(lesson, step, session) : '') +
+      (!view.reteachFirst && view.reminder ? '<div class="ll-reteach ll-inline-reteach"><p class="eyebrow">' + icon('rotate', 15) + ' Go back to the explanation</p><p>' + ((lesson.csCourse || lesson.dtCourse) ? csNl2br(view.reminder) : (isMaths ? mathNl2br(view.reminder) : nl2br(view.reminder))) + '</p></div>' : '') +
+      '<p class="ll-teach-text">' + ((lesson.csCourse || lesson.dtCourse) ? csNl2br(step.teach) : (isMaths ? mathNl2br(step.teach) : plainSourceHtml(step.teach))) + '</p>' +
+      (step.example ? '<div class="ll-example"><p class="eyebrow">' + icon('spark', 15) + ' Worked example</p><p>' + ((lesson.csCourse || lesson.dtCourse) ? csNl2br(step.example) : (isMaths ? mathNl2br(step.example) : plainSourceHtml(step.example))) + '</p></div>' : '') +
+      ((isMaths || lesson.csCourse || lesson.dtCourse) && lesson.rich ? richStepExtrasHtml(lesson, step, session) : '') +
       (view.levelNote ? '<p class="ll-level-note">' + icon('spark', 14) + esc(view.levelNote) + '</p>' : '') +
       '<div class="ll-actions"><button type="button" class="btn btn-primary btn-lg" data-action="lessonAdvance" data-autofocus>Try a question ' + icon('arrowRight', 18) + '</button></div></section>';
   } else if ((stage === 'question' || stage === 'final') && (stage === 'final' ? lesson.finalCheck : step && step.question)) {
@@ -911,15 +994,15 @@ function lessonLockHtml() {
     section = '<section class="ll-card ll-question" aria-labelledby="ll-heading">' +
       '<p class="eyebrow">' + icon('target', 15) + ' Question ' + num + ' of ' + total + ' · ' + (isFinal ? 'Final check' : (view.tries > 0 ? 'Try again' : 'Try it')) + (view.hard || q.hard ? ' · harder' : '') + (view.tries > 0 ? ' · attempt ' + (view.tries + 1) + ' of ' + view.maxTries : '') + '</p>' +
       '<h1 class="ll-heading" id="ll-heading">' + (isFinal ? 'Final check: show what you know.' : esc(step.title)) + '</h1>' +
-      (view.reminder && view.tries > 0 ? '<div class="ll-reteach ll-inline-reteach"><p class="eyebrow">' + icon('rotate', 15) + ' Let us try it a different way</p><p>' + ((lesson.csCourse || lesson.dtCourse) ? csNl2br(view.reminder) : (lesson.mathsCourse ? mathNl2br(view.reminder) : nl2br(view.reminder))) + '</p></div>' : '') +
-      '<div class="ll-question-prompt">' + ((lesson.csCourse || lesson.dtCourse) ? csNl2br(q.prompt) : (lesson.mathsCourse ? mathNl2br(q.prompt) : plainSourceHtml(q.prompt))) + '</div>' +
-      '<form class="ll-answer-form" data-form="lessonAnswer" novalidate>' + lessonQuestionHtml(q, isFinal, view.tries, !!lesson.mathsCourse, !!(lesson.csCourse || lesson.dtCourse)) +
+      (view.reminder && view.tries > 0 ? '<div class="ll-reteach ll-inline-reteach"><p class="eyebrow">' + icon('rotate', 15) + ' Let us try it a different way</p><p>' + ((lesson.csCourse || lesson.dtCourse) ? csNl2br(view.reminder) : (isMaths ? mathNl2br(view.reminder) : nl2br(view.reminder))) + '</p></div>' : '') +
+      '<div class="ll-question-prompt">' + ((lesson.csCourse || lesson.dtCourse) ? csNl2br(q.prompt) : (isMaths ? mathNl2br(q.prompt) : plainSourceHtml(q.prompt))) + '</div>' +
+      '<form class="ll-answer-form" data-form="lessonAnswer" novalidate>' + lessonQuestionHtml(q, isFinal, view.tries, isMaths, !!(lesson.csCourse || lesson.dtCourse)) +
       '<p class="form-error" role="alert" hidden></p><div class="ll-actions"><button type="submit" class="btn btn-primary btn-lg">' + (isFinal ? 'Check final answer' : 'Check answer') + ' ' + icon('arrowRight', 18) + '</button><button type="button" class="btn btn-secondary btn-lg wb-open-btn" data-action="whiteboardOpen">' + icon('book', 17) + ' Write your answer</button><span class="form-hint">OnTask marks your answer. There is no “I got it right” button.</span></div></form></section>';
   } else if ((stage === 'feedback' || stage === 'finalFeedback') && view.lastFeedback) {
     section = lessonFeedbackHtml(lesson, view, session, isFinal);
   } else if (stage === 'recap') {
     section = '<section class="ll-card ll-recap" aria-labelledby="ll-heading"><p class="eyebrow">' + icon('spark', 15) + ' Question ' + num + ' of ' + total + ' · Recap</p><h1 class="ll-heading" id="ll-heading">Let us bring it together.</h1><p class="ll-teach-text">Read each point once more before the final check. This is where it clicks.</p>' +
-      '<ul class="ll-recap-list">' + ((lesson.recap && lesson.recap.points) || []).map(p => '<li>' + icon('check', 16) + '<span>' + ((lesson.mathsCourse || lesson.csCourse) ? (lesson.csCourse ? csHtml(p) : mathHtml(p)) : plainSourceHtml(p)) + '</span></li>').join('') + '</ul>' +
+      '<ul class="ll-recap-list">' + ((lesson.recap && lesson.recap.points) || []).map(p => '<li>' + icon('check', 16) + '<span>' + ((isMaths || lesson.csCourse) ? (lesson.csCourse ? csHtml(p) : mathHtml(p)) : plainSourceHtml(p)) + '</span></li>').join('') + '</ul>' +
       richTeachBackHtml(lesson) +
       '<div class="ll-actions"><button type="button" class="btn btn-primary btn-lg" data-action="lessonAdvance" data-autofocus>Start final check ' + icon('arrowRight', 18) + '</button></div></section>';
   } else if (stage === 'pastpaper' && ppView && ppView.current) {
@@ -1140,6 +1223,22 @@ async function startLessonNow(input, btn) {
 
 /* ---------- actions ---------- */
 const actions = {
+  mathInsert(btn) {
+    const box = btn && btn.closest ? btn.closest('[data-math-answer]') : null;
+    const input = box && box.querySelector('[data-math-input]');
+    if (!input) return;
+    const ins = btn.dataset.insert || '';
+    const start = typeof input.selectionStart === 'number' ? input.selectionStart : input.value.length;
+    const end = typeof input.selectionEnd === 'number' ? input.selectionEnd : start;
+    const before = input.value.slice(0, start), after = input.value.slice(end);
+    input.value = before + ins + after;
+    let pos = start + ins.length;
+    const hole = ins.indexOf('{}');
+    if (hole >= 0) pos = start + hole + 1;
+    try { input.focus(); input.setSelectionRange(pos, pos); } catch (e) {}
+    updateMathPreview(input);
+    if (typeof input.dispatchEvent === 'function') { try { input.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) {} }
+  },
   go(btn) { UI.view = btn.dataset.view; closeAllOverlays(); renderApp(); const main = document.getElementById('main'); if (main) { try { main.focus({ preventScroll: true }); } catch (e) {} } },
   goToday() { UI.view = 'today'; closeAllOverlays(); renderApp(); },
   plannerWeek(btn) { UI.plannerWeek = btn.dataset.week === 'B' ? 'B' : 'A'; renderApp(); },
@@ -1189,7 +1288,7 @@ const actions = {
       const typeInstead = !!(btn && btn.dataset && btn.dataset.mode === 'type');
       const isPast = !!(payload && payload.view && payload.view.stage === 'pastpaper');
       const pp = isPast ? ((payload.view.pastPaper && payload.view.pastPaper.current) || null) : null;
-      UI.whiteboard = { open: true, frameUrl: frameUrl, lanUrls: info.lanUrls || [], session: session, prompt: q.prompt || '', title: q.title || '', ink: null, ocr: null, result: null, typed: '', ocrEdited: false, freebuff: '', freebuffInfo: null, typeInstead: typeInstead, pastPaper: pp };
+      UI.whiteboard = { open: true, frameUrl: frameUrl, lanUrls: info.lanUrls || [], session: session, prompt: q.prompt || '', title: q.title || '', ink: null, ocr: null, result: null, typed: '', ocrEdited: false, freebuff: '', freebuffInfo: null, typeInstead: typeInstead, pastPaper: pp, maths: whiteboardIsMaths(payload) };
       refreshWhiteboard();
       if (typeInstead) setTimeout(() => { const ta = document.getElementById('wb-typed'); if (ta) { try { ta.focus(); } catch (e) {} } }, 80);
     } catch (e) { if (btn) busyButton(btn, false); toast(errText(e), 'error'); }
@@ -1975,7 +2074,8 @@ const inputs = {
     if (box) box.innerHTML = lessonSearchHtml(el.value, UI.lessonLevel);
   },
   lessonAskDraft(el) { UI.lessonAskDraft = el.value; },
-  whiteboardTyped(el) { if (UI.whiteboard) { UI.whiteboard.typed = el.value; UI.whiteboard.ocrEdited = !!(UI.whiteboard.ocr && UI.whiteboard.ocr.status === 'done' && String(el.value).trim() !== String(UI.whiteboard.ocr.text || '').trim()); } },
+  whiteboardTyped(el) { if (UI.whiteboard) { UI.whiteboard.typed = el.value; UI.whiteboard.ocrEdited = !!(UI.whiteboard.ocr && UI.whiteboard.ocr.status === 'done' && String(el.value).trim() !== String(UI.whiteboard.ocr.text || '').trim()); } updateMathPreview(el); },
+  mathAnswer(el) { updateMathPreview(el); },
   workText(el) { const id = el.dataset.taskId; if (!id) return; UI.workDraft[id] = el.value; persistDrafts(); },
   customMinutes(el) { const radio = el.closest('.duration-custom') && el.closest('.duration-custom').querySelector('input[type="radio"]'); if (radio) radio.checked = true; },
   duePreview(el) {
@@ -2126,7 +2226,7 @@ async function boot() {
     try {
       const wb = UI.whiteboard; if (!wb || !wb.open || !payload) return;
       if (payload.session && wb.session && payload.session !== wb.session) return;
-      const ink = { image: payload.image, strokes: payload.strokes, width: payload.width, height: payload.height };
+      const ink = { image: payload.image, strokes: payload.strokes, strokeData: payload.strokeData || [], width: payload.width, height: payload.height };
       wb.ink = ink; wb.result = null; wb.freebuff = ''; wb.freebuffInfo = null; wb.typed = ''; wb.ocr = { status: 'reading' };
       runWhiteboardOcr(wb, ink);
     } catch (e) { console.error(e); }

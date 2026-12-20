@@ -2093,3 +2093,19 @@ sup, sub { font-size: .72em; line-height: 0; }
   .mobile-nav-item > span:not(.mobile-badge) { display: block; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: clip; }
   .mobile-nav-item svg { width: 20px; height: 20px; }
 }
+
+/* Round 19 maths answer box and whiteboard unsure note */
+.math-answer-box { border: 1px solid #bfdccf; border-radius: 12px; padding: 10px 12px; background: #f7fbf9; }
+.math-toolbar { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 8px; }
+.math-toolbar .math-key { min-height: 38px; min-width: 38px; padding: 6px 10px; font-size: 14px; font-weight: 700; border: 1px solid #b9cdc5; background: #fff; color: #17352d; border-radius: 9px; }
+.math-toolbar .math-key:hover, .math-toolbar .math-key:focus-visible { background: #e6f4ee; border-color: #1f6f5c; }
+.math-input { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 1rem; }
+.math-preview { min-height: 48px; margin: 8px 0 6px; padding: 10px 12px; border: 1px dashed #8fb7a5; border-radius: 10px; background: #fff; color: #102a24; font-size: 1.15rem; overflow-x: auto; }
+.math-preview-empty { color: #6b7f77; font-size: .84rem; font-family: -apple-system, BlinkMacSystemFont, Segoe UI, Helvetica, Arial, sans-serif; }
+.math-preview .m-frac { display: inline-flex; flex-direction: column; vertical-align: middle; text-align: center; margin: 0 .12em; line-height: 1.05; }
+.math-preview .m-num { border-bottom: 1.5px solid currentColor; padding: 0 .18em; }
+.math-preview .m-den { padding: 0 .18em; }
+.math-preview .m-sqrt { display: inline-flex; align-items: baseline; }
+.math-preview .m-radicand { border-top: 1.5px solid currentColor; padding: 0 .12em; margin-left: .05em; }
+.wb-ocr-unsure { border-color: #e6c47a; background: #fff8e6; }
+.wb-ocr-unsure .eyebrow { color: #6b4b0f; }

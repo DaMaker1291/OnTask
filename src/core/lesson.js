@@ -5,9 +5,9 @@
  * Works with the built-in bank and with custom teacher/parent lessons.
  */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('./lesson-bank'), require('./teaching'), require('./past-papers'), require('./vocab-deck'));
-  else root.OnTaskLesson = factory(root.OnTaskLessonBank, root.OnTaskTeaching, root.OnTaskPastPapers, root.OnTaskVocabDeck);
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (bank, Teaching, PastPapers, VocabDeck) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./lesson-bank'), require('./teaching'), require('./past-papers'), require('./vocab-deck'), require('./math-answer'));
+  else root.OnTaskLesson = factory(root.OnTaskLessonBank, root.OnTaskTeaching, root.OnTaskPastPapers, root.OnTaskVocabDeck, root.OnTaskMathAnswer);
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (bank, Teaching, PastPapers, VocabDeck, MathAnswer) {
   'use strict';
 
   const LEVELS = bank ? bank.LEVELS : ['KS3', 'GCSE', 'A'];
@@ -173,6 +173,63 @@
       (note ? '<span class="ll-source-note">' + sourceTextHtml(note) + '</span>' : '') + '</div>';
   }
 
+  function isMathsLesson(l) {
+    if (!l) return false;
+    if (l.mathsCourse === true || l.category === 'maths' || l.category === 'fsmq') return true;
+    const sub = String(l.subject || '');
+    return /mathematics|^maths$|fsmq|additional maths/i.test(sub);
+  }
+  function canonicalMathText(x) {
+    var s = String(x == null ? '' : x).toLowerCase().replace(/[−–—]/g, '-').replace(/²/g, '^2').replace(/³/g, '^3').replace(/\s+/g, '').replace(/[£$€]/g, '');
+    if (MathAnswer) {
+      try {
+        var n = MathAnswer.numericValue(s);
+        if (Number.isFinite(n)) return String(n);
+      } catch (e) {}
+    }
+    if (/^-?\d+(?:\.\d+)?$/.test(s)) return String(Number(s));
+    if (/^-?\d+\/\d+$/.test(s)) { var p = s.split('/'); if (Number(p[1])) return String(Number(p[0]) / Number(p[1])); }
+    return s.replace(/[.,;:!?"'()\[\]{}]/g, '');
+  }
+  function exampleFinalAnswer(ex) {
+    var text = String(ex || '').replace(/\r?\n/g, ' ').trim();
+    if (!text) return '';
+    var sentences = text.split(/(?<=[.!?])\s+/).filter(Boolean);
+    var tail = sentences.length ? sentences[sentences.length - 1] : text;
+    var m = tail.match(/(?:=|→|⇒|\b(?:is|are|gives?|giving|answer is|simplify:|sum is|equals?)\b)\s*([^=]+)$/i);
+    var part = m ? m[1] : tail;
+    part = String(part).replace(/[.!?]+$/g, '').trim();
+    if (/\s/.test(part) && !MathAnswer) return canonicalMathText(part);
+    return canonicalMathText(part);
+  }
+  function questionExpectedText(q) {
+    if (!q) return '';
+    if (q.type === 'choice') return (q.options || [])[q.answer] || '';
+    if (q.type === 'written') return '';
+    if (q.type === 'numeric') return q.display != null && String(q.display).trim() ? String(q.display) : String(q.answer);
+    return (q.accept && q.accept[0]) || '';
+  }
+  function fadeMathExample(ex) {
+    var t = String(ex == null ? '' : ex);
+    if (!t.trim()) return t;
+    var cut = Math.max(t.lastIndexOf('='), t.lastIndexOf('→'), t.lastIndexOf('⇒'));
+    if (cut >= 0) return t.slice(0, cut + 1).replace(/\s+$/, '') + ' ?';
+    var m = /(\b(?:is|are|gives?|giving|equals?|answer is|simplify:|sum is)\s+)([^.?!]+)([.!?]?\s*)$/i.exec(t);
+    if (m) return t.slice(0, m.index) + m[1] + '?' + (m[3] || '');
+    return t.replace(/[^.?!]+([.?!]?\s*)$/, '?$1');
+  }
+  function avoidExampleAnswerRepeats(steps, finalQuestion) {
+    // Round 19: for maths/FSMQ a worked example must not show the answer to
+    // the question that follows it. If it does, fade the last line to "?" so
+    // the learner must complete the reasoning instead of copying the answer.
+    (steps || []).forEach(function (st) {
+      if (!st || !st.question) return;
+      var ans = canonicalMathText(questionExpectedText(st.question));
+      if (!ans || !st.example) return;
+      if (exampleFinalAnswer(st.example) === ans) st.example = fadeMathExample(st.example);
+    });
+    if (finalQuestion) finalQuestion.hard = true;
+  }
   function parseNumber(raw) {
     if (raw == null) return null;
     let s = String(raw).trim().toLowerCase();
@@ -184,9 +241,25 @@
     // Fraction: "5/7", "-3/4"
     m = /^(-?\d+)\s*\/\s*(\d+)/.exec(s);
     if (m) { const d = Number(m[2]); if (d) return Number(m[1]) / d; }
+    // Standard-form unit answers such as "6 10^7" or "18.06 ×10²³" mean the
+    // coefficient in units of 10^n, so read the leading coefficient first.
+    const stdUnit = /^(-?\d+(?:\.\d+)?)\s*(?:×|x|\*)\s*10\s*(?:\^|²|³)/.exec(s);
+    if (stdUnit) return Number(stdUnit[1]);
+    // Round 19: LaTeX / symbolic numeric forms such as 3\sqrt{2}, \frac{5}{6}, 2^3.
+    // Try these before the leading-number fallback, otherwise "3\sqrt{2}" would read as 3.
+    if (MathAnswer && (/\\|√|π|÷|×/.test(s) || (/\^/.test(s) && !/\s/.test(s)))) {
+      const mv = MathAnswer.numericValue(String(raw == null ? '' : raw));
+      if (Number.isFinite(mv)) return mv;
+    }
     // Decimal / integer, optional trailing unit or words
     m = /^(-?\d+(?:\.\d+)?(?:e[+-]?\d+)?)/.exec(s);
     if (m) return Number(m[1]);
+    if (MathAnswer) {
+      const v = MathAnswer.numericValue(String(raw == null ? '' : raw));
+      if (Number.isFinite(v)) return v;
+      const worded = String(raw == null ? '' : raw).match(/-?\d+(?:\.\d+)?[^.;,]*$/);
+      if (worded) { const v2 = MathAnswer.numericValue(worded[0]); if (Number.isFinite(v2)) return v2; }
+    }
     return null;
   }
   function displayAnswer(q) {
@@ -420,7 +493,7 @@
   }
   function targetQuestionsFor(lesson) {
     var n = Math.round(Number(lesson && lesson.minQuestions));
-    if (lesson && (lesson.proofTrack || lesson.sourceOnly) && Number.isFinite(n) && n >= 1) return Math.min(40, n);
+    if (lesson && (lesson.proofTrack || lesson.sourceOnly || lesson.mathsCourse || lesson.category === 'fsmq') && Number.isFinite(n) && n >= 1) return Math.min(40, n);
     if (Number.isFinite(n) && n >= MIN_NORMAL_QUESTIONS) return Math.min(40, n);
     return isDrillLesson(lesson) ? MIN_DRILL_QUESTIONS : MIN_NORMAL_QUESTIONS;
   }
@@ -495,15 +568,26 @@
     const l = raw || {};
     const proofTrack = l.proofTrack === true;
     const sourceOnly = l.sourceOnly === true;
+    const maths = isMathsLesson(l);
+    const courseMaths = l.mathsCourse === true || l.category === 'fsmq';
+    const noPadMaths = maths && courseMaths;
     const proofBaseCount = (Array.isArray(l.steps) ? l.steps.length : 0) + 1;
-    const targetQuestions = (proofTrack || sourceOnly) ? Math.max(1, Math.min(40, proofBaseCount)) : minQuestionsFor(l);
     const baseSteps = (Array.isArray(l.steps) ? l.steps : []).map(normalizeStep).filter(function (s) { return s && s.question; }).slice(0, 40);
     const baseFinal = normalizeQuestion(l.finalCheck || l.finalQuestion || (baseSteps.length ? baseSteps[baseSteps.length - 1].question : null), 'final check');
+    const targetQuestions = (proofTrack || sourceOnly) ? Math.max(1, Math.min(40, proofBaseCount)) : (noPadMaths ? Math.max(1, Math.min(40, baseSteps.length + 1)) : minQuestionsFor(l));
     const expanded = baseSteps.length
-      ? ((proofTrack || sourceOnly) ? { steps: baseSteps, finalCheck: baseFinal } : expandLessonSteps({ id: str(l.id, 80) || '', title: str(l.title, 160) || '', summary: str(l.summary, 600) || '', practicePrefix: str(l.practicePrefix, 140) || '' }, baseSteps, baseFinal, targetQuestions))
+      ? ((proofTrack || sourceOnly || noPadMaths) ? { steps: baseSteps, finalCheck: baseFinal } : expandLessonSteps({ id: str(l.id, 80) || '', title: str(l.title, 160) || '', summary: str(l.summary, 600) || '', practicePrefix: str(l.practicePrefix, 140) || '' }, baseSteps, baseFinal, targetQuestions))
       : { steps: baseSteps, finalCheck: baseFinal };
     const steps = expanded.steps;
     const finalCheck = expanded.finalCheck;
+    if (maths) {
+      avoidExampleAnswerRepeats(steps, finalCheck);
+      for (let mi = Math.max(0, steps.length - 2); mi < steps.length; mi++) {
+        steps[mi].hard = true;
+        if (steps[mi].question) steps[mi].question.hard = true;
+      }
+      if (steps.length) { steps[steps.length - 1].hard = true; if (steps[steps.length - 1].question) steps[steps.length - 1].question.hard = true; }
+    }
     const level = normLevel(l.level);
     const source = ['teacher', 'pack', 'generated', 'imported'].includes(l.source) ? l.source : (o.source || 'builtin');
     let keywords = (Array.isArray(l.keywords) ? l.keywords : String(l.keywords || '').split(/[,;\n]+/)).map(function (k) { return str(k, 80).toLowerCase(); }).filter(Boolean);
@@ -521,7 +605,7 @@
       summary: str(l.summary, 600),
       estimatedMin: proofTrack ? Math.max(45, Math.min(120, Math.round(Number(l.estimatedMin) || 90))) : sourceOnly ? Math.max(20, Math.min(30, Math.round(Number(l.estimatedMin) || 20))) : Math.max(20, Math.min(30, Math.round(Number(l.estimatedMin) || (targetQuestions >= MIN_DRILL_QUESTIONS ? 30 : 20)))),
       minQuestions: targetQuestions,
-      drill: (proofTrack || sourceOnly) ? false : isDrillLesson(l),
+      drill: (proofTrack || sourceOnly || noPadMaths) ? false : isDrillLesson(l),
       source: source,
       generator: str(l.generator, 80),
       accuracyNote: str(l.accuracyNote, 600),
@@ -568,9 +652,9 @@
       lesson.practicalLabel = str(l.practicalLabel || (l.practical ? 'Core practical' : ''), 80);
     }
     if (typeof l.rich === 'boolean') lesson.rich = l.rich;
-    if (typeof l.mathsCourse === 'boolean') {
-      lesson.mathsCourse = l.mathsCourse;
-      if (l.mathsCourse) {
+    if (typeof l.mathsCourse === 'boolean' || courseMaths) {
+      lesson.mathsCourse = courseMaths;
+      if (lesson.mathsCourse) {
         lesson.examBoard = str(l.examBoard || '', 80);
         lesson.qualification = str(l.qualification || '', 120);
         lesson.mathsTier = str(l.mathsTier || '', 40);
@@ -948,7 +1032,9 @@
     if (q.type === 'typed') {
       const given = stripPunctTight(answer);
       if (!given) return { correct: false, result: { correct: false, given: answer, expected: q.accept[0], summary: 'Type an answer first.', why: q.why, reteach: q.reteach } };
-      const ok = q.accept.some(function (a) { return stripPunctTight(a) === given; }) || q.accept.some(function (a) { const n = normalizeText(a); return n && normalizeText(answer) === n; });
+      const ok = q.accept.some(function (a) { return stripPunctTight(a) === given; }) ||
+        q.accept.some(function (a) { const n = normalizeText(a); return n && normalizeText(answer) === n; }) ||
+        !!(MathAnswer && q.accept.some(function (a) { try { return MathAnswer.equivalent(answer, a); } catch (e) { return false; } }));
       const near = !ok && q.accept.some(function (a) { const x = stripPunctTight(a); return x.length >= 5 && Math.abs(x.length - given.length) <= 1 && lev(x, given) <= 1; });
       return { correct: ok, nearMiss: near, result: { correct: ok, nearMiss: near, given: answer, expected: q.accept[0], why: q.why, reteach: q.reteach } };
     }
@@ -957,7 +1043,24 @@
     const words = wordCount(answer);
     if (!text) return { correct: false, result: { correct: false, given: answer, expected: q.model, summary: 'Write an answer first.', why: q.why, reteach: q.reteach, pointsHit: [], pointsTotal: q.keyPoints.length } };
     const asserted = keyPointsAsserted(answer, q.keyPoints);
-    const hit = asserted.hit; const missed = asserted.missed;
+    const hit = asserted.hit.slice(); const missed = asserted.missed.slice();
+    if (MathAnswer) {
+      (q.keyPoints || []).forEach(function (k) {
+        if (hit.indexOf(k.label) >= 0) return;
+        let eq = false;
+        (k.any || []).some(function (a) {
+          let hitEq = false;
+          try { hitEq = MathAnswer.equivalent(answer, a); } catch (e) { hitEq = false; }
+          if (!hitEq) {
+            const wordsAnswer = MathAnswer.normalizeWords(answer);
+            const wordsA = MathAnswer.normalizeWords(a);
+            if (wordsAnswer && wordsA && wordsAnswer.toLowerCase().replace(/\s+/g, '') === wordsA.toLowerCase().replace(/\s+/g, '')) hitEq = true;
+          }
+          return hitEq;
+        }) && (eq = true);
+        if (eq) { hit.push(k.label); const mi = missed.indexOf(k.label); if (mi >= 0) missed.splice(mi, 1); }
+      });
+    }
     const needed = Math.max(1, q.minPoints || 1);
     const ok = hit.length >= needed && words >= 3;
     return {
@@ -1047,7 +1150,7 @@
       session.tries = 0;
       session.lastReminder = '';
       recordQuestionOutcome(session, isFinal ? 'final-' + (session.cycle || 0) : 'step-' + session.stepIndex, !!(firstTry && marked.correct), originalQ || q, (marked.result && marked.result.pointsMissed) || [], isFinal, session.stepIndex);
-      const skipAhead = firstTry && !isFinal && session.stepIndex + 1 < effectiveSteps(lesson, session).length;
+      const skipAhead = firstTry && !isFinal && !isMathsLesson(lesson) && session.stepIndex + 1 < effectiveSteps(lesson, session).length;
       session.lastFeedback = {
         correct: true, revealed: false, attempt: attemptNo, firstTry: firstTry, why: q.why, expected: marked.result.expected,
         pointsHit: marked.result.pointsHit || [], pointsMissed: marked.result.pointsMissed || [], pointsTotal: marked.result.pointsTotal || 0, pointsNeeded: marked.result.pointsNeeded || 0,
@@ -1163,7 +1266,7 @@
           }
         } else if (session.stepIndex + 1 < stepsNow.length) {
           session.stepIndex += 1;
-          if (fb.correct && fb.firstTry) { session.stage = 'question'; session.skippedSteps = (session.skippedSteps || 0) + 1; }
+          if (fb.correct && fb.firstTry && !isMathsLesson(lesson)) { session.stage = 'question'; session.skippedSteps = (session.skippedSteps || 0) + 1; }
           else session.stage = 'teach';
         } else {
           session.stage = 'recap';
@@ -1329,7 +1432,7 @@
     normalizeQuestion: normalizeQuestion, normalizeStep: normalizeStep, cleanLesson: cleanLesson, hashLesson: hashLesson,
     resolveTopic: resolveTopic, searchLessons: searchLessons, scoreLesson: scoreLesson, levelFromQuery: levelFromQuery, customLessonsFromState: customLessonsFromState, allAvailableLessons: allAvailableLessons,
     MIN_NORMAL_QUESTIONS: MIN_NORMAL_QUESTIONS, MIN_DRILL_QUESTIONS: MIN_DRILL_QUESTIONS, MASTERY_OVERALL: MASTERY_OVERALL, MASTERY_STREAK: MASTERY_STREAK,
-    isDrillLesson: isDrillLesson, minQuestionsFor: minQuestionsFor, targetQuestionsFor: targetQuestionsFor, masteryStatus: masteryStatus,
+    isDrillLesson: isDrillLesson, isMathsLesson: isMathsLesson, minQuestionsFor: minQuestionsFor, targetQuestionsFor: targetQuestionsFor, masteryStatus: masteryStatus,
     effectiveSteps: effectiveSteps, finalQuestionFor: finalQuestionFor, lessonForSession: lessonForSession, progressInfo: progressInfo, questionHard: questionHard,
     totalSteps: totalSteps, baseTotalSteps: baseTotalSteps, pastPaperCount: pastPaperCount, pathProgress: pathProgress, currentStepNumber: currentStepNumber, stepLabelFor: stepLabelFor, currentQuestion: currentQuestion, currentStep: currentStep,
     ensurePastPaper: ensurePastPaper, pastPaperSummary: pastPaperSummary, pastPaperView: pastPaperView, cleanPastPaperRecord: cleanPastPaperRecord,

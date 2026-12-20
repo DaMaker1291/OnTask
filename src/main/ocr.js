@@ -9,7 +9,10 @@ const fs = require('fs');
 const path = require('path');
 
 const ENGINE = 'tesseract.js 7.0.0 (LSTM) + eng.traineddata (tessdata_best)';
+const STROKE_ENGINE = 'OnTask pen-stroke maths reader (Round 19)';
 const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
+let MathStrokes = null;
+try { MathStrokes = require('../core/math-strokes'); } catch (e) { MathStrokes = null; }
 
 function vendorRoot() {
   const plain = path.resolve(__dirname, '..', '..', 'vendor', 'ocr');
@@ -46,10 +49,34 @@ async function createReader(options) {
     } catch (e) {}
   }
   let closed = false;
-  async function recognize(image, recOpts) {
+  async function recognize(input, recOpts) {
     if (closed) throw new Error('The handwriting reader is closed.');
     const ro = recOpts || {};
-    const raw = String(image == null ? '' : image);
+    const opts = (input && typeof input === 'object') ? input : { image: input };
+    const strokes = Array.isArray(opts.strokes) ? opts.strokes : [];
+    const mathsMode = opts.maths !== false;
+    if (strokes.length && mathsMode && MathStrokes) {
+      const startedAt = Date.now();
+      const sr = MathStrokes.recognize(strokes, opts);
+      if (sr.ok && sr.text) {
+        return {
+          ok: true, text: sr.text, confidence: sr.confidence, engine: STROKE_ENGINE, engineKind: 'pen-strokes',
+          maths: true, unsure: false, readBy: 'pen-strokes', strokes: strokes.length,
+          note: 'Read from the real pen strokes (not a flattened image). Check the answer before marking.', ms: Date.now() - startedAt
+        };
+      }
+      // Do not let Tesseract guess maths after the stroke reader says it is unsure.
+      return {
+        ok: false, unsure: true, text: '', confidence: Math.max(0, Math.min(100, Number(sr.confidence) || 0)),
+        engine: STROKE_ENGINE, engineKind: 'pen-strokes', maths: true, readBy: 'pen-strokes',
+        reason: sr.reason || 'I am not sure I read all of your marks. Please write it again clearly, or type the answer in the maths box.',
+        error: '', strokes: strokes.length, ms: Date.now() - startedAt
+      };
+    }
+    const raw = String(opts.image == null ? '' : opts.image);
+    if (!raw) {
+      return { ok: false, unsure: true, text: '', confidence: 0, engine: ENGINE, reason: 'No whiteboard image or pen strokes were received.', error: 'No whiteboard image or pen strokes were received.', ms: 0 };
+    }
     const m = raw.match(/^data:image\/png;base64,([A-Za-z0-9+/=\s]+)$/);
     if (!m) throw new Error('The whiteboard image is not a PNG.');
     const buf = Buffer.from(m[1].replace(/\s+/g, ''), 'base64');
@@ -59,9 +86,17 @@ async function createReader(options) {
     const res = await (ro.raw ? worker.recognize(buf) : worker.recognize(buf));
     const data = (res && res.data) || {};
     const text = String(data.text == null ? '' : data.text).replace(/\r\n/g, '\n').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim().slice(0, 8000);
+    const conf = Math.max(0, Math.min(100, Number(data.confidence) || 0));
+    if (!text) {
+      return {
+        ok: false, unsure: true, text: '', confidence: conf, engine: ENGINE, engineKind: 'tesseract',
+        maths: false, readBy: 'tesseract', reason: 'I am not sure I read any words in that handwriting. Write it again clearly, or type the answer.',
+        ms: Date.now() - started
+      };
+    }
     return {
-      ok: true, text: text, confidence: Math.max(0, Math.min(100, Number(data.confidence) || 0)),
-      engine: ENGINE, vendor: 'vendor/ocr', ms: Date.now() - started
+      ok: true, text: text, confidence: conf, engine: ENGINE, engineKind: 'tesseract', maths: false, unsure: false,
+      readBy: 'tesseract', vendor: 'vendor/ocr', ms: Date.now() - started
     };
   }
   async function close() {
@@ -79,12 +114,30 @@ async function getShared() {
 }
 /* One OCR job at a time so the worker is never asked to run two images at once. */
 function recognize(image, options) {
+  const input = image;
+  if (input && typeof input === 'object' && Array.isArray(input.strokes) && input.strokes.length && input.maths !== false && MathStrokes) {
+    const startedAt = Date.now();
+    const sr = MathStrokes.recognize(input.strokes, options || {});
+    if (sr.ok && sr.text) {
+      return Promise.resolve({
+        ok: true, text: sr.text, confidence: sr.confidence, engine: STROKE_ENGINE, engineKind: 'pen-strokes',
+        maths: true, unsure: false, readBy: 'pen-strokes', strokes: input.strokes.length,
+        note: 'Read from the real pen strokes (not a flattened image). Check the answer before marking.', ms: Date.now() - startedAt
+      });
+    }
+    return Promise.resolve({
+      ok: false, unsure: true, text: '', confidence: Math.max(0, Math.min(100, Number(sr.confidence) || 0)),
+      engine: STROKE_ENGINE, engineKind: 'pen-strokes', maths: true, readBy: 'pen-strokes',
+      reason: sr.reason || 'I am not sure I read all of your marks. Please write it again clearly, or type the answer in the maths box.',
+      error: '', strokes: input.strokes.length, ms: Date.now() - startedAt
+    });
+  }
   const job = queue.then(async () => {
     try {
       const reader = await getShared();
       return await reader.recognize(image, options);
     } catch (err) {
-      return { ok: false, text: '', confidence: 0, engine: ENGINE, error: String((err && err.message) || err || 'Could not read handwriting.'), ms: 0 };
+      return { ok: false, unsure: true, text: '', confidence: 0, engine: ENGINE, error: String((err && err.message) || err || 'Could not read handwriting.'), reason: String((err && err.message) || err || 'Could not read handwriting.'), ms: 0 };
     }
   });
   queue = job.then(() => {}, () => {});
@@ -95,4 +148,4 @@ async function closeShared() {
   const p = sharedPromise; sharedPromise = null;
   try { const r = await p; await r.close(); } catch (e) {}
 }
-module.exports = { recognize: recognize, closeShared: closeShared, createReader: createReader, ENGINE: ENGINE, vendorRoot: vendorRoot };
+module.exports = { recognize: recognize, closeShared: closeShared, createReader: createReader, ENGINE: ENGINE, STROKE_ENGINE: STROKE_ENGINE, vendorRoot: vendorRoot };

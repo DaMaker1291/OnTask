@@ -61,6 +61,9 @@ test('built-in bank has real lessons across at least 15 subjects and 7 subject g
     if (l.proofTrack) {
       assert.ok(l.minQuestions >= 4 && l.steps.length + 1 >= l.minQuestions, l.id + ' proof session should have 4 written questions');
       assert.ok(l.estimatedMin >= 45 && l.estimatedMin <= 120, l.id + ' proof session should expect 45 to 120 minutes');
+    } else if (l.category === 'fsmq' || l.mathsCourse) {
+      assert.ok(l.minQuestions >= 4 && l.steps.length + 1 === l.minQuestions, l.id + ' maths/FSMQ mastery session must not pad: target = steps + final');
+      assert.ok(l.estimatedMin >= 20 && l.estimatedMin <= 30, l.id + ' should expect 20 to 30 minutes');
     } else if (l.sourceOnly) {
       assert.ok(l.minQuestions >= 4 && l.minQuestions <= 6 && l.steps.length + 1 === l.minQuestions, l.id + ' sourced session should have 4 to 6 real questions');
       assert.ok(l.estimatedMin >= 20 && l.estimatedMin <= 30, l.id + ' sourced session should expect 20 to 30 minutes');

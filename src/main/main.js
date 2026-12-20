@@ -263,11 +263,15 @@ function registerIpc() {
       if (method === 'getSnapshot') return { ok: true, value: service.getSnapshot() };
       if (method === 'whiteboardInfo') {
         if (!wbServer) throw new Error('The local whiteboard is not ready yet.');
-        return { ok: true, value: { url: wbServer.url, lanUrls: wbServer.lanUrls, urls: wbServer.urls } };
+        return { ok: true, value: { url: wbServer.url, lanUrls: wbServer.lanUrls, urls: wbServer.urls, port: wbServer.port, host: wbServer.host, reachable: wbServer.lanUrls.length > 0 } };
       }
       if (method === 'readWhiteboard') {
         const payload = a[0] || {};
-        const result = await ocr.recognize(payload.image);
+        const result = await ocr.recognize({
+          image: payload.image,
+          strokes: Array.isArray(payload.strokes) ? payload.strokes : [],
+          maths: payload.maths !== false
+        });
         return { ok: true, value: result };
       }
       if (method === 'sendInkFreebuff') {
@@ -402,6 +406,7 @@ app.whenReady().then(() => {
     try {
       wbServer = await whiteboardServer.start({
         port: process.env.ONTASK_WHITEBOARD_PORT ? Number(process.env.ONTASK_WHITEBOARD_PORT) : 0,
+        host: '0.0.0.0',
         onSubmit: (payload) => { if (win && !win.isDestroyed()) win.webContents.send('ontask:whiteboard', payload); }
       });
       if (wbServer) console.log('[ontask] local whiteboard on port ' + wbServer.port);

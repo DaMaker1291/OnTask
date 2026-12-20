@@ -120,17 +120,17 @@ test('FSMQ course: at least 100 lessons, all 62 OCR 6993 statements across 7 sec
   fsmq.forEach(function (l) { assert.ok(Bank.getLesson(l.id), 'bank returns ' + l.id); });
 });
 
-test('every FSMQ lesson is a full mastery session: teaching, worked examples, 20 mixed questions, harder tail and marking', () => {
+test('every FSMQ lesson is a mastery session: teaching, worked examples, 10 progressive questions, harder tail and marking', () => {
   let count = 0;
   fsmq.forEach(function (l) {
     count++;
-    assert.equal(l.minQuestions, 20, l.id + ' minQuestions 20');
-    assert.equal(l.drill, true, l.id + ' drill flag');
+    assert.equal(l.minQuestions, 10, l.id + ' minQuestions 10');
+    assert.equal(l.drill, false, l.id + ' drill flag');
     assert.ok(l.estimatedMin >= 20 && l.estimatedMin <= 30, l.id + ' estimated 20-30 min');
-    assert.ok(Array.isArray(l.steps) && l.steps.length === 19, l.id + ' has 19 teaching/question steps');
+    assert.ok(Array.isArray(l.steps) && l.steps.length === 9, l.id + ' has 9 teaching/question steps');
     assert.ok(l.finalCheck, l.id + ' has a final check');
     const qs = l.steps.map(function (s) { return s.question; }).concat([l.finalCheck]);
-    assert.equal(qs.length, 20, l.id + ' has exactly 20 questions');
+    assert.equal(qs.length, 10, l.id + ' has exactly 10 questions');
     const types = new Set(qs.map(function (q) { return q.type; }));
     ['typed', 'choice', 'numeric', 'written'].forEach(function (t) { assert.ok(types.has(t), l.id + ' needs a ' + t + ' question'); });
     l.steps.forEach(function (s) {
@@ -139,7 +139,7 @@ test('every FSMQ lesson is a full mastery session: teaching, worked examples, 20
       assert.ok(s.example && s.example.length > 20, l.id + ' step needs a worked example');
     });
     assert.ok(qs.slice(-3).every(function (q) { return q.hard === true; }), l.id + ' last 3 questions must be harder');
-    assert.equal(new Set(qs.map(function (q) { return q.prompt; })).size, 20, l.id + ' has 20 distinct prompts');
+    assert.equal(new Set(qs.map(function (q) { return q.prompt; })).size, 10, l.id + ' has 10 distinct prompts');
     assert.ok(l.recap && l.recap.points.length >= 2, l.id + ' needs a recap');
     assert.equal(l.glossary.length, 4, l.id + ' needs 4 key terms');
     qs.forEach(function (q, i) {
@@ -182,21 +182,21 @@ test('FSMQ metadata survives cleaning and reaches the engine lesson map and live
   assert.equal(v.difficultyLabel, 'Core');
   assert.equal(v.beyond, true);
   assert.match(v.beyondNote, /Beyond 6993/);
-  assert.equal(v.questionTotal, 20, 'FSMQ lesson opens a 20-question mastery session');
+  assert.equal(v.questionTotal, 10, 'FSMQ lesson opens a 10-question mastery session');
 });
 
-test('FSMQ mastery sessions: all right finishes at 20; misses add new questions until 80% and last 3 right', () => {
+test('FSMQ mastery sessions: all right finishes at 10; misses add new questions until 80% and last 3 right', () => {
   // All right: 20 questions, no extension.
   let e = freshEngine();
   const p = play(e, 'fsmq-differentiate-powers', NOW, {});
   assert.ok(p.record, 'FSMQ lesson should finish');
   assert.equal(p.record.completed, true);
-  assert.equal(p.record.totalQuestions, 20, 'FSMQ lesson finishes at 20 of 20');
-  assert.equal(p.record.firstTryCorrect, 20);
+  assert.equal(p.record.totalQuestions, 10, 'FSMQ lesson finishes at 10 of 10');
+  assert.equal(p.record.firstTryCorrect, 10);
   assert.equal(p.record.mastery.percent, 100);
   assert.equal(p.record.mastery.last3Correct, true);
   assert.equal(p.record.mastery.met, true);
-  assert.equal(p.seenExt.length, 0, 'no extra questions when mastery is met at 20');
+  assert.equal(p.seenExt.length, 0, 'no extra questions when mastery is met at 10');
 
   // Wrong answers on early steps: extra questions on missed points until mastery.
   e = freshEngine();
@@ -205,7 +205,7 @@ test('FSMQ mastery sessions: all right finishes at 20; misses add new questions 
   const m = play(e, missed.id, NOW, { wrongKeys: ['s0', 's1', 's2', 's3', 's4'] });
   assert.ok(m.record, 'FSMQ trig lesson should finish after mastery');
   assert.equal(m.record.completed, true);
-  assert.ok(m.record.totalQuestions > 20, 'below 80% must add new questions beyond 20');
+  assert.ok(m.record.totalQuestions > 10, 'below 80% must add new questions beyond 10');
   assert.ok(m.seenExt.length >= 1, 'new questions are added on missed points');
   assert.ok(m.record.mastery.percent >= 80, 'mastery needs at least 80%, got ' + m.record.mastery.percent);
   assert.equal(m.record.mastery.last3Correct, true);
@@ -217,7 +217,7 @@ test('FSMQ mastery sessions: all right finishes at 20; misses add new questions 
   const s = play(e, 'fsmq-exponential-graph', NOW, { wrongKeys: ['f0'] });
   assert.ok(s.record, 'FSMQ exponential lesson should finish after mastery');
   assert.equal(s.record.completed, true);
-  assert.ok(s.record.totalQuestions > 20, 'wrong final check forces extra questions even above 80%');
+  assert.ok(s.record.totalQuestions > 10, 'wrong final check forces extra questions even above 80%');
   assert.equal(s.record.mastery.last3Correct, true);
   assert.equal(s.record.mastery.met, true);
   assert.ok(s.seenExt.length >= 3, 'new final check plus new questions on missed points');
@@ -269,5 +269,5 @@ test('planner and topic checklists include all seven FSMQ sections and planned b
   assert.match(v.specPoint, /^(AL|EN|CG|PT|CA|NM|EL)\d+$/);
   assert.ok(['Foundation', 'Core', 'Stretch'].includes(v.difficulty));
   assert.equal(v.levelLabel, 'FSMQ Level 3');
-  assert.equal(v.questionTotal, 20, 'planner FSMQ block opens a 20-question mastery session');
+  assert.equal(v.questionTotal, 10, 'planner FSMQ block opens a 10-question mastery session');
 });

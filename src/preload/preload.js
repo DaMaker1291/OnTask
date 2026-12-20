@@ -48,8 +48,10 @@ api.copyInk = async (payload) => {
   if (!res || !res.ok) throw new Error((res && res.error) || 'Could not copy the ink.');
   return res.value;
 };
-api.readWhiteboard = async (image) => {
-  const res = await ipcRenderer.invoke('ontask:call', 'readWhiteboard', [{ image: String(image || '') }]);
+api.readWhiteboard = async (image, options) => {
+  const opts = options && typeof options === 'object' ? options : {};
+  const payload = (image && typeof image === 'object') ? image : { image: String(image || ''), strokes: opts.strokes || [], maths: opts.maths !== false };
+  const res = await ipcRenderer.invoke('ontask:call', 'readWhiteboard', [payload]);
   if (!res || !res.ok) throw new Error((res && res.error) || 'Could not read the handwriting.');
   return res.value;
 };

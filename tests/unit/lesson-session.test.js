@@ -100,6 +100,18 @@ test('every built-in, olympiad, GCSE and Spanish lesson is a full session with m
       assert.ok(l.steps.every(function (s) { return s.title && s.teach && s.example; }), l.id + ' needs teaching and worked examples');
       continue;
     }
+    if (l.category === 'fsmq' || l.mathsCourse) {
+      // Round 19: maths/FSMQ lessons stop at mastery instead of padding.
+      assert.ok(min >= 4 && min <= 12, l.id + ' maths/FSMQ mastery session needs 4–12 questions, got ' + min);
+      assert.equal(qs.length, l.steps.length + 1, l.id + ' question count');
+      assert.equal(qs.length, min, l.id + ' maths/FSMQ session must not pad: target = steps + final');
+      assert.ok(l.estimatedMin >= 20 && l.estimatedMin <= 30, l.id + ' expected time should be 20 to 30 min, got ' + l.estimatedMin);
+      assert.ok(types.size >= 3, l.id + ' course lesson needs at least 3 question types');
+      assert.ok(qs.slice(-3).every(function (q) { return q.hard === true; }), l.id + ' last 3 questions should be harder');
+      assert.ok(l.steps.every(function (s) { return s.title && s.teach && s.example; }), l.id + ' needs teaching and worked examples');
+      normal++;
+      continue;
+    }
     assert.ok(min >= 12, l.id + ' needs at least 12 questions');
     assert.equal(qs.length, l.steps.length + 1, l.id + ' question count');
     assert.ok(qs.length >= min, l.id + ' has ' + qs.length + ' questions but needs at least ' + min);
@@ -111,7 +123,7 @@ test('every built-in, olympiad, GCSE and Spanish lesson is a full session with m
       assert.ok(min >= 20, l.id + ' is a vocabulary or grammar drill and needs 20 questions');
     }
     if (min >= 20) drills++; else normal++;
-    if (l.id.indexOf('spanish-course-') === 0 || l.id.indexOf('physics-course-') === 0 || l.id.indexOf('chemistry-course-') === 0 || l.id.indexOf('biology-course-') === 0 || l.id.indexOf('geography-course-') === 0 || l.id.indexOf('english-language-course-') === 0 || l.id.indexOf('english-literature-course-') === 0 || l.id.indexOf('fsmq-') === 0) {
+    if (l.id.indexOf('spanish-course-') === 0 || l.id.indexOf('physics-course-') === 0 || l.id.indexOf('chemistry-course-') === 0 || l.id.indexOf('biology-course-') === 0 || l.id.indexOf('geography-course-') === 0 || l.id.indexOf('english-language-course-') === 0 || l.id.indexOf('english-literature-course-') === 0) {
       assert.equal(qs.length, 20, l.id + ' course lesson must have exactly 20 questions');
       assert.equal(min, 20, l.id + ' course lesson minQuestions');
       assert.ok(types.size >= 3, l.id + ' course lesson needs at least 3 question types');

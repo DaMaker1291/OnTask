@@ -1,0 +1,428 @@
+/*
+ * OnTask maths answer reader (Round 19).
+ * Turns typed LaTeX or plain maths into a small expression tree, renders a
+ * numeric value, and checks whether two forms are mathematically equivalent.
+ * Examples: 3\sqrt{2} = sqrt(18), \frac{5}{6} = 5/6, x < -3 = -3 > x.
+ * Pure rules, no network, no sound.
+ */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.OnTaskMathAnswer = factory();
+})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+  'use strict';
+
+  const FUNCTIONS = { sqrt: 1, sin: 1, cos: 1, tan: 1, ln: 1, log: 1, abs: 1 };
+  const CONSTANTS = { pi: Math.PI };
+
+  function replaceScripts(s) {
+    const sup = { '⁰': '0', '¹': '1', '²': '2', '³': '3', '⁴': '4', '⁵': '5', '⁶': '6', '⁷': '7', '⁸': '8', '⁹': '9', '⁻': '-', '⁺': '+' };
+    return s.replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹⁻⁺]+/g, function (m) {
+      return '^(' + m.split('').map(function (c) { return sup[c] || c; }).join('') + ')';
+    });
+  }
+
+  function latexToPlain(raw) {
+    let s = String(raw == null ? '' : raw).trim();
+    s = s.replace(/\u2212/g, '-').replace(/[\u2013\u2014]/g, '-').replace(/×/g, '*').replace(/÷/g, '/');
+    s = s.replace(/≤/g, '<=').replace(/≥/g, '>=').replace(/≠/g, '!=').replace(/±/g, '+-');
+    s = s.replace(/π/g, 'pi').replace(/θ/g, 'theta').replace(/°/g, '');
+    s = replaceScripts(s);
+    s = s.replace(/\\left|\\right/g, '').replace(/\\(?:,|;|!|:|quad|qquad)/g, ' ').replace(/\\ /g, ' ');
+    // Innermost fractions and square roots first, so nested forms also work.
+    for (let pass = 0; pass < 8; pass++) {
+      const before = s;
+      s = s.replace(/\\frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g, '(($1)/($2))');
+      s = s.replace(/\\dfrac\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g, '(($1)/($2))');
+      s = s.replace(/\\sqrt\s*\{([^{}]*)\}/g, 'sqrt($1)');
+      s = s.replace(/\\text\s*\{([^{}]*)\}/g, '$1');
+      if (s === before) break;
+    }
+    s = s.replace(/\\sqrt\s*([0-9A-Za-z])/g, 'sqrt($1)');
+    s = s.replace(/√\s*\{([^{}]*)\}/g, 'sqrt($1)');
+    s = s.replace(/√/g, 'sqrt');
+    s = s.replace(/\\times/g, '*').replace(/\\cdot/g, '*').replace(/\\div/g, '/');
+    s = s.replace(/\\leq?/g, '<=').replace(/\\geq?/g, '>=').replace(/\\ne(?:q)?/g, '!=');
+    s = s.replace(/\\pm/g, '+-').replace(/\\mp/g, '-+').replace(/\\infty/g, 'Infinity');
+    s = s.replace(/\\pi/g, 'pi').replace(/\\theta/g, 'theta');
+    s = s.replace(/\\(?:degree|circ)/g, '');
+    s = s.replace(/\\(sin|cos|tan|log|ln|sqrt)/g, '$1');
+    s = s.replace(/\\[,;:!]/g, ' ');
+    s = s.replace(/\\([A-Za-z]+)/g, '$1');
+    s = s.replace(/\{/g, '(').replace(/\}/g, ')');
+    s = s.replace(/\*\*/g, '^');
+    return s.replace(/\s+/g, ' ').trim();
+  }
+
+  /* Turn written maths into plain text for mark-scheme key-point matching. */
+  function normalizeWords(raw) {
+    let s = latexToPlain(raw);
+    s = s.replace(/sqrt\s*\(([^()]*)\)/g, function (m, a) { return 'sqrt(' + a + ')'; });
+    s = s.replace(/sqrt\s*([0-9A-Za-z])/g, 'sqrt($1)');
+    // A conservative spelling of surd forms used by the mark schemes.
+    s = s.replace(/sqrt\s*\(([^()]*)\)/g, 'sqrt($1)');
+    return s;
+  }
+
+  function tokenize(plain) {
+    const out = [];
+    const re = /\s*(<=|>=|!=|==|[+\-*/^()<>=,]|Infinity|\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|\.\d+|[A-Za-z]+)/g;
+    let m;
+    while ((m = re.exec(plain))) {
+      const tok = m[1];
+      if (tok === ',') continue;
+      out.push(tok);
+    }
+    return out;
+  }
+
+  function parse(raw) {
+    const plain = latexToPlain(raw);
+    if (!plain) return null;
+    const tokens = tokenize(plain);
+    if (!tokens.length) return null;
+    let pos = 0;
+    function peek() { return tokens[pos]; }
+    function take() { return tokens[pos++]; }
+    function isNumber(tok) { return /^(?:\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|\.\d+|Infinity)$/.test(tok || ''); }
+    function isIdentifier(tok) { return /^[A-Za-z]+$/.test(tok || ''); }
+    function startsPrimary(tok) {
+      if (tok == null) return false;
+      return tok === '(' || isNumber(tok) || isIdentifier(tok);
+    }
+    function parseExpr() {
+      let node = parseTerm();
+      if (!node) return null;
+      while (peek() === '+' || peek() === '-') {
+        const op = take();
+        const rhs = parseTerm();
+        if (!rhs) return null;
+        node = { t: 'bin', op: op, a: node, b: rhs };
+      }
+      return node;
+    }
+    function parseTerm() {
+      let node = parseUnary();
+      if (!node) return null;
+      while (true) {
+        const tok = peek();
+        if (tok === '*' || tok === '/') {
+          const op = take();
+          const rhs = parseUnary();
+          if (!rhs) return null;
+          node = { t: 'bin', op: op, a: node, b: rhs };
+        } else if (startsPrimary(tok) && tok !== '(') {
+          // implicit multiplication: 3sqrt(2), 2pi, 3x
+          const rhs = parseUnary();
+          if (!rhs) return null;
+          node = { t: 'bin', op: '*', a: node, b: rhs };
+        } else if (tok === '(') {
+          // implicit multiplication before a bracket: 2(x+1)
+          const rhs = parseUnary();
+          if (!rhs) return null;
+          node = { t: 'bin', op: '*', a: node, b: rhs };
+        } else break;
+      }
+      return node;
+    }
+    function parseUnary() {
+      const tok = peek();
+      if (tok === '+' || tok === '-') {
+        take();
+        const node = parseUnary();
+        if (!node) return null;
+        return tok === '-' ? { t: 'neg', a: node } : node;
+      }
+      return parsePower();
+    }
+    function parsePower() {
+      const base = parsePrimary();
+      if (!base) return null;
+      if (peek() === '^') {
+        take();
+        const exp = parseUnary();
+        if (!exp) return null;
+        return { t: 'pow', a: base, b: exp };
+      }
+      return base;
+    }
+    function parsePrimary() {
+      const tok = peek();
+      if (tok == null) return null;
+      if (tok === '(') {
+        take();
+        const node = parseExpr();
+        if (peek() !== ')') return null;
+        take();
+        return node;
+      }
+      if (isNumber(tok)) { take(); return { t: 'num', v: Number(tok) }; }
+      if (isIdentifier(tok)) {
+        take();
+        const low = tok.toLowerCase();
+        if (FUNCTIONS[low]) {
+          let arg;
+          if (peek() === '(') {
+            take();
+            arg = parseExpr();
+            if (peek() !== ')') return null;
+            take();
+          } else {
+            arg = parseUnary();
+          }
+          if (!arg) return null;
+          return { t: 'fn', name: low, a: arg };
+        }
+        if (CONSTANTS[low] != null) return { t: 'num', v: CONSTANTS[low] };
+        // A run like xy means x times y; a known word like theta stays one name.
+        if (low.length > 1 && low !== 'theta') {
+          let node = { t: 'var', name: low.charAt(0).toLowerCase() };
+          for (let i = 1; i < low.length; i++) node = { t: 'bin', op: '*', a: node, b: { t: 'var', name: low.charAt(i).toLowerCase() } };
+          return node;
+        }
+        return { t: 'var', name: low };
+      }
+      return null;
+    }
+    const ast = parseExpr();
+    if (!ast || pos !== tokens.length) return null;
+    return { ast: ast, tokens: tokens };
+  }
+
+  function varsOf(ast, set) {
+    set = set || {};
+    if (!ast) return set;
+    if (ast.t === 'var') set[ast.name] = true;
+    else if (ast.t === 'bin') { varsOf(ast.a, set); varsOf(ast.b, set); }
+    else if (ast.t === 'neg') varsOf(ast.a, set);
+    else if (ast.t === 'pow') { varsOf(ast.a, set); varsOf(ast.b, set); }
+    else if (ast.t === 'fn') varsOf(ast.a, set);
+    return set;
+  }
+
+  function evalAst(ast, env) {
+    if (!ast) return NaN;
+    try {
+      if (ast.t === 'num') return ast.v;
+      if (ast.t === 'var') return env && Object.prototype.hasOwnProperty.call(env, ast.name) ? env[ast.name] : NaN;
+      if (ast.t === 'neg') return -evalAst(ast.a, env);
+      if (ast.t === 'bin') {
+        const a = evalAst(ast.a, env), b = evalAst(ast.b, env);
+        if (!Number.isFinite(a) || !Number.isFinite(b)) return NaN;
+        if (ast.op === '+') return a + b;
+        if (ast.op === '-') return a - b;
+        if (ast.op === '*') return a * b;
+        if (ast.op === '/') return b === 0 ? NaN : a / b;
+      }
+      if (ast.t === 'pow') {
+        const a = evalAst(ast.a, env), b = evalAst(ast.b, env);
+        if (!Number.isFinite(a) || !Number.isFinite(b)) return NaN;
+        const v = Math.pow(a, b);
+        return Number.isFinite(v) ? v : NaN;
+      }
+      if (ast.t === 'fn') {
+        const a = evalAst(ast.a, env);
+        if (!Number.isFinite(a)) return NaN;
+        if (ast.name === 'sqrt') return a < 0 ? NaN : Math.sqrt(a);
+        if (ast.name === 'sin') return Math.sin(a);
+        if (ast.name === 'cos') return Math.cos(a);
+        if (ast.name === 'tan') return Math.tan(a);
+        if (ast.name === 'ln') return a <= 0 ? NaN : Math.log(a);
+        if (ast.name === 'log') return a <= 0 ? NaN : Math.log10(a);
+        if (ast.name === 'abs') return Math.abs(a);
+      }
+      return NaN;
+    } catch (e) { return NaN; }
+  }
+
+  function close(a, b) {
+    if (!Number.isFinite(a) || !Number.isFinite(b)) return false;
+    return Math.abs(a - b) <= 1e-7 * Math.max(1, Math.abs(a), Math.abs(b));
+  }
+
+  function numericValue(raw) {
+    const p = typeof raw === 'string' || typeof raw === 'number' ? parse(raw) : raw;
+    if (!p || !p.ast) return NaN;
+    const vars = Object.keys(varsOf(p.ast, {}));
+    if (vars.length) return NaN;
+    return evalAst(p.ast, {});
+  }
+
+  function splitRelation(tokens) {
+    let depth = 0;
+    for (let i = 0; i < tokens.length; i++) {
+      const t = tokens[i];
+      if (t === '(') depth++;
+      else if (t === ')') depth--;
+      else if (depth === 0 && ['=', '==', '<', '>', '<=', '>=', '!='].includes(t)) {
+        return { left: tokens.slice(0, i), op: t === '==' ? '=' : t, right: tokens.slice(i + 1) };
+      }
+    }
+    return null;
+  }
+
+  function parseTokens(tokens) {
+    const text = tokens.join(' ');
+    return parse(text);
+  }
+
+  function compareExpressions(pa, pb) {
+    if (!pa || !pb || !pa.ast || !pb.ast) return false;
+    const va = varsOf(pa.ast, {}), vb = varsOf(pb.ast, {});
+    const names = Object.keys(Object.assign({}, va, vb)).sort();
+    if (!names.length) return close(evalAst(pa.ast, {}), evalAst(pb.ast, {}));
+    const samples = [0.37, 1.23, -2.1, 4.6, -0.8, 2.9, -3.7, 7.1];
+    let valid = 0;
+    for (let i = 0; i < samples.length; i++) {
+      const env = {};
+      names.forEach(function (n, j) { env[n] = samples[(i + j * 3) % samples.length]; });
+      const a = evalAst(pa.ast, env), b = evalAst(pb.ast, env);
+      if (!Number.isFinite(a) || !Number.isFinite(b)) continue;
+      valid++;
+      if (!close(a, b)) return false;
+    }
+    return valid >= Math.max(2, Math.min(4, samples.length - 2));
+  }
+
+  function diffAt(pa, pb, x, useLeftMinusRight) {
+    const env = { x: x, y: 0 };
+    if (useLeftMinusRight) return evalAst(pa.ast, env) - evalAst(pb.ast, env);
+    return evalAst(pb.ast, env) - evalAst(pa.ast, env);
+  }
+
+  function rootsOnGrid(fn) {
+    const roots = [];
+    const N = 1200;
+    let prevX = -50, prevY = fn(prevX);
+    for (let i = 1; i <= N; i++) {
+      const x = -50 + i * 100 / N;
+      const y = fn(x);
+      if (Number.isFinite(y) && Math.abs(y) < 1e-7) roots.push(x);
+      if (Number.isFinite(prevY) && Number.isFinite(y) && prevY * y < 0) {
+        let lo = prevX, hi = x, flo = prevY;
+        for (let k = 0; k < 60; k++) {
+          const mid = (lo + hi) / 2, fm = fn(mid);
+          if (!Number.isFinite(fm)) break;
+          if (flo * fm <= 0) hi = mid; else { lo = mid; flo = fm; }
+        }
+        roots.push((lo + hi) / 2);
+      }
+      prevX = x; prevY = y;
+    }
+    const uniq = [];
+    roots.forEach(function (r) { if (!uniq.some(function (u) { return Math.abs(u - r) < 1e-4; })) uniq.push(r); });
+    return uniq;
+  }
+
+  function equationEquivalent(pa, opA, pb, opB) {
+    const names = Object.keys(Object.assign({}, varsOf(pa.ast, {}), varsOf(pb.ast, {})));
+    if (!names.length) {
+      const a = evalAst(pa.ast, {}), b = evalAst(pb.ast, {});
+      if (!Number.isFinite(a) || !Number.isFinite(b)) return false;
+      if (opA === '=') return close(a, b);
+      return false;
+    }
+    if (names.length === 1 && names[0] === 'x') {
+      // An equation with a relation is compared by its solution set.
+      function fnFor(paX, pbX, flip) {
+        return function (x) {
+          const env = { x: x, y: 0 };
+          const a = evalAst(paX.ast, env), b = evalAst(pbX.ast, env);
+          if (!Number.isFinite(a) || !Number.isFinite(b)) return NaN;
+          return flip ? b - a : a - b;
+        };
+      }
+      const fA = fnFor(pa, pb, false), fB = fnFor(pa, pb, false);
+      // fA and fB are the same function for a single relation; compare roots of both sides.
+      const gA = function (x) { const env = { x: x }; const a = evalAst(pa.ast, env), b = evalAst(pb.ast, env); return (Number.isFinite(a) && Number.isFinite(b)) ? a - b : NaN; };
+      const gB = function (x) { const env = { x: x }; const a = evalAst(pb.ast, env), b = evalAst(pa.ast, env); return (Number.isFinite(a) && Number.isFinite(b)) ? a - b : NaN; };
+      // pa/pb are the two relations. Equation roots for left-right = 0.
+      const rootsA = rootsOnGrid(function (x) { return gA(x); });
+      const rootsB = rootsOnGrid(function (x) { return gB(x); });
+      if (rootsA.length === 0 && rootsB.length === 0) {
+        // Both could be identities. Check whether each difference is zero at sample points.
+        let idA = true, idB = true;
+        [0.3, 1.7, -2.2, 4.4].forEach(function (x) { if (!close(gA(x), 0)) idA = false; if (!close(gB(x), 0)) idB = false; });
+        return idA && idB;
+      }
+      if (rootsA.length !== rootsB.length) return false;
+      rootsA.sort(function (a, b) { return a - b; });
+      rootsB.sort(function (a, b) { return a - b; });
+      for (let i = 0; i < rootsA.length; i++) if (Math.abs(rootsA[i] - rootsB[i]) > 1e-3) return false;
+      return true;
+    }
+    return false;
+  }
+
+  function relationEquivalent(sa, sb) {
+    const pa = parseTokens(sa.left), pb = parseTokens(sa.right);
+    const qa = parseTokens(sb.left), qb = parseTokens(sb.right);
+    if (!pa || !pb || !qa || !qb) return false;
+    if (sa.op === '=' && sb.op === '=') {
+      // Compare both equations via roots when both have exactly one unknown x.
+      const va = varsOf(pa.ast, {}), vb = varsOf(pb.ast, {});
+      const ua = varsOf(qa.ast, {}), ub = varsOf(qb.ast, {});
+      const names = Object.keys(Object.assign({}, va, vb, ua, ub));
+      if (names.length === 1 && names[0] === 'x') {
+        const r1 = rootsOnGrid(function (x) { const a = evalAst(pa.ast, { x: x }), b = evalAst(pb.ast, { x: x }); return (Number.isFinite(a) && Number.isFinite(b)) ? a - b : NaN; });
+        const r2 = rootsOnGrid(function (x) { const a = evalAst(qa.ast, { x: x }), b = evalAst(qb.ast, { x: x }); return (Number.isFinite(a) && Number.isFinite(b)) ? a - b : NaN; });
+        if (!r1.length || !r2.length) {
+          // Try identities (for example 2(x+1)=2x+2).
+          let id1 = true, id2 = true;
+          [0.3, 1.7, -2.2, 4.4].forEach(function (x) {
+            const a1 = evalAst(pa.ast, { x: x }) - evalAst(pb.ast, { x: x });
+            const a2 = evalAst(qa.ast, { x: x }) - evalAst(qb.ast, { x: x });
+            if (!close(a1, 0)) id1 = false;
+            if (!close(a2, 0)) id2 = false;
+          });
+          return id1 && id2;
+        }
+        if (r1.length !== r2.length) return false;
+        r1.sort(function (a, b) { return a - b; }); r2.sort(function (a, b) { return a - b; });
+        for (let i = 0; i < r1.length; i++) if (Math.abs(r1[i] - r2[i]) > 1e-3) return false;
+        return true;
+      }
+      // Fall back to checking both sides after cross-moving for simple one-variable cases.
+      return compareExpressions(pa, qa) && compareExpressions(pb, qb);
+    }
+    // Inequalities (and not-equal): compare truth values on a grid in one variable.
+    const names = Object.keys(Object.assign({}, varsOf(pa.ast, {}), varsOf(pb.ast, {}), varsOf(qa.ast, {}), varsOf(qb.ast, {})));
+    if (names.length === 1 && names[0] === 'x') {
+      function truth(left, op, right, x) {
+        const a = evalAst(left.ast, { x: x }), b = evalAst(right.ast, { x: x });
+        if (!Number.isFinite(a) || !Number.isFinite(b)) return null;
+        if (op === '<') return a < b;
+        if (op === '>') return a > b;
+        if (op === '<=') return a <= b;
+        if (op === '>=') return a >= b;
+        if (op === '!=') return !close(a, b);
+        return false;
+      }
+      let compared = 0;
+      for (let i = 0; i <= 80; i++) {
+        const x = -20 + i * 0.5;
+        const t1 = truth(pa, sa.op, pb, x), t2 = truth(qa, sb.op, qb, x);
+        if (t1 == null || t2 == null) continue;
+        compared++;
+        if (t1 !== t2) return false;
+      }
+      return compared >= 30;
+    }
+    return false;
+  }
+
+  function equivalent(a, b) {
+    const sa = String(a == null ? '' : a).trim();
+    const sb = String(b == null ? '' : b).trim();
+    if (!sa || !sb) return false;
+    if (sa.toLowerCase().replace(/\s+/g, '') === sb.toLowerCase().replace(/\s+/g, '')) return true;
+    const ta = tokenize(latexToPlain(sa)), tb = tokenize(latexToPlain(sb));
+    const ra = splitRelation(ta), rb = splitRelation(tb);
+    if (!!ra !== !!rb) return false;
+    if (ra && rb) return relationEquivalent(ra, rb);
+    const pa = parse(sa), pb = parse(sb);
+    if (!pa || !pb) return false;
+    return compareExpressions(pa, pb);
+  }
+
+  return { latexToPlain: latexToPlain, normalizeWords: normalizeWords, parse: parse, numericValue: numericValue, equivalent: equivalent };
+});

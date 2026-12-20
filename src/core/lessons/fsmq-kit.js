@@ -51,6 +51,38 @@
     return DIFFICULTY[key] || '';
   }
 
+  function canonicalAnswer(x) {
+    var s = String(x == null ? '' : x).toLowerCase().replace(/[−–—]/g, '-').replace(/\s+/g, '').replace(/[£$€]/g, '');
+    s = s.replace(/^x=/, '').replace(/^y=/, '');
+    if (/^-?\d+(?:\.\d+)?$/.test(s)) return String(Number(s));
+    if (/^-?\d+\/\d+$/.test(s)) { var p = s.split('/'); if (Number(p[1])) return String(Number(p[0]) / Number(p[1])); }
+    return s.replace(/[.,;:!?"'()\[\]{}]/g, '');
+  }
+  function exampleFinalAnswer(ex) {
+    var text = String(ex || '').replace(/\r?\n/g, ' ').trim();
+    if (!text) return '';
+    var sentences = text.split(/(?<=[.!?])\s+/).filter(Boolean);
+    var tail = sentences.length ? sentences[sentences.length - 1] : text;
+    var m = tail.match(/(?:=|giving|gives|answer is|simplify:|sum is|equals?)\s*([^=]+)$/i);
+    var part = m ? m[1] : tail;
+    return canonicalAnswer(String(part).replace(/[.!?]+$/g, '').trim());
+  }
+  function answerForQuestion(q) {
+    if (!q) return '';
+    if (q.type === 'choice') return (q.options || [])[q.answer] || '';
+    if (q.type === 'written') return '';
+    if (q.type === 'numeric') return q.display != null && String(q.display).trim() ? String(q.display) : String(q.answer);
+    return (q.accept && q.accept[0]) || '';
+  }
+  function chooseExample(examples, idx, q) {
+    var ans = canonicalAnswer(answerForQuestion(q));
+    for (var k = 0; k < examples.length; k++) {
+      var ex = examples[(idx + k) % examples.length];
+      if (!ans || exampleFinalAnswer(ex) !== ans) return ex;
+    }
+    return examples[idx % examples.length];
+  }
+
   function buildLesson(spec, index, allTerms, allFactAnswers) {
     if (!spec || typeof spec !== 'object') throw new Error('FSMQ spec ' + index + ' is not an object');
     var id = 'fsmq-' + slugOf(spec.id);
@@ -184,14 +216,14 @@
     var tchoices = [];
     terms.forEach(function (t, i) { tchoices.push(termChoice(t, 0, i)); tchoices.push(termChoice(t, 1, i)); });
     var curated = [choiceFromSpec({ p: chArr[0], o: chOpts, answer: chAns, w: chArr[3], h: chArr[4] })];
-    var easySeq = [
-      ftyped[0], tchoices[0], fchoices[0], ftyped[1], tchoices[1], curated[0], ftyped[2], tchoices[2],
-      fchoices[1], ftyped[3], tchoices[3], tchoices[4], fchoices[2], tchoices[5], tchoices[6], fchoices[3], tchoices[7]
+    // Round 19: no padding. Ten unique questions that rise in difficulty.
+    var questions = [
+      ftyped[0], tchoices[0], fchoices[1], ftyped[2], tchoices[3], fchoices[3],
+      curated[0], numericFromSpec(calcs[0], 0), numericFromSpec(calcs[1], 1),
+      writtenFromSpec({ p: wrP, kp: kps, min: wrMin, model: model, w: wrWhy, h: wrHint })
     ];
-    var hard = [numericFromSpec(calcs[0], 0), numericFromSpec(calcs[1], 1), writtenFromSpec({ p: wrP, kp: kps, min: wrMin, model: model, w: wrWhy, h: wrHint })];
-    hard.forEach(function (q) { q.hard = true; });
-    var questions = easySeq.concat(hard);
-    if (questions.length !== 20) throw new Error(id + ' built ' + questions.length + ' questions');
+    questions.forEach(function (q, i) { q.hard = i >= 5; });
+    if (questions.length !== 10) throw new Error(id + ' built ' + questions.length + ' questions');
     var seenPrompt = {};
     questions.forEach(function (q) {
       if (!q.prompt || !String(q.prompt).trim()) throw new Error(id + ' has an empty prompt');
@@ -208,18 +240,18 @@
       out.hard = !!q.hard;
       return out;
     }
-    var steps = questions.slice(0, 19).map(function (q, i) {
-      var hard = i >= 17;
+    var steps = questions.slice(0, 9).map(function (q, i) {
+      var hard = i >= 5;
       q.hard = hard;
       return {
-        title: spec.title + ': ' + (hard ? 'harder practice ' + (i - 16) : 'practice ' + (i + 1)),
+        title: spec.title + ': ' + (hard ? 'exam practice ' + (i - 4) : 'learn ' + (i + 1)),
         teach: teach,
-        example: examples[i % examples.length],
+        example: chooseExample(examples, i, q),
         question: normalizeQuestion(q),
         hard: hard
       };
     });
-    var finalCheck = normalizeQuestion(questions[19]);
+    var finalCheck = normalizeQuestion(questions[9]);
     finalCheck.hard = true;
 
     var keywords = [];
@@ -246,8 +278,8 @@
       keywords: keywords,
       summary: summary,
       estimatedMin: 30,
-      minQuestions: 20,
-      drill: true,
+      minQuestions: 10,
+      drill: false,
       unit: spec.sec,
       unitTitle: 'OCR FSMQ Additional Maths 6993 · ' + info.title,
       section: spec.sec,

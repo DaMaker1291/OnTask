@@ -6,9 +6,9 @@
  * points, value and unit, proof rubric). No network, no sound.
  */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) module.exports = factory(require('./lesson'), require('./mock-papers'));
-  else root.OnTaskWhiteboard = factory(root.OnTaskLesson, root.OnTaskMockPapers);
-})(typeof globalThis !== 'undefined' ? globalThis : this, function (Lesson, MockPapers) {
+  if (typeof module === 'object' && module.exports) module.exports = factory(require('./lesson'), require('./mock-papers'), require('./math-answer'));
+  else root.OnTaskWhiteboard = factory(root.OnTaskLesson, root.OnTaskMockPapers, root.OnTaskMathAnswer);
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (Lesson, MockPapers, MathAnswer) {
   'use strict';
 
   const OCR_ENGINE = 'tesseract.js 7.0.0 (LSTM) + eng.traineddata (tessdata_best)';
@@ -29,6 +29,11 @@
     }
     const re = /-?\d[\d,]*(?:\.\d+)?(?:\s*(?:[×xX*]\s*10\s*(?:\^|\*\*)?\s*-?\d+))?/g;
     const matches = scan.match(re) || [];
+    if (MathAnswer) {
+      // Round 19: LaTeX / surd / fraction answers (3\sqrt{2}, \frac{5}{6}) have the same value.
+      const direct = MathAnswer.numericValue(text);
+      if (Number.isFinite(direct)) return direct;
+    }
     if (!matches.length) return NaN;
     const token = matches[matches.length - 1].replace(/,/g, '');
     const sci = token.match(/^(-?\d+(?:\.\d+)?)\s*[×xX*]\s*10\s*(?:\^|\*\*)?\s*(-?\d+)$/);
@@ -36,7 +41,7 @@
     return Number(token);
   }
   function recognitionInfo() {
-    return { available: true, reliable: 'needs-check', automatic: true, label: 'Offline handwriting reader', engine: OCR_ENGINE, gap: OCR_NOTE, note: 'Handwriting reading can misread words. Check and fix the text before marking.', fallbacks: ['edit-ocr', 'type', 'freebuff'] };
+    return { available: true, reliable: 'needs-check', automatic: true, label: 'Offline pen-stroke reader', engine: OCR_ENGINE, gap: OCR_NOTE, note: 'Maths is read from real pen strokes; words use the offline Tesseract reader. If the reader is unsure it says so and never guesses a mark.', fallbacks: ['edit-ocr', 'type', 'freebuff'] };
   }
 
   function pointsFromLesson(q, marked) {
