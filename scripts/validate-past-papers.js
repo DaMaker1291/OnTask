@@ -35,10 +35,15 @@ PastPapers.ALL_QUESTIONS.forEach(function (q) {
   });
   check(Number(q.year) > 1900, q.id + ' has a real year');
   check(Number(q.marks) >= 1, q.id + ' has marks');
-  if ((q.code === '4MA1' || q.code === '6993') && q.year >= 2023) {
-    check(/^https:\/\/(qualifications\.pearson\.com|www\.ocr\.org\.uk)\//.test(q.url), q.id + ' recent question paper is an official board URL');
-    check(/^https:\/\/(qualifications\.pearson\.com|www\.ocr\.org\.uk)\//.test(q.markSchemeUrl), q.id + ' recent mark scheme is an official board URL');
+  const recentCodes = ['4MA1', '6993', '4BI1', '4CH1', '4PH1', '8525', '8035', '4EA1', '4ET1', '8552', '4SP1'];
+  if (recentCodes.indexOf(q.code) >= 0 && q.year >= 2023) {
+    check(/^https:\/\/(qualifications\.pearson\.com|www\.ocr\.org\.uk|filestore\.aqa\.org\.uk|www\.aqa\.org\.uk)\//.test(q.url), q.id + ' recent question paper is an official board URL');
+    check(/^https:\/\/(qualifications\.pearson\.com|www\.ocr\.org\.uk|filestore\.aqa\.org\.uk|www\.aqa\.org\.uk)\//.test(q.markSchemeUrl), q.id + ' recent mark scheme is an official board URL');
     check(q.questionRef && q.prompt && q.model, q.id + ' recent question has question number, prompt and full answer');
+    if (['4EA1', '4ET1', '8702'].indexOf(q.code) >= 0 && q.examMarks > q.marks) {
+      check(Array.isArray(q.levelBands) && q.levelBands.length >= 2, q.id + ' English level-marked question carries real mark-scheme levelBands');
+      check(q.levelBands.every(function (b) { return b && b.level && (b.marks || b.range) && b.descriptor; }), q.id + ' level bands have level, mark range and descriptor');
+    }
   }
   if (q.questionType === 'numeric') {
     check(Number.isFinite(Number(q.answer)), q.id + ' numeric answer is a number');
@@ -61,10 +66,17 @@ ALL.forEach(function (l) {
   check(qs.length >= MIN, l.id + ' has at least 8 past paper questions (has ' + qs.length + ')');
   check(qs.every(function (q) { return q.real === true; }), l.id + ' uses only real past paper questions');
   check(new Set(qs.map(function (q) { return q.id; })).size === qs.length, l.id + ' past paper questions are unique');
-  if (/^maths4ma1-/.test(l.id) || /^fsmq-/.test(l.id)) {
+  const recentPrefixes = [
+    ['maths4ma1-', '4MA1'], ['fsmq-', '6993'], ['biology-course-', '4BI1'], ['chemistry-course-', '4CH1'],
+    ['physics-course-', '4PH1'], ['cs8525-', '8525'], ['geography-course-', '8035'],
+    ['english-language-course-', '4EA1'], ['english-literature-course-', '4ET1'],
+    ['dt8552-', '8552'], ['spanish-course-', '4SP1']
+  ];
+  const targetCourse = recentPrefixes.find(function (p) { return l.id.indexOf(p[0]) === 0; });
+  if (targetCourse) {
     const recent = qs.filter(function (q) { return PastPapers.isRecentExactQuestion(q, l); });
     check(recent.length >= 3, l.id + ' has at least 3 recent exact-course past paper questions (has ' + recent.length + ')');
-    check(recent.every(function (q) { return q.code === (/^maths4ma1-/.test(l.id) ? '4MA1' : '6993'); }), l.id + ' recent questions are from the exact course');
+    check(recent.every(function (q) { return q.code === targetCourse[1] && q.year >= 2023; }), l.id + ' recent questions are from the exact course and 2023-2025');
   }
   if (qs.length >= MIN) with8 += 1;
   if (qs.length >= MIN && qs.every(function (q) { return q.real === true; })) allReal += 1;
@@ -88,4 +100,4 @@ const cov = PastPapers.coverage(ALL);
 check(cov.realLessons === ALL.length && cov.allRealLessons === ALL.length, 'past paper coverage reports every lesson as all-real');
 check(cov.originalOnlyLessons === 0, 'no built-in lesson is original-only');
 
-console.log('validate-past-papers: OK — ' + checks + ' checks, ' + ALL.length + ' lessons, ' + PastPapers.ALL_QUESTIONS.length + ' real questions, all lessons have >= 8 real questions and teach-back.');
+console.log('validate-past-papers: OK — ' + checks + ' checks, ' + ALL.length + ' lessons, ' + PastPapers.ALL_QUESTIONS.length + ' real questions, all lessons have >= 8 real questions, all 11 target courses have >= 3 recent exact-course questions per lesson, and teach-back.');

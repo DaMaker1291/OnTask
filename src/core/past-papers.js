@@ -161,16 +161,28 @@
       Array.isArray(l.keywords) ? l.keywords.join(' ') : '', Array.isArray(l.specCodes) ? l.specCodes.join(' ') : ''];
     return ' ' + norm(bits.join(' ')) + ' ';
   }
+  function recentExactCode(lesson) {
+    const id = String((lesson && lesson.id) || '');
+    if (/^maths4ma1-/.test(id)) return '4MA1';
+    if (/^fsmq-/.test(id)) return '6993';
+    if (/^biology-course-/.test(id)) return '4BI1';
+    if (/^chemistry-course-/.test(id)) return '4CH1';
+    if (/^physics-course-/.test(id)) return '4PH1';
+    if (/^cs8525-/.test(id)) return '8525';
+    if (/^geography-course-/.test(id)) return '8035';
+    if (/^english-language-course-/.test(id)) return '4EA1';
+    if (/^english-literature-course-/.test(id)) return '4ET1';
+    if (/^dt8552-/.test(id)) return '8552';
+    if (/^spanish-course-/.test(id)) return '4SP1';
+    return '';
+  }
   function isRecentExactQuestion(q, lesson) {
     if (!q || !q.real || !lesson) return false;
-    const id = String(lesson.id || '');
-    if (/^maths4ma1-/.test(id)) {
-      return q.code === '4MA1' && q.year >= 2023 && /^(Jun|Nov) /.test(q.session);
-    }
-    if (/^fsmq-/.test(id)) {
-      return q.code === '6993' && q.year >= 2023 && /^Jun /.test(q.session);
-    }
-    return false;
+    const code = recentExactCode(lesson);
+    if (!code || q.code !== code || q.year < 2023) return false;
+    if (code === '4MA1') return /^(Jun|Nov) /.test(q.session);
+    if (code === '6993') return /^Jun /.test(q.session);
+    return /^(Jan|Jun|Nov) /.test(q.session);
   }
   function candidatesForLesson(lesson) {
     const allowed = subjectsForLesson(lesson);
@@ -390,7 +402,8 @@
       prompt: q.prompt || '', context: q.context || '', marks: Number(q.marks) || 1,
       examMarks: q.examMarks || 0, marksNote: q.marksNote || '', questionType: q.questionType || 'written', unit: q.unit || '',
       board: q.board || '', code: q.code || '', paperCode: q.paperCode || '', session: q.session || '', year: q.year || 0,
-      questionRef: q.questionRef || '', paperTitle: q.paperTitle || '', sourceNote: q.sourceNote || ''
+      questionRef: q.questionRef || '', paperTitle: q.paperTitle || '', sourceNote: q.sourceNote || '',
+      levelBands: Array.isArray(q.levelBands) ? clone(q.levelBands) : []
     };
     return out;
   }

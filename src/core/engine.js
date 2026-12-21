@@ -1277,7 +1277,8 @@
           model: mq.model || '', why: mq.why || '', reteach: mq.reteach || '', unit: mq.unit || '',
           answer: mq.questionType === 'numeric' ? String(mq.answer != null ? mq.answer : '') + (mq.unit ? ' ' + mq.unit : '') : '',
           paperTitle: mq.paperTitle || '', board: mq.board || '', code: mq.code || '', session: mq.session || '', year: mq.year || 0,
-          marksNote: mq.marksNote || '', examMarks: mq.examMarks || 0, real: !!mq.real, url: mq.url || '', markSchemeUrl: mq.markSchemeUrl || ''
+          marksNote: mq.marksNote || '', examMarks: mq.examMarks || 0, real: !!mq.real, url: mq.url || '', markSchemeUrl: mq.markSchemeUrl || '',
+          levelBands: Array.isArray(mq.levelBands) ? mq.levelBands : []
         };
       }
       const retry = s.retry && s.retry.question ? s.retry : null;

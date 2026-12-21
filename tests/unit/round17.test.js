@@ -15,16 +15,16 @@ const lessons = require('../../src/core/lessons/spanish-vocab-course');
 const PREFIX = 'https://artofproblemsolving.com/community/';
 const MISSING = ['sl-2024-a5', 'sl-2024-a7', 'sl-2024-c2', 'sl-2024-g1', 'sl-2024-n2', 'sl-2024-n3', 'sl-2024-n4', 'sl-2024-n7', 'sl-2023-n2', 'sl-2023-n4'];
 
-test('Round 17 AoPS: 14 confirmed Shortlist links, 6 handout links, no guessed links', function () {
+test('Round 17/24 AoPS: all 24 confirmed Shortlist links, 6 handout links, no guessed links', function () {
   const confirmed = Data.PROBLEMS.filter(function (p) { return p.aopsUrl; });
-  assert.equal(confirmed.length, 14, 'confirmed Shortlist AoPS links');
+  assert.equal(confirmed.length, 24, 'confirmed Shortlist AoPS links');
   confirmed.forEach(function (p) {
     assert.equal(p.aopsUrl.indexOf(PREFIX), 0, p.id + ' AoPS prefix');
   });
   MISSING.forEach(function (id) {
     const p = Data.PROBLEMS.find(function (x) { return x.id === id; });
-    assert.ok(p, 'missing-link problem exists: ' + id);
-    assert.equal(p.aopsUrl, '', id + ' stays empty rather than guessed');
+    assert.ok(p, 'previously missing-link problem exists: ' + id);
+    assert.equal(p.aopsUrl.indexOf(PREFIX), 0, id + ' has a confirmed AoPS link');
   });
   assert.equal(Data.HANDOUTS.length, 6);
   Data.HANDOUTS.forEach(function (h) {

@@ -33,7 +33,17 @@
     'sl-2023-c1': 'https://artofproblemsolving.com/community/c6h3359749',
     'sl-2023-c2': 'https://artofproblemsolving.com/community/c6h3359755',
     'sl-2023-c3': 'https://artofproblemsolving.com/community/c6h3107350p28104367',
-    'sl-2023-g1': 'https://artofproblemsolving.com/community/c6h3359760'
+    'sl-2023-g1': 'https://artofproblemsolving.com/community/c6h3359760',
+    'sl-2024-a5': 'https://artofproblemsolving.com/community/c6h3610458',
+    'sl-2024-a7': 'https://artofproblemsolving.com/community/c6h3359771',
+    'sl-2024-c2': 'https://artofproblemsolving.com/community/c6h3610436',
+    'sl-2024-g1': 'https://artofproblemsolving.com/community/c6h3610481',
+    'sl-2024-n2': 'https://artofproblemsolving.com/community/c6h3610444',
+    'sl-2024-n3': 'https://artofproblemsolving.com/community/c6h3610437',
+    'sl-2024-n4': 'https://artofproblemsolving.com/community/c6h3358926',
+    'sl-2024-n7': 'https://artofproblemsolving.com/community/c6h3610443',
+    'sl-2023-n2': 'https://artofproblemsolving.com/community/c6h3359734',
+    'sl-2023-n4': 'https://artofproblemsolving.com/community/c6h3359730'
   };
 
   function p(o) {

@@ -991,7 +991,8 @@ function pastPaperPanelHtml(lesson, view, payload) {
       (res.model ? '<div class="pp-model"><p class="eyebrow">Worked answer</p><p>' + mh(res.model) + '</p></div>' : '') +
       (res.why ? '<p class="wb-feedback">' + mh(res.why) + '</p>' : '') + ppTeach +
       (res.reteach ? '<div class="ll-reteach"><p class="eyebrow">Remember this</p><p>' + mh(res.reteach) + '</p></div>' : '') +
-      (q.marksNote ? '<p class="form-hint">' + esc(q.marksNote) + '</p>' : '') + '</div>' +
+      (q.marksNote ? '<p class="form-hint">' + esc(q.marksNote) + '</p>' : '') +
+      (Array.isArray(q.levelBands) && q.levelBands.length ? '<div class="pp-level-bands" data-level-bands><p class="eyebrow">Real mark-scheme bands</p><ul>' + q.levelBands.map(function (b) { return '<li><strong>' + esc((b.level || '') + (b.marks || b.range ? ' · ' + (b.marks || b.range) + ' marks' : '')) + '</strong> <span>' + esc(b.descriptor || '') + '</span></li>'; }).join('') + '</ul></div>' : '') + '</div>' +
       '<div class="ll-actions"><button type="button" class="btn btn-primary btn-lg" data-action="lessonAdvance" data-autofocus>' + (number < total ? 'Next past paper question' : 'Finish past-paper questions') + ' ' + icon('arrowRight', 18) + '</button><button type="button" class="btn btn-secondary btn-lg" data-action="whiteboardOpen">' + icon('rotate', 17) + ' Try again on the whiteboard</button><button type="button" class="btn btn-quiet btn-lg" data-action="whiteboardOpen" data-mode="type">' + icon('edit', 17) + ' Type instead</button></div>' +
       '<p class="form-hint">Attempt ' + (res.attempts || 1) + '. Retry on the whiteboard as many times as you like before moving on. You can only move on after a real attempt.</p>';
   }
@@ -1025,8 +1026,8 @@ function lessonLockHtml() {
       '<p class="eyebrow">' + icon('book', 15) + ' Question ' + num + ' of ' + total + ' · ' + (view.reteachFirst ? 'Re-teach' : 'Learn') + (step.hard ? ' · harder' : '') + '</p>' +
       '<h1 class="ll-heading" id="ll-heading">' + esc(step.title) + '</h1>' +
       (!view.reteachFirst && view.reminder ? '<div class="ll-reteach ll-inline-reteach"><p class="eyebrow">' + icon('rotate', 15) + ' Go back to the explanation</p><p>' + ((lesson.csCourse || lesson.dtCourse) ? csNl2br(view.reminder) : (isMaths ? mathNl2br(view.reminder) : nl2br(view.reminder))) + '</p></div>' : '') +
-      '<p class="ll-teach-text">' + ((lesson.csCourse || lesson.dtCourse) ? csNl2br(step.teach) : (isMaths ? mathNl2br(step.teach) : plainSourceHtml(step.teach))) + '</p>' +
-      (step.example ? '<div class="ll-example"><p class="eyebrow">' + icon('spark', 15) + ' Worked example</p><p>' + ((lesson.csCourse || lesson.dtCourse) ? csNl2br(step.example) : (isMaths ? mathNl2br(step.example) : plainSourceHtml(step.example))) + '</p></div>' : '') +
+      '<p class="ll-teach-text">' + ((lesson.csCourse || lesson.dtCourse) ? csNl2br(step.teach) : ((isMaths && !lesson.proofTrack) ? mathNl2br(step.teach) : plainSourceHtml(step.teach))) + '</p>' +
+      (step.example ? '<div class="ll-example"><p class="eyebrow">' + icon('spark', 15) + ' Worked example</p><p>' + ((lesson.csCourse || lesson.dtCourse) ? csNl2br(step.example) : ((isMaths && !lesson.proofTrack) ? mathNl2br(step.example) : plainSourceHtml(step.example))) + '</p></div>' : '') +
       ((isMaths || lesson.csCourse || lesson.dtCourse) && lesson.rich ? richStepExtrasHtml(lesson, step, session) : '') +
       (view.levelNote ? '<p class="ll-level-note">' + icon('spark', 14) + esc(view.levelNote) + '</p>' : '') +
       '<div class="ll-actions"><button type="button" class="btn btn-primary btn-lg" data-action="lessonAdvance" data-autofocus>Try a question ' + icon('arrowRight', 18) + '</button></div></section>';
@@ -1036,7 +1037,7 @@ function lessonLockHtml() {
       '<p class="eyebrow">' + icon('target', 15) + ' Question ' + num + ' of ' + total + ' · ' + (isFinal ? 'Final check' : (view.tries > 0 ? 'Try again' : 'Try it')) + (view.hard || q.hard ? ' · harder' : '') + (view.tries > 0 ? ' · attempt ' + (view.tries + 1) + ' of ' + view.maxTries : '') + '</p>' +
       '<h1 class="ll-heading" id="ll-heading">' + (isFinal ? 'Final check: show what you know.' : esc(step.title)) + '</h1>' +
       (view.reminder && view.tries > 0 ? '<div class="ll-reteach ll-inline-reteach"><p class="eyebrow">' + icon('rotate', 15) + ' Let us try it a different way</p><p>' + ((lesson.csCourse || lesson.dtCourse) ? csNl2br(view.reminder) : (isMaths ? mathNl2br(view.reminder) : nl2br(view.reminder))) + '</p></div>' : '') +
-      '<div class="ll-question-prompt">' + ((lesson.csCourse || lesson.dtCourse) ? csNl2br(q.prompt) : (isMaths ? mathNl2br(q.prompt) : plainSourceHtml(q.prompt))) + '</div>' +
+      '<div class="ll-question-prompt">' + ((lesson.csCourse || lesson.dtCourse) ? csNl2br(q.prompt) : ((isMaths && !lesson.proofTrack) ? mathNl2br(q.prompt) : plainSourceHtml(q.prompt))) + '</div>' +
       '<form class="ll-answer-form" data-form="lessonAnswer" novalidate>' + lessonQuestionHtml(q, isFinal, view.tries, isMaths, !!(lesson.csCourse || lesson.dtCourse)) +
       '<p class="form-error" role="alert" hidden></p><div class="ll-actions"><button type="submit" class="btn btn-primary btn-lg">' + (isFinal ? 'Check final answer' : 'Check answer') + ' ' + icon('arrowRight', 18) + '</button><button type="button" class="btn btn-secondary btn-lg wb-open-btn" data-action="whiteboardOpen">' + icon('book', 17) + ' Write your answer</button><span class="form-hint">OnTask marks your answer. There is no “I got it right” button.</span></div></form></section>';
   } else if ((stage === 'feedback' || stage === 'finalFeedback') && view.lastFeedback) {

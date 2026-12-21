@@ -59,7 +59,7 @@ test('Round 23: new recent 4MA1 and 6993 question bank includes official June an
 
 test('Round 23: coverage report records before and after real, original and recent counts', () => {
   const md = fs.readFileSync(path.join(__dirname, '..', '..', 'docs', 'real-questions-coverage.md'), 'utf8');
-  assert.match(md, /# Real and original past-paper question coverage \(Round 23\)/);
+  assert.match(md, /# Real and original past-paper question coverage \(Round 2[34]\)/);
   assert.match(md, /Edexcel 4MA1 Higher/);
   assert.match(md, /OCR FSMQ 6993/);
   assert.match(md, /Before real/);

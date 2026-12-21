@@ -8,8 +8,7 @@
  * `marks` is the number of key points taken from the mark scheme's published
  * indicative content, and `examMarks` is the full mark allocation. `marksNote` says so.
  */
-module.exports = {
-  questions: [
+const questions = [
     /* ============================ ENGLISH LANGUAGE ============================ */
     {
       id: 'englang-4ea1-2020-q2',
@@ -495,5 +494,50 @@ module.exports = {
       topics: ['christmas carol', 'scrooge', 'loneliness', 'isolation', 'redemption', 'belle', 'fezziwig', 'cratchit', 'family', 'compassion', 'poverty'],
       lessonIds: ['englit-christmas-carol-redemption-gcse']
     }
-  ]
-};
+  ];
+
+const R24 = require('./recent-english');
+const AQA_SEC_A = [
+  { ao: 'AO1/AO2/AO3', level: 'Level 6', marks: '26–30 marks', descriptor: 'Convincing, critical analysis and exploration. AO1: Critical, exploratory, conceptualised response to task and whole text; judicious use of precise references to support interpretation(s). AO2: Analysis of writer’s methods with subject terminology used judiciously; exploration of effects of writer’s methods to create meanings. AO3: Exploration of ideas/perspectives/contextual factors shown by specific, detailed links between context/text/task.' },
+  { ao: 'AO1/AO2/AO3', level: 'Level 5', marks: '21–25 marks', descriptor: 'Thoughtful, developed consideration. AO1: Thoughtful, developed response to task and whole text; apt references integrated into interpretation(s). AO2: Examination of writer’s methods with subject terminology used effectively to support consideration of methods; examination of effects of writer’s methods to create meanings. AO3: Thoughtful consideration of ideas/perspectives/contextual factors shown by examination of detailed links between context/text/task.' },
+  { ao: 'AO1/AO2/AO3', level: 'Level 4', marks: '16–20 marks', descriptor: 'Clear understanding. AO1: Clear, explained response to task and whole text; effective use of references to support explanation. AO2: Clear explanation of writer’s methods with appropriate use of relevant subject terminology; understanding of effects of writer’s methods to create meanings. AO3: Clear understanding of ideas/perspectives/contextual factors shown by specific links between context/text/task.' },
+  { ao: 'AO1/AO2/AO3', level: 'Level 3', marks: '11–15 marks', descriptor: 'Explained, structured comments. AO1: Some explained response to task and whole text; references used to support a range of relevant comments. AO2: Explained/relevant comments on writer’s methods with some relevant use of subject terminology; identification of effects of writer’s methods to create meanings. AO3: Some understanding of implicit ideas/perspectives/contextual factors shown by links between context/text/task.' },
+  { ao: 'AO1/AO2/AO3', level: 'Level 2', marks: '6–10 marks', descriptor: 'Supported, relevant comments. AO1: Supported response to task and text; comments on references. AO2: Identification of writers’ methods; some reference to subject terminology. AO3: Some awareness of implicit ideas/contextual factors.' },
+  { ao: 'AO1/AO2/AO3', level: 'Level 1', marks: '1–5 marks', descriptor: 'Simple, explicit comments. AO1: Simple comments relevant to task and text; reference to relevant details. AO2: Awareness of writer making choices; possible reference to subject terminology. AO3: Simple comment on explicit ideas/contextual factors.' }
+];
+const AQA_SEC_B = AQA_SEC_A.map(function (x) {
+  const texts = {
+    'Level 6': 'Convincing, critical analysis and exploration. AO1: Critical, exploratory comparison; judicious use of precise references to support interpretation(s). AO2: Analysis of writer’s methods with subject terminology used judiciously; exploration of effects of writer’s methods to create meanings. AO3: Exploration of ideas/perspectives/contextual factors shown by specific, detailed links between context/text/task.',
+    'Level 5': 'Thoughtful, developed consideration. AO1: Thoughtful, developed comparison; apt references integrated into interpretation(s). AO2: Examination of writer’s methods with subject terminology used effectively to support consideration of methods; examination of effects of writer’s methods to create meanings. AO3: Thoughtful consideration of ideas/perspectives/contextual factors shown by examination of detailed links between context/text/task.',
+    'Level 4': 'Clear understanding. AO1: Clear comparison; effective use of references to support explanation. AO2: Clear explanation of writer’s methods with appropriate use of relevant subject terminology; understanding of effects of writer’s methods to create meanings. AO3: Clear understanding of ideas/perspectives/contextual factors shown by specific links between context/text/task.',
+    'Level 3': 'Explained, structured comments. AO1: Some explained comparison; references used to support a range of relevant comments. AO2: Explained/relevant comments on writer’s methods with some relevant use of subject terminology; identification of effects of writer’s methods to create meanings. AO3: Some understanding of implicit ideas/perspectives/contextual factors shown by links between context/text/task.',
+    'Level 2': 'Supported, relevant comments. AO1: Supported comparison; comments on references. AO2: Identification of writer’s methods; some reference to subject terminology. AO3: Some awareness of implicit ideas/contextual factors.',
+    'Level 1': 'Simple, explicit comments. AO1: Simple comments relevant to comparison; reference to relevant detail(s). AO2: Awareness of writer making choices; possible reference to subject terminology. AO3: Simple comment on explicit ideas/contextual factors.'
+  };
+  return Object.assign({}, x, { descriptor: texts[x.level] });
+});
+function englishLevelBands(q) {
+  if (q.code === '4EA1') {
+    if (q.examMarks === 12) return R24.BANDS.ea01q4;
+    if (q.examMarks === 22) return R24.BANDS.ea01q5;
+    if (q.examMarks === 45) return R24.BANDS.trans45;
+  }
+  if (q.code === '4ET1') {
+    if (/inspector/.test(q.id)) return R24.BANDS.litP2SecA;
+    if (/macbeth|romeo/.test(q.id)) return R24.BANDS.litP2SecB;
+  }
+  if (q.code === '8702') return /ozymandias/.test(q.id) ? AQA_SEC_B : AQA_SEC_A;
+  return null;
+}
+questions.forEach(function (q) {
+  const bands = englishLevelBands(q);
+  if (bands) {
+    q.levelBands = bands;
+    q.marksNote = 'Official mark scheme is level-marked (real bands in levelBands). OnTask checks key points from the published indicative content; it does not award an exam level.';
+    q.why = String(q.why || '').replace(/This whiteboard check gives[^.]*\.?/g, '').trim() + ' The real mark scheme is level-marked and the published bands are stored in levelBands; OnTask marks key points from the indicative content, not an exam level.';
+  } else {
+    q.marksNote = 'Official mark scheme is point-marked: 1 mark per valid point. There are no level bands for this question.';
+    q.why = String(q.why || '').trim() + ' ' + q.marksNote;
+  }
+});
+module.exports = { questions: questions };
