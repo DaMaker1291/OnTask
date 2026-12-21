@@ -2,7 +2,7 @@
 
 This list covers the real published exam-board past-paper questions used by the "Past paper questions" step in OnTask lessons. Every question is stored with its board, paper code, exam series/year, question reference and official question paper and mark scheme links. Questions marked "Original exam-style" in the app are written for OnTask and are not past papers.
 
-Total real questions: 305 from 70 papers across 24 subjects.
+Total real questions: 353 from 81 papers across 24 subjects.
 
 ## Art and Design
 
@@ -240,6 +240,24 @@ Total real questions: 305 from 70 papers across 24 subjects.
 - **Question paper:** https://ocr.org.uk/Images/677805-question-paper.pdf
 - **Mark scheme:** https://ocr.org.uk/Images/677807-mark-scheme.pdf
 
+### OCR 6993, Jun 2023 (6993/01)
+- **Paper:** OCR Level 3 FSMQ Additional Mathematics, Paper 1 (6993/01)
+- **Questions used:** Q9, Q8
+- **Question paper:** https://www.ocr.org.uk/Images/704596-question-paper.pdf
+- **Mark scheme:** https://www.ocr.org.uk/Images/704598-mark-scheme.pdf
+
+### OCR 6993, Jun 2024 (6993/01)
+- **Paper:** OCR Level 3 FSMQ Additional Mathematics, Paper 1 (6993/01)
+- **Questions used:** Q1, Q3, Q9(b), Q6(b), Q7, Q10, Q12, Q13, Q2, Q14
+- **Question paper:** https://www.ocr.org.uk/Images/727373-question-paper.pdf
+- **Mark scheme:** https://www.ocr.org.uk/Images/727375-mark-scheme.pdf
+
+### OCR 6993, Jun 2025 (6993/01)
+- **Paper:** OCR Level 3 FSMQ Additional Mathematics, Paper 1 (6993/01)
+- **Questions used:** Q2, Q1, Q7, Q8, Q9, Q4, Q6, Q12, Q15(a)
+- **Question paper:** https://www.ocr.org.uk/Images/753118-question-paper.pdf
+- **Mark scheme:** https://www.ocr.org.uk/Images/753120-mark-scheme.pdf
+
 
 ## Geography
 
@@ -350,6 +368,54 @@ Total real questions: 305 from 70 papers across 24 subjects.
 - **Questions used:** Q5(c)(i), Q9
 - **Question paper:** https://qualifications.pearson.com/content/dam/pdf/International%20GCSE/Mathematics%20A/2016/exam-materials/4MA1_2H_que_20210304.pdf
 - **Mark scheme:** https://qualifications.pearson.com/content/dam/pdf/International%20GCSE/Mathematics%20A/2016/exam-materials/4MA1_2H_msc_20210304.pdf
+
+### Edexcel 4MA1, Jun 2023 (4MA1/1H)
+- **Paper:** Edexcel International GCSE Mathematics A, Paper 1H (Higher Tier)
+- **Questions used:** Q20, Q19, Q11
+- **Question paper:** https://qualifications.pearson.com/content/dam/pdf/International-GCSE/Mathematics-A/2016/Exam-materials/4ma1-1h-que-20230520.pdf
+- **Mark scheme:** https://qualifications.pearson.com/content/dam/pdf/International-GCSE/Mathematics-A/2016/Exam-materials/4ma1-1h-rms-20230824.pdf
+
+### Edexcel 4MA1, Nov 2023 (4MA1/1H)
+- **Paper:** Edexcel International GCSE Mathematics A, Paper 1H (Higher Tier)
+- **Questions used:** Q24
+- **Question paper:** https://qualifications.pearson.com/content/dam/pdf/International-GCSE/Mathematics-A/2016/Exam-materials/4ma1-1h-que-20231109.pdf
+- **Mark scheme:** https://qualifications.pearson.com/content/dam/pdf/International-GCSE/Mathematics-A/2016/Exam-materials/4ma1-1h-rms-20240125.pdf
+
+### Edexcel 4MA1, Nov 2023 (4MA1/2H)
+- **Paper:** Edexcel International GCSE Mathematics A, Paper 2H (Higher Tier)
+- **Questions used:** Q16, Q19, Q8
+- **Question paper:** https://qualifications.pearson.com/content/dam/pdf/International-GCSE/Mathematics-A/2016/Exam-materials/4ma1-2h-que-20231111.pdf
+- **Mark scheme:** https://qualifications.pearson.com/content/dam/pdf/International-GCSE/Mathematics-A/2016/Exam-materials/4ma1-2h-rms-20240125.pdf
+
+### Edexcel 4MA1, Jun 2024 (4MA1/1H)
+- **Paper:** Edexcel International GCSE Mathematics A, Paper 1H (Higher Tier)
+- **Questions used:** Q3, Q4, Q1, Q20, Q24, Q18, Q13(b)
+- **Question paper:** https://qualifications.pearson.com/content/dam/pdf/International-GCSE/Mathematics-A/2016/Exam-materials/4ma1-1h-que-20240517.pdf
+- **Mark scheme:** https://qualifications.pearson.com/content/dam/pdf/International-GCSE/Mathematics-A/2016/Exam-materials/4ma1-1h-rms-20240822.pdf
+
+### Edexcel 4MA1, Jun 2024 (4MA1/2H)
+- **Paper:** Edexcel International GCSE Mathematics A, Paper 2H (Higher Tier)
+- **Questions used:** Q18
+- **Question paper:** https://qualifications.pearson.com/content/dam/pdf/International-GCSE/Mathematics-A/2016/Exam-materials/4ma1-2h-que-20240604.pdf
+- **Mark scheme:** https://qualifications.pearson.com/content/dam/pdf/International-GCSE/Mathematics-A/2016/Exam-materials/4ma1-2h-rms-20240822.pdf
+
+### Edexcel 4MA1, Nov 2024 (4MA1/1H)
+- **Paper:** Edexcel International GCSE Mathematics A, Paper 1H (Higher Tier)
+- **Questions used:** Q17(a), Q7, Q8, Q11, Q2, Q20
+- **Question paper:** https://qualifications.pearson.com/content/dam/pdf/International-GCSE/Mathematics-A/2016/Exam-materials/4ma1-1h-que-20241107.pdf
+- **Mark scheme:** https://qualifications.pearson.com/content/dam/pdf/International-GCSE/Mathematics-A/2016/Exam-materials/4ma1-1h-rms-20250123.pdf
+
+### Edexcel 4MA1, Nov 2024 (4MA1/2H)
+- **Paper:** Edexcel International GCSE Mathematics A, Paper 2H (Higher Tier)
+- **Questions used:** Q17
+- **Question paper:** https://qualifications.pearson.com/content/dam/pdf/International-GCSE/Mathematics-A/2016/Exam-materials/4ma1-2h-que-20241109.pdf
+- **Mark scheme:** https://qualifications.pearson.com/content/dam/pdf/International-GCSE/Mathematics-A/2016/Exam-materials/4ma1-2h-rms-20250123.pdf
+
+### Edexcel 4MA1, Jun 2025 (4MA1/1H)
+- **Paper:** Edexcel International GCSE Mathematics A, Paper 1H (Higher Tier)
+- **Questions used:** Q4, Q2, Q6, Q23, Q1
+- **Question paper:** https://qualifications.pearson.com/content/dam/pdf/International-GCSE/Mathematics-A/2016/Exam-materials/4ma1-1h-que-20250516.pdf
+- **Mark scheme:** https://qualifications.pearson.com/content/dam/pdf/International-GCSE/Mathematics-A/2016/Exam-materials/4ma1-1h-rms-20250821.pdf
 
 
 ## Music

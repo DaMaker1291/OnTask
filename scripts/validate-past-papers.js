@@ -35,6 +35,11 @@ PastPapers.ALL_QUESTIONS.forEach(function (q) {
   });
   check(Number(q.year) > 1900, q.id + ' has a real year');
   check(Number(q.marks) >= 1, q.id + ' has marks');
+  if ((q.code === '4MA1' || q.code === '6993') && q.year >= 2023) {
+    check(/^https:\/\/(qualifications\.pearson\.com|www\.ocr\.org\.uk)\//.test(q.url), q.id + ' recent question paper is an official board URL');
+    check(/^https:\/\/(qualifications\.pearson\.com|www\.ocr\.org\.uk)\//.test(q.markSchemeUrl), q.id + ' recent mark scheme is an official board URL');
+    check(q.questionRef && q.prompt && q.model, q.id + ' recent question has question number, prompt and full answer');
+  }
   if (q.questionType === 'numeric') {
     check(Number.isFinite(Number(q.answer)), q.id + ' numeric answer is a number');
   } else {
@@ -56,6 +61,11 @@ ALL.forEach(function (l) {
   check(qs.length >= MIN, l.id + ' has at least 8 past paper questions (has ' + qs.length + ')');
   check(qs.every(function (q) { return q.real === true; }), l.id + ' uses only real past paper questions');
   check(new Set(qs.map(function (q) { return q.id; })).size === qs.length, l.id + ' past paper questions are unique');
+  if (/^maths4ma1-/.test(l.id) || /^fsmq-/.test(l.id)) {
+    const recent = qs.filter(function (q) { return PastPapers.isRecentExactQuestion(q, l); });
+    check(recent.length >= 3, l.id + ' has at least 3 recent exact-course past paper questions (has ' + recent.length + ')');
+    check(recent.every(function (q) { return q.code === (/^maths4ma1-/.test(l.id) ? '4MA1' : '6993'); }), l.id + ' recent questions are from the exact course');
+  }
   if (qs.length >= MIN) with8 += 1;
   if (qs.length >= MIN && qs.every(function (q) { return q.real === true; })) allReal += 1;
   check(Array.isArray(l.teachBack) && l.teachBack.length >= 1, l.id + ' has teach-back points');

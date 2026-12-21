@@ -161,6 +161,17 @@
       Array.isArray(l.keywords) ? l.keywords.join(' ') : '', Array.isArray(l.specCodes) ? l.specCodes.join(' ') : ''];
     return ' ' + norm(bits.join(' ')) + ' ';
   }
+  function isRecentExactQuestion(q, lesson) {
+    if (!q || !q.real || !lesson) return false;
+    const id = String(lesson.id || '');
+    if (/^maths4ma1-/.test(id)) {
+      return q.code === '4MA1' && q.year >= 2023 && /^(Jun|Nov) /.test(q.session);
+    }
+    if (/^fsmq-/.test(id)) {
+      return q.code === '6993' && q.year >= 2023 && /^Jun /.test(q.session);
+    }
+    return false;
+  }
   function candidatesForLesson(lesson) {
     const allowed = subjectsForLesson(lesson);
     if (!allowed.length) return [];
@@ -182,8 +193,11 @@
       const weakHits = Math.max(0, allHits - strongHits);
       // Round 18: keep every same-subject real question as a candidate so a lesson
       // can be filled to 8. Topic matches still score much higher than unrelated ones.
-      let score = strongHits * 5 + weakHits + (idHit ? 15 : 0);
+      let score = strongHits * 5 + weakHits + (idHit ? 100 : 0);
       if (l.category === 'fsmq') score += q.subject === 'fsmq' ? 8 : 0;
+      // Round 23: an exact-course recent 4MA1 or 6993 question mapped to this
+      // lesson must come first, so every 4MA1 and FSMQ lesson gets at least 3.
+      if (isRecentExactQuestion(q, l)) score += idHit ? 1000 : 30;
       scored.push({ q: q, score: score, idHit: idHit, strongHits: strongHits });
     });
     scored.sort(function (a, b) {
@@ -424,7 +438,7 @@
   return {
     ALL_QUESTIONS: ALL_QUESTIONS, SUBJECT_LABELS: SUBJECT_LABELS, FALLBACK_NOTE: FALLBACK_NOTE, MIN_PER_LESSON: MIN_PER_LESSON,
     sourceLabel: sourceLabel, fullSourceLabel: fullSourceLabel, paperKey: paperKey,
-    subjectsForLesson: subjectsForLesson, candidatesForLesson: candidatesForLesson,
+    subjectsForLesson: subjectsForLesson, isRecentExactQuestion: isRecentExactQuestion, candidatesForLesson: candidatesForLesson,
     questionsForLesson: questionsForLesson, fallbackQuestions: fallbackQuestions,
     viewQuestion: viewQuestion, markQuestion: markQuestion, sourceList: sourceList, coverage: coverage
   };
