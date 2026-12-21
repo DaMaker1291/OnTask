@@ -10,7 +10,9 @@
  */
 const http = require('http');
 const https = require('https');
+const os = require('os');
 const AiMarking = require('../core/ai-marking');
+const LocalReader = require('../core/local-reader');
 
 const ENV_KEYS = ['ONTASK_AI_PROVIDER', 'ONTASK_AI_BASE_URL', 'ONTASK_AI_MODEL', 'ONTASK_AI_VISION_MODEL', 'ONTASK_AI_API_KEY', 'ONTASK_AI_TIMEOUT_MS'];
 
@@ -53,7 +55,13 @@ function resolveConfig(settingsAi, env) {
 
 function status(settingsAi, env) {
   const r = resolveConfig(settingsAi, env);
-  return AiMarking.safeStatus(r.config, r.envConfigured);
+  const out = AiMarking.safeStatus(r.config, r.envConfigured);
+  try {
+    out.localReader = LocalReader.status(settingsAi, { freeBytes: os.freemem(), totalBytes: os.totalmem() });
+  } catch (e) {
+    out.localReader = LocalReader.status(settingsAi, { freeBytes: 0, totalBytes: 0 });
+  }
+  return out;
 }
 
 function postJson(urlString, headers, payload, timeoutMs) {

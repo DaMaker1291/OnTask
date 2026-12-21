@@ -23,7 +23,8 @@
 
   function latexToPlain(raw) {
     let s = String(raw == null ? '' : raw).trim();
-    s = s.replace(/\u2212/g, '-').replace(/[\u2013\u2014]/g, '-').replace(/×/g, '*').replace(/÷/g, '/');
+    s = s.replace(/\u2212/g, '-').replace(/[\u2013\u2014]/g, '-').replace(/[×✕·⋅∙∗]/g, '*').replace(/÷/g, '/');
+s = s.replace(/λ/g, 'lambda');
     s = s.replace(/≤/g, '<=').replace(/≥/g, '>=').replace(/≠/g, '!=').replace(/±/g, '+-');
     s = s.replace(/π/g, 'pi').replace(/θ/g, 'theta').replace(/°/g, '');
     s = replaceScripts(s);
@@ -43,7 +44,7 @@
     s = s.replace(/\\times/g, '*').replace(/\\cdot/g, '*').replace(/\\div/g, '/');
     s = s.replace(/\\leq?/g, '<=').replace(/\\geq?/g, '>=').replace(/\\ne(?:q)?/g, '!=');
     s = s.replace(/\\pm/g, '+-').replace(/\\mp/g, '-+').replace(/\\infty/g, 'Infinity');
-    s = s.replace(/\\pi/g, 'pi').replace(/\\theta/g, 'theta');
+    s = s.replace(/\\pi/g, 'pi').replace(/\\theta/g, 'theta').replace(/\\lambda/g, 'lambda');
     s = s.replace(/\\(?:degree|circ)/g, '');
     s = s.replace(/\\(sin|cos|tan|log|ln|sqrt)/g, '$1');
     s = s.replace(/\\[,;:!]/g, ' ');
@@ -70,7 +71,18 @@
     while ((m = re.exec(plain))) {
       const tok = m[1];
       if (tok === ',') continue;
-      out.push(tok);
+      // Split a joined product like I^2R, mc^2 or IVt into single letters before
+      // parsing, so an exponent binds only to the last letter (mc^2 = m * c^2).
+      if (/^[A-Za-z]+$/.test(tok) && tok.length > 1) {
+        const low = tok.toLowerCase();
+        if (FUNCTIONS[low] || CONSTANTS[low] != null || /^(?:theta|lambda|omega|alpha|beta|rho|mu|phi)$/.test(low) || low === 'infinity') {
+          out.push(tok);
+        } else {
+          for (let i = 0; i < tok.length; i++) out.push(tok.charAt(i).toLowerCase());
+        }
+      } else {
+        out.push(tok);
+      }
     }
     return out;
   }
@@ -160,6 +172,12 @@
         take();
         const low = tok.toLowerCase();
         if (FUNCTIONS[low]) {
+          let fnPower = null;
+          if (peek() === '^') {
+            take();
+            fnPower = parseUnary();
+            if (!fnPower) return null;
+          }
           let arg;
           if (peek() === '(') {
             take();
@@ -170,11 +188,12 @@
             arg = parseUnary();
           }
           if (!arg) return null;
-          return { t: 'fn', name: low, a: arg };
+          const fnNode = { t: 'fn', name: low, a: arg };
+          return fnPower ? { t: 'pow', a: fnNode, b: fnPower } : fnNode;
         }
         if (CONSTANTS[low] != null) return { t: 'num', v: CONSTANTS[low] };
-        // A run like xy means x times y; a known word like theta stays one name.
-        if (low.length > 1 && low !== 'theta') {
+        // A run like xy means x times y; known Greek names like theta and lambda stay one name.
+        if (low.length > 1 && !/^(?:theta|lambda|omega|alpha|beta|rho|mu|phi)$/.test(low)) {
           let node = { t: 'var', name: low.charAt(0).toLowerCase() };
           for (let i = 1; i < low.length; i++) node = { t: 'bin', op: '*', a: node, b: { t: 'var', name: low.charAt(i).toLowerCase() } };
           return node;
@@ -381,7 +400,9 @@
         for (let i = 0; i < r1.length; i++) if (Math.abs(r1[i] - r2[i]) > 1e-3) return false;
         return true;
       }
-      // Fall back to checking both sides after cross-moving for simple one-variable cases.
+      // Several variables: accept the same equation with commuted factors or sign flip.
+      if (compareRelationsGeneric(sa, sb)) return true;
+      // Fall back to checking both sides after cross-moving for simple cases.
       return compareExpressions(pa, qa) && compareExpressions(pb, qb);
     }
     // Inequalities (and not-equal): compare truth values on a grid in one variable.
@@ -410,19 +431,161 @@
     return false;
   }
 
+  // Round 27: school formula answers. Treat a spaced x or X between two
+  // factors as multiplication (P = I^2 X R), accept units after an answer,
+  // and compare equations with several variables independent of factor order.
+  const UNIT_WORDS = {
+    w: 1, watt: 1, watts: 1, j: 1, joule: 1, joules: 1, n: 1, newton: 1, newtons: 1,
+    v: 1, volt: 1, volts: 1, a: 1, amp: 1, amps: 1, ampere: 1, amperes: 1,
+    ohm: 1, ohms: 1, 'Ω': 1, c: 1, coulomb: 1, coulombs: 1, hz: 1, hertz: 1,
+    s: 1, sec: 1, second: 1, seconds: 1, m: 1, metre: 1, metres: 1, meter: 1, meters: 1,
+    kg: 1, g: 1, pa: 1, pascal: 1, pascals: 1, ev: 1, kwh: 1, mol: 1, l: 1, litre: 1, litres: 1,
+    mm: 1, cm: 1, km: 1, nm: 1, 'µ': 1
+  };
+  function unitWord(tok) { return !!UNIT_WORDS[String(tok || '').toLowerCase()]; }
+  function isUnitPhrase(text) {
+    let t = String(text || '').trim();
+    if (!t) return false;
+    t = t.replace(/^in\s+/i, '').replace(/^[\(\[]|[\)\]]$/g, '').replace(/[.,;]+$/g, '').trim();
+    if (!t) return false;
+    const parts = t.split(/[\s\/\*·^]+/).filter(Boolean);
+    if (!parts.length || parts.length > 5) return false;
+    let words = 0;
+    for (const part of parts) {
+      if (/^-?\d+$/.test(part)) continue;
+      if (part.toLowerCase() === 'per') continue;
+      if (!unitWord(part)) return false;
+      words += 1;
+    }
+    return words > 0;
+  }
+  function stripTrailingUnitText(plain) {
+    let s = String(plain || '').trim();
+    if (!s) return s;
+    // A unit in brackets at the end, such as "P = I^2 R (W)" or "(watts)".
+    const par = /\s*[\(\[]\s*([^()\[\]]{1,24})\s*[\)\]]\s*$/.exec(s);
+    if (par && isUnitPhrase(par[1])) {
+      const cut = s.slice(0, par.index).trim();
+      if (cut && !/(?:[+\-*\/^=]|<|>|<=|>=|!=)\s*$/.test(cut)) s = cut;
+    }
+    // One trailing unit phrase, such as " W", " watts", " in volts" or " m/s".
+    const m = /\s+(?:in\s+)?((?:[A-Za-zΩµ°]+(?:\s*[\^*·\/]\s*(?:-?\d+|[A-Za-zΩµ°]+))*))\s*\.?$/.exec(s);
+    if (m && isUnitPhrase(m[1])) {
+      const cut = s.slice(0, m.index).trim();
+      if (cut && !/(?:[+\-*\/^=]|<|>|<=|>=|!=)\s*$/.test(cut)) s = cut;
+    }
+    return s;
+  }
+  function isOperandEnd(tok) {
+    return tok != null && !/^(?:<=|>=|!=|==|[+\-*\/^()<>=,])$/.test(tok);
+  }
+  function isOperandStart(tok) {
+    return tok != null && !/^(?:<=|>=|!=|==|[+\-*\/^)<>=,])$/.test(tok);
+  }
+  function timesXTokens(tokens) {
+    const out = tokens.slice();
+    for (let i = 1; i < out.length - 1; i++) {
+      if (String(out[i]).toLowerCase() === 'x' && isOperandEnd(out[i - 1]) && isOperandStart(out[i + 1])) out[i] = '*';
+    }
+    return out;
+  }
+  function tokenKey(tokens) { return tokens.join('\u0001'); }
+  function formulaVariants(raw) {
+    const plain = latexToPlain(raw);
+    if (!plain) return [];
+    const seen = {};
+    const out = [];
+    function add(tokens) {
+      if (!tokens || !tokens.length) return;
+      const key = tokenKey(tokens);
+      if (seen[key]) return;
+      seen[key] = true;
+      out.push(tokens);
+    }
+    const base = tokenize(plain);
+    add(base);
+    add(timesXTokens(base));
+    const canHaveUnit = /[=<>!]|[+\-*\/^·×]/.test(plain);
+    const stripped = canHaveUnit ? stripTrailingUnitText(plain) : plain;
+    if (stripped && stripped !== plain) {
+      const st = tokenize(stripped);
+      add(st);
+      add(timesXTokens(st));
+    }
+    return out;
+  }
+  function compareRelationsGeneric(ra, rb) {
+    const pa = parseTokens(ra.left), pb = parseTokens(ra.right);
+    const qa = parseTokens(rb.left), qb = parseTokens(rb.right);
+    if (!pa || !pb || !qa || !qb) return false;
+    const names = Object.keys(Object.assign({}, varsOf(pa.ast, {}), varsOf(pb.ast, {}), varsOf(qa.ast, {}), varsOf(qb.ast, {}))).sort();
+    const diffA = { t: 'bin', op: '-', a: pa.ast, b: pb.ast };
+    const diffB = { t: 'bin', op: '-', a: qa.ast, b: qb.ast };
+    if (!names.length) {
+      const da = evalAst(diffA, {}), db = evalAst(diffB, {});
+      return Number.isFinite(da) && Number.isFinite(db) && close(da, 0) && close(db, 0);
+    }
+    const pairs = [];
+    for (let i = 0; i < 24; i++) {
+      const env = {};
+      names.forEach(function (n, j) {
+        let v = (((i * 5 + j * 7 + 3) % 13) - 6) * 0.37 + (i % 3 - 1) * 0.19 + j * 0.23;
+        if (Math.abs(v) < 0.08) v = 0.41 + j * 0.17;
+        env[n] = v;
+      });
+      const a = evalAst(diffA, env), b = evalAst(diffB, env);
+      if (!Number.isFinite(a) && !Number.isFinite(b)) continue;
+      if (!Number.isFinite(a) || !Number.isFinite(b)) return false;
+      pairs.push([a, b]);
+    }
+    if (pairs.length < 6) return false;
+    let idx = -1;
+    for (let i = 0; i < pairs.length; i++) {
+      if (Math.abs(pairs[i][0]) > 1e-6) { idx = i; break; }
+    }
+    if (idx < 0) return pairs.every(function (p) { return Math.abs(p[1]) <= 1e-6; });
+    const k = pairs[idx][1] / pairs[idx][0];
+    if (!Number.isFinite(k) || Math.abs(k) < 1e-9) return false;
+    for (const p of pairs) {
+      if (Math.abs(p[0]) > 1e-6) {
+        if (!close(p[1], k * p[0])) return false;
+      } else if (Math.abs(p[1]) > 1e-6) return false;
+    }
+    return true;
+  }
+
   function equivalent(a, b) {
     const sa = String(a == null ? '' : a).trim();
     const sb = String(b == null ? '' : b).trim();
     if (!sa || !sb) return false;
     if (sa.toLowerCase().replace(/\s+/g, '') === sb.toLowerCase().replace(/\s+/g, '')) return true;
-    const ta = tokenize(latexToPlain(sa)), tb = tokenize(latexToPlain(sb));
-    const ra = splitRelation(ta), rb = splitRelation(tb);
-    if (!!ra !== !!rb) return false;
-    if (ra && rb) return relationEquivalent(ra, rb);
-    const pa = parse(sa), pb = parse(sb);
-    if (!pa || !pb) return false;
-    return compareExpressions(pa, pb);
+    const va = formulaVariants(sa), vb = formulaVariants(sb);
+    for (const ta of va) {
+      const ra = splitRelation(ta);
+      for (const tb of vb) {
+        const rb = splitRelation(tb);
+        if (!!ra !== !!rb) continue;
+        if (ra && rb) {
+          if (ra.op === '=' && rb.op === '=' && compareRelationsGeneric(ra, rb)) return true;
+          if (relationEquivalent(ra, rb)) return true;
+        } else if (!ra && !rb) {
+          const pa = parseTokens(ta), pb = parseTokens(tb);
+          if (pa && pb && compareExpressions(pa, pb)) return true;
+        }
+      }
+    }
+    return false;
   }
 
-  return { latexToPlain: latexToPlain, normalizeWords: normalizeWords, parse: parse, numericValue: numericValue, equivalent: equivalent };
+  function formulaMismatchNote(answer, expected) {
+    const sa = String(answer == null ? '' : answer).trim();
+    const se = String(expected == null ? '' : expected).trim();
+    if (!sa || !se) return '';
+    const aa = sa.split('='), ee = se.split('=');
+    if (aa.length !== 2 || ee.length !== 2) return '';
+    if (!/[a-zA-Z]/.test(aa[0] + aa[1]) || !/[a-zA-Z]/.test(ee[0] + ee[1])) return '';
+    return 'Your equation "' + sa + '" is not algebraically the same as the mark-scheme equation "' + se + '". Check the indices, the signs and whether the terms are multiplied or divided. The correct relationship is ' + se + '.';
+  }
+
+  return { latexToPlain: latexToPlain, normalizeWords: normalizeWords, parse: parse, numericValue: numericValue, equivalent: equivalent, formulaMismatchNote: formulaMismatchNote };
 });

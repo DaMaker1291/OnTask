@@ -10,6 +10,7 @@ const unlock = require('../core/unlock');
 const srs = require('../core/srs');
 const { buildSample, SAMPLE_CODE } = require('../core/seed');
 const aiMarker = require('./ai-marker');
+const LocalReader = require('../core/local-reader');
 
 const PROTECTED_BUNDLE_IDS = Engine.helpers.PROTECTED_BUNDLE_IDS;
 const PROTECTED_NAMES = Engine.helpers.PROTECTED_NAMES;
@@ -46,6 +47,11 @@ class OnTaskService {
     if (!state && o.seedState) state = clone(o.seedState);
     this.engine = new Engine(state, this.now());
     this._persist(true);
+    if (this.engine.state.settings.ai && this.engine.state.settings.ai.localRead) {
+      try {
+        LocalReader.probe({ settingsAi: this.engine.state.settings.ai }).then(() => { try { this._broadcastState(); } catch (e) {} }).catch(() => {});
+      } catch (e) {}
+    }
   }
 
   now() { return Date.now() + this.clockOffset; }
@@ -97,6 +103,36 @@ class OnTaskService {
     this._persist(true);
     this._broadcastState();
     return aiMarker.status(this.engine.state.settings.ai);
+  }
+  async saveLocalReaderConfig(patch) {
+    const p = patch && typeof patch === 'object' ? patch : {};
+    const cur = this.engine.state.settings.ai || {};
+    const localPatch = {};
+    if (p.localRead !== undefined) localPatch.localRead = !!p.localRead;
+    if (p.enabled !== undefined) localPatch.localRead = !!p.enabled;
+    if (p.localModel !== undefined) localPatch.localModel = LocalReader.normalizeConfig({ localModel: p.localModel }).modelId;
+    if (p.modelId !== undefined) localPatch.localModel = LocalReader.normalizeConfig({ localModel: p.modelId }).modelId;
+    if (p.localContext !== undefined) localPatch.localContext = LocalReader.clampContext(p.localContext);
+    if (p.localBackend !== undefined) localPatch.localBackend = p.localBackend;
+    this.engine.updatePreferences({ ai: localPatch }, this.now());
+    if (this.engine.state.settings.ai.localRead) {
+      try { await LocalReader.probe({ settingsAi: this.engine.state.settings.ai }); } catch (e) {}
+    }
+    this._persist(true);
+    this._broadcastState();
+    return aiMarker.status(this.engine.state.settings.ai);
+  }
+  async testLocalReaderConfig(patch) {
+    const cur = Object.assign({}, this.engine.state.settings.ai || {});
+    const p = patch && typeof patch === 'object' ? patch : {};
+    const candidate = Object.assign({}, cur, {
+      localRead: p.localRead !== undefined ? !!p.localRead : (p.enabled !== undefined ? !!p.enabled : cur.localRead),
+      localModel: p.localModel !== undefined ? p.localModel : (p.modelId !== undefined ? p.modelId : cur.localModel),
+      localContext: p.localContext !== undefined ? p.localContext : cur.localContext
+    });
+    const res = await LocalReader.testConnection(candidate, {});
+    this._broadcastState();
+    return res;
   }
   async testAiConfig(patch) {
     const cur = Object.assign({}, this.engine.state.settings.ai || {});
@@ -782,14 +818,32 @@ class OnTaskService {
   togglePlannerTopic(subject, topicId) { const r = this.engine.togglePlannerTopic(subject, topicId, this.now()); this._persist(true); this._broadcastState(); return r; }
   completePlannerBlock(blockId) { const r = this.engine.completePlannerBlock(blockId); this._persist(true); this._broadcastState(); return r; }
   missPlannerBlock(blockId) { const r = this.engine.missPlannerBlock(blockId); this._persist(true); this._broadcastState(); return r; }
-  markWhiteboard(input) {
+  async markWhiteboard(input) {
     const x = Object.assign({}, input || {});
-    if (this._aiReady()) {
-      let meta = null;
-      try { meta = this.engine.whiteboardQuestionMeta(); } catch (e) { meta = null; }
-      if (meta) return this._markWhiteboardAI(x, meta);
+    let meta = null;
+    try { meta = this.engine.whiteboardQuestionMeta(); } catch (e) { meta = null; }
+    const aiCfg = this.engine.state.settings.ai || {};
+    const localCfg = LocalReader.normalizeConfig(aiCfg);
+    if (localCfg.enabled && meta && meta.questionType !== 'choice') {
+      const original = String(x.answerText == null ? (x.answer == null ? '' : x.answer) : x.answerText).trim();
+      const subjectText = String(meta.subject || '') + ' ' + String(meta.track || '');
+      const mathsish = /math|physic|chem|fsmq|further/i.test(subjectText) || (/[=^+*/\\]/.test(original) && /[a-zA-Z]/.test(original));
+      if (original && mathsish) {
+        const lr = await LocalReader.readTyped(original, { subject: meta.subject || '', title: meta.title || '', prompt: meta.prompt || '' }, { settingsAi: aiCfg });
+        if (lr.ok && lr.text) {
+          const trust = !lr.unsure && Number(lr.confidence) >= 60;
+          x.localReaderInfo = { read: true, trusted: trust, label: lr.label || 'Read by local AI', engine: lr.engine || '', explanation: lr.explanation || '', original: original, cleaned: lr.text, usedCleaned: trust && lr.text.trim() !== original };
+          if (trust && lr.text.trim() !== original) x.answerText = lr.text;
+        } else {
+          x.localReaderInfo = { read: false, label: lr.label || 'Local AI reader not available', reason: lr.reason || '' };
+        }
+      }
+    }
+    if (this._aiReady() && meta) {
+      return this._markWhiteboardAI(x, meta);
     }
     const r = this.engine.markWhiteboard(x, this.now());
+    if (r && x.localReaderInfo) r.localReader = x.localReaderInfo;
     if (r && r.marked) { this._persist(true); this._broadcastState(); }
     return r;
   }

@@ -896,7 +896,7 @@
       ],
       calcs: [
         ['A particle has s = t^2 - 6t + 8 for 0 <= t <= 5. Find the total distance travelled in m.', 13, 'v = 2t - 6, so it turns at t = 3. s(0) = 8, s(3) = -1 and s(5) = 3. Distance = |−1 − 8| + |3 − (−1)| = 9 + 4 = 13 m.', 0.001, '13', 'Find the turning time, evaluate s at 0, 3 and 5, then add the distances.'],
-        ['For s = t^2 - 6t + 8 on 0 <= t <= 5, find the average speed in m/s.', 2.6, 'Total distance is 13 m over 5 s, so average speed = 13/5 = 2.6 m/s.', 0.001, '2.6', 'Use total distance divided by total time.']
+        ['For s = t^2 - 4t + 5 on 0 <= t <= 4, find the average speed in m/s.', 2, 'v = 2t - 4, so it turns at t = 2. s(0) = 5, s(2) = 1 and s(4) = 5, so distance = |1 - 5| + |5 - 1| = 8 m. Average speed = 8/4 = 2 m/s.', 0.001, '2', 'Use total distance divided by total time.']
       ],
       choice: ['A particle has v = 3t^2 - 12t + 9. At which times is it instantaneously at rest?', ['t = 1 and t = 3', 't = 0 and t = 3', 't = -1 and t = -3', 't = 3 only'], 0, '3t^2 - 12t + 9 = 3(t - 1)(t - 3) = 0, so v = 0 at t = 1 and t = 3.', 'Factorise 3t^2 - 12t + 9 = 3(t - 1)(t - 3).'],
       written: {

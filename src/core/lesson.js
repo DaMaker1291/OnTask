@@ -1238,7 +1238,15 @@
         q.accept.some(function (a) { const n = normalizeText(a); return n && normalizeText(answer) === n; }) ||
         !!(MathAnswer && q.accept.some(function (a) { try { return MathAnswer.equivalent(answer, a); } catch (e) { return false; } }));
       const near = !ok && q.accept.some(function (a) { const x = stripPunctTight(a); return x.length >= 5 && Math.abs(x.length - given.length) <= 1 && lev(x, given) <= 1; });
-      return { correct: ok, nearMiss: near, result: { correct: ok, nearMiss: near, given: answer, expected: q.accept[0], why: q.why, reteach: q.reteach } };
+      let why = q.why;
+      if (!ok && MathAnswer && MathAnswer.formulaMismatchNote) {
+        const formulaExp = q.accept.find(function (a) { return /=/.test(String(a)) && /[a-zA-Z]/.test(String(a)); });
+        if (formulaExp) {
+          const note = MathAnswer.formulaMismatchNote(answer, formulaExp);
+          if (note) why = (why ? why + ' ' : '') + note;
+        }
+      }
+      return { correct: ok, nearMiss: near, result: { correct: ok, nearMiss: near, given: answer, expected: q.accept[0], why: why, reteach: q.reteach } };
     }
     // written: mark scheme key points (negation-aware since Round 16)
     const text = normalizeText(answer);

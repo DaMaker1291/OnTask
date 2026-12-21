@@ -584,6 +584,7 @@ function plainSourceHtml(v) {
   return (L && typeof L.sourceTextHtml === 'function') ? L.sourceTextHtml(v) : nl2br(v);
 }
 function aiMarkerStatus() { return (typeof S !== 'undefined' && S.snap && S.snap.aiStatus) ? S.snap.aiStatus : null; }
+function localReaderStatus() { const st = aiMarkerStatus(); return st && st.localReader ? st.localReader : null; }
 function markerNoteHtml(marker, extraClass) {
   const m = marker || null;
   if (m && m.mode === 'ai') {
@@ -640,7 +641,7 @@ function lessonFeedbackHtml(lesson, view, session, isFinal) {
       '<div class="ll-actions"><button type="button" class="btn btn-primary btn-lg" data-action="lessonAdvance" data-autofocus>' + esc(nextLabel) + ' ' + icon('arrowRight', 18) + '</button></div></section>';
   }
   return '<section class="ll-card ll-feedback is-wrong" aria-labelledby="ll-feedback-title"><div class="ll-feedback-mark">' + icon('rotate', 28) + '</div><p class="eyebrow">' + (isFinal ? 'Final check' : 'Marked') + ' · not quite</p><h1 class="ll-heading" id="ll-feedback-title">Not quite yet. Let us look at it another way.</h1>' +
-    (fb.summary ? '<p class="ll-feedback-sum">' + esc(fb.summary) + (fb.nearMiss ? ' You are very close — check the spelling.' : '') + '</p>' : '') + aiFeedbackHtml + whyWrongHtml +
+    (fb.summary && !/^not quite(?: yet)?\.?$/i.test(String(fb.summary).trim()) ? '<p class="ll-feedback-sum">' + esc(fb.summary) + (fb.nearMiss ? ' You are very close — check the spelling.' : '') + '</p>' : (fb.nearMiss ? '<p class="ll-feedback-sum">You are very close — check the spelling.</p>' : '')) + aiFeedbackHtml + whyWrongHtml +
     (fb.pointsHit || fb.pointsMissed ? lessonPointsHtml(fb, isMaths, isCs) : '') + diagHtml + markerHtml + markingUnsureHtml + teachPointsHtml +
     '<div class="ll-reteach"><p class="eyebrow">Re-teach this exact step</p><p>' + mh(fb.reteach || q.reteach || '') + '</p></div>' + matchNote +
     '<p class="form-hint">' + (fb.goBackToTeach ? 'OnTask goes back to this exact step, then gives you a fresh question on the same skill.' : fb.retryNext ? 'OnTask will give you a fresh question on the same skill.' : 'You have another try. The answer is not shown yet. Use the re-teach above.') + '</p>' +
@@ -720,20 +721,35 @@ function whiteboardMethodLine(rec) {
   const r = rec.recognition || {};
   const m = rec.marker || null;
   const hand = r.method === 'ocr' || r.method === 'ocr-edited';
+  const lr = rec.localReader || null;
+  const localLine = lr
+    ? (lr.read
+      ? ' Local AI read the answer (' + (lr.label || 'read by local AI') + (lr.explanation ? ': ' + lr.explanation : '') + '). The mark still came from the mark-scheme rules.'
+      : ' Local AI reader was not available (' + (lr.reason || 'not available') + '), so OnTask used its existing reader.')
+    : '';
   if (m && m.mode === 'ai') {
-    return 'Marked by AI' + (m.provider ? ' · ' + m.provider : '') + (m.model ? ' · ' + m.model : '') + (hand ? ' from the recognised handwriting text.' : ' from the typed answer.') + (r.method === 'ocr-edited' ? ' You fixed the recognised text before marking.' : '') + ' Ink attached.';
+    return 'Marked by AI' + (m.provider ? ' · ' + m.provider : '') + (m.model ? ' · ' + m.model : '') + (hand ? ' from the recognised handwriting text.' : ' from the typed answer.') + (r.method === 'ocr-edited' ? ' You fixed the recognised text before marking.' : '') + ' Ink attached.' + localLine;
   }
-  if (m && m.mode === 'fallback') return 'Offline fallback used: the AI marker was not available (' + (m.reason || 'not available') + '). Marked by key-point matching' + (hand ? ' from the recognised handwriting text' : ' from the typed answer') + '. Check each point against your handwriting.';
-  if (r.method === 'ocr') return 'Marked from the recognised handwriting text (OCR, no edits). Ink attached. Check any misread words in the recognised text below.';
-  if (r.method === 'ocr-edited') return 'Marked from the recognised text after you fixed misread words. Ink attached.';
-  return 'Marked from the typed fallback; check each point against your handwriting. Ink attached.';
+  if (m && m.mode === 'fallback') return 'Offline fallback used: the AI marker was not available (' + (m.reason || 'not available') + '). Marked by key-point matching' + (hand ? ' from the recognised handwriting text' : ' from the typed answer') + '. Check each point against your handwriting.' + localLine;
+  if (r.method === 'ocr') return 'Marked from the recognised handwriting text (OCR, no edits). Ink attached. Check any misread words in the recognised text below.' + localLine;
+  if (r.method === 'ocr-edited') return 'Marked from the recognised text after you fixed misread words. Ink attached.' + localLine;
+  return 'Marked from the typed fallback; check each point against your handwriting. Ink attached.' + localLine;
 }
 function whiteboardOcrBlockHtml(wb) {
   const o = wb.ocr;
   if (!wb.ink) return '';
   if (!o || o.status === 'reading') {
     const stR = aiMarkerStatus();
-    return '<div class="wb-ocr wb-ocr-reading" data-wb-ocr-status="reading" role="status"><p class="eyebrow">' + icon('book', 14) + ' Reading handwriting…</p><p>' + (stR && stR.configured ? 'The AI handwriting reader is reading your ink and your answer.' : 'No AI reader is set up, so the offline reader is reading your ink on this Mac. No internet is used. Add an AI reader in Settings for handwriting in every subject.') + '</p></div>';
+    const loc = localReaderStatus();
+    let readMsg;
+    if (loc && loc.enabled) {
+      readMsg = loc.available
+        ? 'The local AI reader (' + esc(loc.modelLabel) + ') is reading your ink on this Mac. It only transcribes and explains your writing; the mark still comes from the mark scheme.'
+        : 'Local AI reading is on, but it is not available right now (' + esc(loc.reason || 'not available') + '). The existing offline reader is reading your ink instead.';
+    } else {
+      readMsg = stR && stR.configured ? 'The AI handwriting reader is reading your ink and your answer.' : 'No AI reader is set up, so the offline reader is reading your ink on this Mac. No internet is used. Add a local AI reader or an AI reader in Settings for handwriting in every subject.';
+    }
+    return '<div class="wb-ocr wb-ocr-reading" data-wb-ocr-status="reading" role="status"><p class="eyebrow">' + icon('book', 14) + ' Reading handwriting…</p><p>' + readMsg + '</p></div>';
   }
   if (o.status === 'unsure') {
     return '<div class="wb-ocr wb-ocr-unsure" data-wb-ocr-status="unsure" role="status"><p class="eyebrow">' + icon('rotate', 14) + ' Could not read your handwriting with confidence</p><p>' + esc(o.reason || 'I am not sure I read all of your marks correctly. Please write it again clearly, or type the answer in the box.') + '</p><p class="form-hint">OnTask will not guess a mark. Write it again more clearly on the whiteboard, or type the answer below. Reader: ' + esc(o.engine || 'handwriting reader') + (o.fallbackNote ? '. ' + esc(o.fallbackNote) : '') + '.</p></div>';
@@ -744,10 +760,16 @@ function whiteboardOcrBlockHtml(wb) {
   }
   const text = String(o.text || '');
   const has = !!text.trim();
+  const localRead = o.engineKind === 'local-ai';
   const aiRead = o.engineKind === 'ai-vision';
-  return '<div class="wb-ocr" data-wb-ocr-status="done"><p class="eyebrow">' + icon('check', 14) + ' Recognised handwriting' + (aiRead ? ' · AI reader' : ' · offline reader') + '</p>' +
+  const readerLabel = localRead ? ' · local AI reader' : (aiRead ? ' · AI reader' : ' · offline reader');
+  return '<div class="wb-ocr" data-wb-ocr-status="done" data-local-reader-label="' + attr(localRead ? 'local-ai' : (o.localFallback ? 'local-ai-unavailable' : 'existing-reader')) + '"><p class="eyebrow">' + icon('check', 14) + ' Recognised handwriting' + readerLabel + '</p>' +
     '<div class="wb-ocr-text' + (has ? '' : ' is-empty') + '" data-wb-ocr-text>' + (has ? esc(text) : 'No words were recognised. Write the words you wrote in the box below, or send the ink to Freebuff.') + '</div>' +
-    '<p class="form-hint">Reader: ' + esc(o.engine || 'tesseract.js offline') + ' · confidence ' + Math.round(Number(o.confidence) || 0) + '%. ' + (aiRead ? 'Read by AI from the image. Check every word, number and symbol in the box below and fix any misread words before marking.' : 'Handwriting can be misread: check every word and number in the box below and fix any misread words before marking.') + '</p>' + (o.fallbackNote ? '<p class="wb-ocr-fallback" data-wb-ocr-fallback role="note">' + esc(o.fallbackNote) + '</p>' : '') + '</div>';
+    '<p class="form-hint">Reader: ' + esc(o.engine || (localRead ? 'local AI' : 'tesseract.js offline')) + ' · confidence ' + Math.round(Number(o.confidence) || 0) + '%. ' + (localRead ? 'Read by the local AI model from the image. It only transcribes and explains; the mark still comes from the mark scheme. Check every word, number and symbol in the box below and fix any misread words before marking.' : (aiRead ? 'Read by AI from the image. Check every word, number and symbol in the box below and fix any misread words before marking.' : 'Handwriting can be misread: check every word and number in the box below and fix any misread words before marking.')) + '</p>' +
+    (o.explanation ? '<p class="wb-ocr-explain" data-wb-ocr-explain>' + esc(o.explanation) + '</p>' : '') +
+    (o.confidenceNote ? '<p class="wb-ocr-fallback" data-wb-confidence-note role="note">' + esc(o.confidenceNote) + '</p>' : '') +
+    (o.fallbackNote ? '<p class="wb-ocr-fallback" data-wb-ocr-fallback role="note">' + esc(o.fallbackNote) + '</p>' : '') +
+    (o.localFallback ? '<p class="wb-ocr-fallback" data-local-reader-unavailable role="note">Local AI reader not available. OnTask used its existing offline reader.</p>' : '') + '</div>';
 }
 function whiteboardDynamicHtml() {
   const wb = UI.whiteboard; if (!wb || !wb.open) return '';
@@ -818,14 +840,14 @@ function runWhiteboardOcr(wb, ink) {
     const cur = UI.whiteboard;
     if (!cur || !cur.open || cur !== wb || seq !== whiteboardOcrSeq) return;
     if (res && res.ok && res.text) {
-      cur.ocr = { status: 'done', text: String(res.text || ''), confidence: Number(res.confidence) || 0, engine: res.engine || '', engineKind: res.engineKind || '', readBy: res.readBy || '', ms: Number(res.ms) || 0, fallbackNote: res.fallbackNote || '' };
+      cur.ocr = { status: 'done', text: String(res.text || ''), confidence: Number(res.confidence) || 0, engine: res.engine || '', engineKind: res.engineKind || '', readBy: res.readBy || '', ms: Number(res.ms) || 0, fallbackNote: res.fallbackNote || '', explanation: res.explanation || '', confidenceNote: res.confidenceNote || '', localFallback: !!res.localFallback, label: res.label || '' };
       cur.typed = cur.ocr.text;
       cur.ocrEdited = false;
     } else if (res && res.unsure) {
       cur.ocr = { status: 'unsure', reason: res.reason || res.error || 'I am not sure I read all of your marks. Please write it again clearly, or type the answer in the box.', engine: res.engine || '', confidence: Number(res.confidence) || 0, engineKind: res.engineKind || '', fallbackNote: res.fallbackNote || '' };
       cur.typed = '';
     } else {
-      cur.ocr = { status: 'error', error: (res && (res.error || res.reason || res.gap)) || 'The handwriting reader could not read this image.', fallbackNote: (res && res.fallbackNote) || '' };
+      cur.ocr = { status: 'error', error: (res && (res.error || res.reason || res.gap)) || 'The handwriting reader could not read this image.', fallbackNote: (res && res.fallbackNote) || '', localFallback: !!(res && res.localFallback) };
       cur.typed = '';
     }
     renderWhiteboardDynamic();
@@ -1441,6 +1463,24 @@ const actions = {
     } catch (e) { if (out) { out.textContent = errText(e); out.className = 'ai-test-result is-bad'; } toast(errText(e), 'error'); }
     finally { if (btn) busyButton(btn, false); }
   },
+  async testLocalReader(btn) {
+    const form = document.querySelector('form[data-form="localReaderSettings"]');
+    const enabled = !!(form && form.elements && form.elements.enabled && form.elements.enabled.checked);
+    const model = form ? formVal(form, 'localModel') : '';
+    const out = document.querySelector('[data-local-test-result]');
+    if (btn) busyButton(btn, true, 'Checking…');
+    try {
+      const res = await api.testLocalReaderConfig({ localRead: enabled, localModel: model });
+      const msg = res && res.ok
+        ? 'Local reader is ready · ' + (res.modelLabel || '') + ' via ' + (res.backendLabel || 'local') + ' · ' + (res.freeMb != null ? res.freeMb + ' MB free' : '')
+        : 'Local reader is not available: ' + ((res && (res.reason || res.error)) || 'unknown reason') + ' The existing reader still works.';
+      UI.localReaderTest = msg;
+      if (out) { out.textContent = msg; out.className = 'ai-test-result ' + (res && res.ok ? 'is-ok' : 'is-bad'); }
+      await syncSnapshot();
+      toast(msg, res && res.ok ? undefined : 'error');
+    } catch (e) { if (out) { out.textContent = errText(e); out.className = 'ai-test-result is-bad'; } toast(errText(e), 'error'); }
+    finally { if (btn) busyButton(btn, false); }
+  },
   async clearAiKey() {
     try { await api.saveAiConfig({ clearKey: true }); UI.aiTest = 'Saved API key removed. Offline fallback will be used until you add a key again.'; await syncSnapshot(); toast('Saved API key removed.'); }
     catch (e) { toast(errText(e), 'error'); }
@@ -2036,6 +2076,20 @@ const forms = {
       await api.savePlannerTimetable(tt);
       await syncSnapshot();
       toast('Timetable saved. The plan moved around your school lessons.');
+    } catch (e) { if (btn) busyButton(btn, false); setFormError(form, errText(e)); }
+  },
+  async localReaderSettings(form) {
+    clearFormError(form);
+    const enabledBox = form.elements ? form.elements.enabled : null;
+    const enabled = !!(enabledBox && enabledBox.checked);
+    const model = formVal(form, 'localModel');
+    const btn = form.querySelector('button[type="submit"]');
+    if (btn) busyButton(btn, true, 'Saving…');
+    try {
+      await api.saveLocalReaderConfig({ localRead: enabled, localModel: model });
+      UI.localReaderTest = enabled ? 'Local reader settings saved. OnTask checked this Mac for Ollama, llama.cpp and the model.' : 'Local AI reading is off. OnTask uses the existing offline reader.';
+      await syncSnapshot();
+      toast('Local reader settings saved.');
     } catch (e) { if (btn) busyButton(btn, false); setFormError(form, errText(e)); }
   },
   async aiSettings(form) {

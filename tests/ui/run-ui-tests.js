@@ -3100,6 +3100,70 @@ async function main() {
     } finally { await fApp.close(); }
   });
 
+  await test('formula equivalence UI: typing P = I^2 X R on the electrical power lesson is marked right with the mark scheme shown', async () => {
+    const { app: eqApp, page: eqPage, errors: eqErrors } = await launch({ seed: true });
+    try {
+      await waitText(eqPage, 'An Inspector Calls');
+      await eqPage.evaluate(() => window.ontask.startLesson({ lessonId: 'physics-course-elec-power-i2r', level: 'GCSE', restart: true }));
+      await eqPage.waitForSelector('.lesson-lock', { timeout: 12000 });
+      let cur = await lessonCurrent(eqPage);
+      let guard = 0;
+      while (cur && guard++ < 14) {
+        if (cur.stage === 'teach' || cur.stage === 'recap') { await click(eqPage, '[data-action="lessonAdvance"]'); cur = await lessonCurrent(eqPage); continue; }
+        if (cur.stage === 'question') break;
+        break;
+      }
+      assert.ok(cur && cur.stage === 'question', 'reached the power equation question');
+      await waitText(eqPage, 'Write the power equation using current and resistance', 8000);
+      await fill(eqPage, '#lesson-answer', 'P = I^2 X R');
+      await eqPage.locator('form[data-form="lessonAnswer"] button[type="submit"]').click();
+      await eqPage.waitForSelector('.ll-feedback.is-correct', { timeout: 8000 });
+      const fbText = await eqPage.locator('.ll-feedback.is-correct').innerText();
+      assert.match(fbText, /Right first time|That is it/i, 'typed equivalent formula is marked right');
+      assert.match(fbText, /Why this is right/i, 'feedback explains why it is right');
+      assert.match(fbText, /Power = current squared x resistance/i, 'mark-scheme formula is shown');
+      assert.match(fbText, /P = I\^2 R|current squared x resistance/i, 'mark-scheme working and key idea are shown');
+      assert.ok(!/Not quite|not algebraically/i.test(fbText), 'equivalent form is not rejected');
+      await shot(eqPage, '143-formula-equivalent-power-marked-right');
+      assert.deepEqual(eqErrors, []);
+    } finally { await eqApp.close(); }
+  });
+
+  await test('local reader settings: switch, model size, free memory, plain small-model note and clear unavailable state', async () => {
+    const { app: lrApp, page: lrPage, errors: lrErrors } = await launch({ seed: true });
+    try {
+      await waitText(lrPage, 'An Inspector Calls');
+      await click(lrPage, '[data-action="go"][data-view="settings"]');
+      await lrPage.waitForSelector('[data-local-reader-card]', { timeout: 10000 });
+      await waitText(lrPage, 'Local AI reading');
+      assert.match(await lrPage.locator('[data-local-reader-badge]').innerText(), /Off · existing reader/i, 'local reader is off by default');
+      const settingsText = await lrPage.locator('[data-local-reader-card]').innerText();
+      assert.match(settingsText, /Free memory now:\s*\d+\s*MB/i, 'free memory is shown');
+      assert.match(settingsText, /small model makes more mistakes than a big one/i, 'plain note about small models is shown');
+      assert.match(settingsText, /never allows 7B or larger/i, 'size limit is stated plainly');
+      assert.match(settingsText, /never pulls a big model automatically/i, 'no automatic big-model download is stated');
+      const modelOptions = await lrPage.locator('#local-read-model option').allTextContents();
+      assert.equal(modelOptions.length, 3, 'exactly three safe model choices');
+      assert.match(modelOptions[0], /Qwen3\.5 2B Q4/i);
+      assert.match(modelOptions[1], /Qwen3\.5 4B/i);
+      assert.match(modelOptions[2], /Llama 3\.2 3B/i);
+      assert.equal(modelOptions.some(function (t) { return /\b(?:7|8|13|70)B\b/i.test(t); }), false, 'no 7B or bigger option');
+      assert.equal(await lrPage.locator('#local-read-enabled').isChecked(), false, 'switch is visibly present and off');
+      await lrPage.locator('#local-read-enabled').check();
+      await lrPage.selectOption('#local-read-model', 'qwen3.5-2b-q4');
+      await click(lrPage, 'form[data-form="localReaderSettings"] button[type="submit"]');
+      await waitText(lrPage, 'Local reader settings saved.', 10000);
+      const snap = await lrPage.evaluate(async () => await window.ontask.getSnapshot());
+      assert.equal(snap.data.settings.ai.localRead, true, 'settings switch saved');
+      assert.equal(snap.data.settings.ai.localModel, 'qwen3.5-2b-q4', 'default model saved');
+      assert.match(await lrPage.locator('[data-local-reader-badge]').innerText(), /Local AI on/i, 'badge shows local AI is on');
+      const statusText = await lrPage.locator('[data-local-reader-status]').innerText();
+      assert.match(statusText, /existing offline reader|not available/i, 'unavailable model server is said plainly, not hidden');
+      await shot(lrPage, '144-local-reader-settings');
+      assert.deepEqual(lrErrors, []);
+    } finally { await lrApp.close(); }
+  });
+
   const failed = results.filter(r => !r.ok);
   fs.writeFileSync(path.join(ROOT, 'out', 'ui-test-results.json'), JSON.stringify({ when: new Date().toISOString(), total: results.length, passed: results.length - failed.length, failed: failed.length, results }, null, 2));
   console.log('\n' + (results.length - failed.length) + ' passed, ' + failed.length + ' failed, ' + results.length + ' total');

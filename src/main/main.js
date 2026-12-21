@@ -270,9 +270,29 @@ function registerIpc() {
         const payload = a[0] || {};
         const settingsAi = service && service.engine ? service.engine.state.settings.ai : {};
         const status = aiMarker.status(settingsAi);
+        const LocalReader = require('../core/local-reader');
         let activeMeta = null;
         try { activeMeta = service && service.engine ? service.engine.whiteboardQuestionMeta() : null; } catch (e) { activeMeta = null; }
         let aiFail = null;
+        let localFail = null;
+        const localStatus = status.localReader || LocalReader.status(settingsAi);
+        if (localStatus && localStatus.enabled) {
+          const lr = await LocalReader.read({
+            image: payload.image,
+            maths: payload.maths !== false,
+            subject: activeMeta ? activeMeta.subject : '',
+            title: activeMeta ? activeMeta.title : '',
+            prompt: activeMeta ? activeMeta.prompt : '',
+            strokeSummary: Array.isArray(payload.strokes) ? (payload.strokes.length + ' pen strokes') : ''
+          }, { settingsAi: settingsAi });
+          if (lr && lr.ok && !lr.unsure) return { ok: true, value: lr };
+          if (lr && lr.ok && lr.unsure) {
+            // The local model was not sure. Still offer existing reader rather than guessing a mark from ink.
+            localFail = { reason: 'The local model was not sure it read every mark.', localUnsure: true };
+          } else {
+            localFail = lr || { reason: 'The local reader did not reply.' };
+          }
+        }
         if (status.configured) {
           const r = await aiMarker.readHandwriting({
             image: payload.image,
@@ -291,10 +311,16 @@ function registerIpc() {
           strokes: Array.isArray(payload.strokes) ? payload.strokes : [],
           maths: payload.maths !== false
         });
+        if (localFail) {
+          result.localConfigured = true;
+          result.localFallback = true;
+          result.localReaderLabel = 'Local AI reader not available';
+          result.fallbackNote = 'Local AI reading did not run (' + (localFail.reason || 'it was not available') + '). OnTask used the existing offline handwriting reader instead.';
+        }
         if (aiFail && status.configured) {
           result.aiConfigured = true;
           result.aiFallback = true;
-          result.fallbackNote = 'The AI handwriting reader was not available (' + (aiFail.reason || aiFail.error || 'it could not be reached') + '). OnTask used the offline handwriting reader instead.';
+          result.fallbackNote = (result.fallbackNote ? result.fallbackNote + ' ' : '') + 'The AI handwriting reader was not available (' + (aiFail.reason || aiFail.error || 'it could not be reached') + '). OnTask used the offline handwriting reader instead.';
         }
         return { ok: true, value: result };
       }

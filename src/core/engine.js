@@ -352,7 +352,7 @@
       security: { codeHash: null, codeSalt: null },
       settings: {
         theme: 'system', strictMode: false, strictWaitSeconds: 60, reviewReminders: true,
-        ai: { provider: '', baseUrl: '', model: '', visionModel: '', apiKey: '' },
+        ai: { provider: '', baseUrl: '', model: '', visionModel: '', apiKey: '', localRead: false, localModel: 'qwen3.5-2b-q4', localContext: 2048, localBackend: 'auto' },
         blockedSites: DEFAULT_BLOCKED_SITES.slice(),
         allowedApps: defaultApps(DEFAULT_STUDY_IDS),
         blockedApps: defaultApps(DEFAULT_BLOCKED_IDS)
@@ -373,12 +373,21 @@
     state.security = Object.assign({}, base.security, raw.security || {});
     state.settings = Object.assign({}, base.settings, raw.settings || {});
     const rai = (raw.settings && raw.settings.ai) || {};
+    const localAllowedModel = ['qwen3.5-2b-q4', 'qwen3.5-4b-q4', 'llama3.2-3b-q4'];
+    const localModel = localAllowedModel.indexOf(String(rai.localModel || '')) >= 0 ? String(rai.localModel) : 'qwen3.5-2b-q4';
+    const localContextRaw = Math.round(Number(rai.localContext) || 2048);
+    const localContext = localContextRaw < 2048 ? 2048 : (localContextRaw > 4096 ? 4096 : localContextRaw);
+    const localBackend = ['auto', 'ollama', 'llama.cpp', 'bundled'].indexOf(String(rai.localBackend || 'auto')) >= 0 ? String(rai.localBackend || 'auto') : 'auto';
     state.settings.ai = {
       provider: String(rai.provider == null ? '' : rai.provider).slice(0, 30),
       baseUrl: String(rai.baseUrl == null ? '' : rai.baseUrl).slice(0, 300),
       model: String(rai.model == null ? '' : rai.model).slice(0, 120),
       visionModel: String(rai.visionModel == null ? '' : rai.visionModel).slice(0, 120),
-      apiKey: String(rai.apiKey == null ? '' : rai.apiKey).slice(0, 400)
+      apiKey: String(rai.apiKey == null ? '' : rai.apiKey).slice(0, 400),
+      localRead: !!rai.localRead,
+      localModel: localModel,
+      localContext: localContext,
+      localBackend: localBackend
     };
     state.settings.strictWaitSeconds = clamp(Math.round(Number(state.settings.strictWaitSeconds) || 60), 5, 600);
     state.settings.blockedSites = normalizeSites(state.settings.blockedSites);
@@ -609,7 +618,7 @@
       if (p.theme === 'light' || p.theme === 'dark' || p.theme === 'system') this.state.settings.theme = p.theme;
       if (typeof p.reviewReminders === 'boolean') this.state.settings.reviewReminders = p.reviewReminders;
       if (p.ai && typeof p.ai === 'object') {
-        const cur = this.state.settings.ai || { provider: '', baseUrl: '', model: '', visionModel: '', apiKey: '' };
+        const cur = this.state.settings.ai || { provider: '', baseUrl: '', model: '', visionModel: '', apiKey: '', localRead: false, localModel: 'qwen3.5-2b-q4', localContext: 2048, localBackend: 'auto' };
         const next = Object.assign({}, cur);
         if (p.ai.provider !== undefined) next.provider = String(p.ai.provider == null ? '' : p.ai.provider).trim().slice(0, 30);
         if (p.ai.baseUrl !== undefined) next.baseUrl = String(p.ai.baseUrl == null ? '' : p.ai.baseUrl).trim().slice(0, 300);
@@ -617,6 +626,18 @@
         if (p.ai.visionModel !== undefined) next.visionModel = String(p.ai.visionModel == null ? '' : p.ai.visionModel).trim().slice(0, 120);
         if (p.ai.clearKey) next.apiKey = '';
         else if (p.ai.apiKey) next.apiKey = String(p.ai.apiKey).trim().slice(0, 400);
+        if (p.ai.localRead !== undefined) next.localRead = !!p.ai.localRead;
+        if (p.ai.localModel !== undefined) {
+          const allowedLocal = ['qwen3.5-2b-q4', 'qwen3.5-4b-q4', 'llama3.2-3b-q4'];
+          next.localModel = allowedLocal.indexOf(String(p.ai.localModel)) >= 0 ? String(p.ai.localModel) : 'qwen3.5-2b-q4';
+        }
+        if (p.ai.localContext !== undefined) {
+          const n = Math.round(Number(p.ai.localContext) || 2048);
+          next.localContext = n < 2048 ? 2048 : (n > 4096 ? 4096 : n);
+        }
+        if (p.ai.localBackend !== undefined) {
+          next.localBackend = ['auto', 'ollama', 'llama.cpp', 'bundled'].indexOf(String(p.ai.localBackend)) >= 0 ? String(p.ai.localBackend) : 'auto';
+        }
         this.state.settings.ai = next;
       }
       this.touch(t);
@@ -1184,6 +1205,7 @@
       const marked = Whiteboard.markTyped(x, x.aiMark);
       if (!marked || !marked.ok || !marked.record) return marked || { ok: false, marked: false, error: 'Could not mark that answer.' };
       const rec = marked.record;
+      if (x.localReaderInfo) rec.localReader = Object.assign({}, x.localReaderInfo);
       if (x.aiFail) {
         rec.marker = { mode: 'fallback', provider: x.aiFail.provider || '', model: x.aiFail.model || '', reason: x.aiFail.reason || 'AI marking was not available.' };
         rec.markingNote = ((rec.markingNote ? rec.markingNote + ' ' : '') + 'Offline fallback used: the AI marker could not mark this answer (' + (x.aiFail.reason || 'not available') + ').');

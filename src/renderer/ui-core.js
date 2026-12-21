@@ -1046,6 +1046,37 @@ function settingsView() {
     '<p class="form-hint">The key is stored only in OnTask’s local data on this Mac. It is sent only to the AI provider you choose, and never put in packs, exports or commits. Ollama needs no key: install Ollama, run <code>ollama pull qwen2.5vl:3b</code> in a terminal, then start Ollama. Offline use is never blocked: if the model is missing or fails, OnTask falls back and labels the mark as offline fallback.</p>' +
     '<div class="ai-actions"><button type="submit" class="btn btn-primary">' + icon('check', 17) + ' Save AI settings</button><button type="button" class="btn btn-secondary" data-action="testAi">' + icon('spark', 16) + ' Test connection</button>' + (aiStatus.hasKey && aiStatus.source !== 'env' ? '<button type="button" class="btn btn-quiet" data-action="clearAiKey">Remove saved key</button>' : '') + '</div>' +
     '<p class="ai-test-result" data-ai-test-result role="status">' + esc(UI.aiTest || aiDefaultResult) + '</p></form></section>';
+  const localStatus = aiStatus.localReader || {};
+  const localCfg = st.ai || {};
+  const localOn = !!localCfg.localRead;
+  const localModels = Array.isArray(localStatus.models) && localStatus.models.length ? localStatus.models : [
+    { id: 'qwen3.5-2b-q4', label: 'Qwen3.5 2B Q4', approxMb: 1200, recommended: true },
+    { id: 'qwen3.5-4b-q4', label: 'Qwen3.5 4B Q4 (opt-in, bigger)', approxMb: 2800, optIn: true },
+    { id: 'llama3.2-3b-q4', label: 'Llama 3.2 3B Q4 (opt-in, bigger)', approxMb: 2100, optIn: true }
+  ];
+  const localSelected = localCfg.localModel || 'qwen3.5-2b-q4';
+  const localModelOptions = localModels.map(function (m) {
+    const tag = m.recommended ? ' (default, about 1.2 GB)' : (m.optIn ? ' (opt-in, bigger)' : '');
+    return '<option value="' + attr(m.id) + '"' + (m.id === localSelected ? ' selected' : '') + '>' + esc(m.label + tag) + '</option>';
+  }).join('');
+  const localFree = localStatus.freeMb != null ? localStatus.freeMb + ' MB free' : 'free memory not checked yet';
+  const localModelMb = localStatus.requiredFreeMb != null ? localStatus.requiredFreeMb : 1200;
+  const localModelLabel = localStatus.modelLabel || 'Qwen3.5 2B Q4';
+  const localBadge = localOn ? (localStatus.available ? 'Local AI on · ' + localModelLabel : 'Local AI on · not available') : 'Off · existing reader';
+  const localStatusLine = localStatus.reason || (localOn ? 'Local AI reading is on, but it has not been checked yet. OnTask uses the existing reader until a model is ready.' : 'Local AI reading is off. OnTask uses the existing online/offline reader.');
+  const localNote = localStatus.smallModelNote || 'A small model makes more mistakes than a big one. It only reads and explains your writing; the mark still comes from the mark scheme.';
+  const localCard = '<section class="card settings-card local-reader-card" id="local-reader-settings" data-local-reader-card><div class="card-head"><div><p class="eyebrow">Local AI reading</p><h2 class="section-title">Read handwriting and typed maths with a small local model</h2></div><span class="badge ' + (localOn && localStatus.available ? 'is-done' : 'is-warn') + '" data-local-reader-badge>' + esc(localBadge) + '</span></div>' +
+    '<p class="section-copy">Optional and size-limited for an 8 GB Mac. The local model only transcribes and explains what you wrote into clean text or LaTeX. The mark still comes from the mark-scheme rules and the algebra-equivalent checking — the local AI never decides a mark.</p>' +
+    '<form class="ai-settings-form local-reader-form" data-form="localReaderSettings" novalidate>' +
+    '<div class="field"><label for="local-read-enabled" class="check-row"><input type="checkbox" id="local-read-enabled" name="enabled"' + (localOn ? ' checked' : '') + '><span><strong>Use local AI to read my writing</strong></span></label><p class="form-hint">Off by default. When on, OnTask tries Ollama first, then llama.cpp, then its existing offline reader. If a server or model is missing, OnTask still works and says so.</p></div>' +
+    '<div class="field"><label for="local-read-model">Model size</label><select class="input" id="local-read-model" name="localModel">' + localModelOptions + '</select><p class="form-hint">Default Qwen3.5 2B Q4 uses about 1.2 GB of memory. Qwen3.5 4B or Llama 3.2 3B are opt-in and bigger. OnTask never allows 7B or larger and never pulls a big model automatically.</p></div>' +
+    '<p class="local-memory" data-local-memory>Free memory now: ' + esc(localFree) + '. ' + esc(localModelLabel) + ' needs about ' + esc(localModelMb) + ' MB. OnTask stops and uses the existing reader if free memory is low.</p>' +
+    '<p class="local-ai-note" data-local-note>' + esc(localNote) + '</p>' +
+    '<p class="ai-test-result ' + (localOn && localStatus.available ? 'is-ok' : 'is-bad') + '" data-local-reader-status role="status">' + esc(localStatusLine) + '</p>' +
+    (UI.localReaderTest ? '<p class="ai-test-result" data-local-test-result role="status">' + esc(UI.localReaderTest) + '</p>' : '<p class="ai-test-result" data-local-test-result role="status"></p>') +
+    '<div class="ai-actions"><button type="submit" class="btn btn-primary">' + icon('check', 17) + ' Save local reader settings</button><button type="button" class="btn btn-secondary" data-action="testLocalReader">' + icon('spark', 16) + ' Check local reader</button></div>' +
+    '<p class="form-hint">To use Ollama yourself: install Ollama, run <code>ollama pull qwen3.5:2b</code> in a terminal, then start Ollama. OnTask will not download it for you. Context is kept between 2048 and 4096 tokens; only one answer is read at a time; the model is unloaded after each read.</p>' +
+    '<p class="form-error" role="alert" hidden></p></form></section>';
   const focusRules = '<section class="card settings-card"><div class="card-head"><div><p class="eyebrow">Focus rules</p><h2 class="section-title">Only OnTask and your study apps stay open</h2></div><button type="button" class="btn btn-secondary btn-sm" data-action="openRules">' + icon('lock', 15) + 'Change with code</button></div>' +
     '<div class="rule-block"><p class="rule-label">Study apps that can stay open</p><div class="tag-list">' + st.allowedApps.map(a => '<span class="tag">' + esc(a.name) + '</span>').join('') + '</div></div>' +
     '<div class="rule-block"><p class="rule-label">Always blocked apps</p><div class="tag-list">' + st.blockedApps.map(a => '<span class="tag tag-muted">' + esc(a.name) + '</span>').join('') + '</div></div>' +
@@ -1056,7 +1087,7 @@ function settingsView() {
   const privacy = '<section class="card settings-card"><div class="card-head"><div><p class="eyebrow">Privacy and quiet</p><h2 class="section-title">Local only. No sound. No tracking.</h2></div></div><ul class="privacy-list"><li>' + icon('check', 18) + '<span>Your classwork, cards and focus facts are stored only in OnTask’s folder on this Mac.</span></li><li>' + icon('check', 18) + '<span>AI marking is off until you set a provider. When it is on, only the answer, question and mark scheme go to that provider to be marked or read.</span></li><li>' + icon('check', 18) + '<span>No account, no analytics, no ads, no external tracking.</span></li><li>' + icon('check', 18) + '<span>OnTask never plays sound, including in Study web.</span></li><li>' + icon('check', 18) + '<span>Study web keeps no saved cookies, blocks downloads, and denies camera, microphone, location and notifications.</span></li><li>' + icon('check', 18) + '<span>Review reminders are shown inside OnTask in Today and Review. They stay on this Mac.</span></li></ul></section>';
   const sampleCard = data.meta.isSample ? '<section class="card settings-card sample-card"><div class="card-head"><div><p class="eyebrow">Sample workspace</p><h2 class="section-title">Try it, then start your own</h2></div><span class="badge is-info">Sample</span></div><p class="section-copy">This sample uses the unlock code <strong>' + SAMPLE_CODE + '</strong>. When you are ready, clear it and set up your own workspace with your own code.</p><button type="button" class="btn btn-danger-ghost" data-action="resetSample" data-confirm="0">Set up my own workspace</button></section>' : '';
   const profile = '<section class="card settings-card"><div class="card-head"><div><p class="eyebrow">This study space</p><h2 class="section-title">' + esc(data.meta.studentName || 'Student') + ' · ' + esc(data.meta.className || 'My class') + '</h2></div></div><p class="section-copy">' + (data.meta.teacherName ? 'Teacher: ' + esc(data.meta.teacherName) + '. ' : '') + 'OnTask 1.0 · ' + d.tasks.length + ' tasks · ' + d.cards.length + ' cards · ' + data.sessions.length + ' focus sessions stored.</p></section>';
-  return '<div class="page settings-page">' + head + '<div class="settings-grid"><div class="settings-main">' + theme + aiCard + focusRules + packs + '</div><aside class="settings-side">' + sampleCard + codeCard + privacy + profile + '</aside></div></div>';
+  return '<div class="page settings-page">' + head + '<div class="settings-grid"><div class="settings-main">' + theme + localCard + aiCard + focusRules + packs + '</div><aside class="settings-side">' + sampleCard + codeCard + privacy + profile + '</aside></div></div>';
 }
 
 /* ---------- app render ---------- */
