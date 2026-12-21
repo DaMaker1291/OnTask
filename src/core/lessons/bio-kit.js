@@ -130,7 +130,7 @@
     if (!wrHint) wrHint = 'Include the key terms and link each point to the question.';
 
     var baseWhy = 'Edexcel IGCSE Biology 4BI1 ' + codes.join(', ') + ' (' + spec.title + ').';
-    var reteach = spec.reteach || ('Go back to the worked example for ' + spec.title + ' and follow each step, then use the key idea from the explanation.');
+    var reteach = spec.reteach || ('Start again with the worked example for ' + spec.title + '. Copy its method one line at a time, then change only the numbers or words for this question.');
     function mkReteach(extra) { return extra || reteach; }
     function typedFromFact(f) {
       return { type: 'typed', prompt: f.p, accept: f.a.slice(), why: f.w || baseWhy, reteach: mkReteach(f.r), hint: f.h || '' };

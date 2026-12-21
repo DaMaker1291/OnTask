@@ -157,7 +157,7 @@
     if (!wrHint) wrHint = 'Use the command word, give named evidence and link each point back to the question.';
 
     var baseWhy = 'AQA GCSE Geography 8035 ' + codes.join(', ') + ' (' + spec.title + ').';
-    var reteach = spec.reteach || ('Go back to the worked example for ' + spec.title + ' and follow each step, then use the key idea from the explanation.');
+    var reteach = spec.reteach || ('Start again with the worked example for ' + spec.title + '. Copy its method one line at a time, then change only the numbers or words for this question.');
     function mkReteach(extra) { return extra || reteach; }
     function typedFromFact(f) {
       return { type: 'typed', prompt: f.p, accept: f.a.slice(), why: f.w || baseWhy, reteach: mkReteach(f.r), hint: f.h || '' };

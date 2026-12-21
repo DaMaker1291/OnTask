@@ -66,7 +66,7 @@
         ['multiplier', 'The decimal factor representing the percentage change, such as 1.2 or 0.85.']
       ],
       facts: [
-        ['A price after a 20% increase is £54. What was the original price?', '£45;45', 'The multiplier is 1.2, so 54 ÷ 1.2 = 45.', 'Divide by 1.2.'],
+        ['A price after a 20% increase is £78. What was the original price?', '£65;65', 'The multiplier is 1.2, so 78 ÷ 1.2 = 65.', 'Divide by 1.2.'],
         ['A price after a 15% discount is £68. What was the original price?', '£80;80', 'The multiplier is 0.85, so 68 ÷ 0.85 = 80.', 'Divide by 0.85.'],
         ['A value changes from 40 to 46. What is the percentage increase?', '15%', 'Change = 6; 6 ÷ 40 × 100 = 15%.', 'Divide the change by the original value.'],
         ['To reverse a 30% increase, what multiplier do you divide by?', '1.3', 'After a 30% increase a value is 130% of the original, so divide by 1.3.', 'Add 0.30 to 1.']

@@ -194,7 +194,7 @@
     var es = normalizeWritten(spec.essay, 'essay');
 
     var baseWhy = course.board + ' ' + ref + ' (' + spec.title + ').';
-    var reteach = spec.reteach || ('Go back to the worked example for ' + spec.title + ', then use the model paragraph and sentence starters to rebuild your answer.');
+    var reteach = spec.reteach || ('Go back to the worked example for ' + spec.title + ' and copy the method it uses. Then write your answer in your own words, one short sentence at a time.');
     function mkReteach(extra) { return extra || reteach; }
 
     function typedFrom(item) {

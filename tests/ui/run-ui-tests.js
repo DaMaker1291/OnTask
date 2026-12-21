@@ -844,7 +844,7 @@ async function main() {
       await lPage.waitForSelector('.ll-feedback.is-wrong');
       const fbText = await text(lPage);
       assert.match(fbText, /another way/i, 'wrong answer should re-teach a different way');
-      assert.match(fbText, /Try this way/i);
+      assert.match(fbText, /Try a different way/i);
       const fbState = await lPage.evaluate(async () => (await window.ontask.getSnapshot()).activeLesson.view.lastFeedback);
       assert.equal(fbState.correct, false);
       assert.equal(fbState.revealed, false, 'answer must stay hidden on the first wrong try');

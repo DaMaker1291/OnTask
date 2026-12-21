@@ -20,7 +20,7 @@ Before numbers are computed from the baseline commit `955c6e5` (Round 23 head). 
 | Edexcel 4EA1 English Language | 56 | 448 | 0 | 0 | 448 | 0 | 407 | 56/56 | 3 |
 | Edexcel 4ET1 English Literature | 84 | 672 | 0 | 0 | 672 | 0 | 564 | 84/84 | 6 |
 | AQA 8552 Design and Technology | 112 | 896 | 0 | 896 | 896 | 0 | 896 | 112/112 | 8 |
-| Edexcel 4SP1 Spanish | 60 | 480 | 0 | 0 | 480 | 0 | 480 | 60/60 | 8 |
+| Edexcel 4SP1 Spanish | 60 | 480 | 0 | 0 | 480 | 0 | 479 | 60/60 | 7 |
 | Edexcel 4MA1 Higher | 128 | 1024 | 0 | 1002 | 1024 | 0 | 1002 | 128/128 | 6 |
 | OCR FSMQ 6993 | 128 | 1024 | 0 | 942 | 1024 | 0 | 942 | 128/128 | 5 |
 | Other built-in lessons — art | 8 | 64 | 0 | 64 | 64 | 0 | 64 | 8/8 | 8 |
@@ -48,7 +48,7 @@ Before numbers are computed from the baseline commit `955c6e5` (Round 23 head). 
 | Other built-in lessons — religious-studies | 8 | 64 | 0 | 56 | 64 | 0 | 56 | 8/8 | 7 |
 | Other built-in lessons — sciences | 6 | 48 | 0 | 6 | 48 | 0 | 30 | 6/6 | 5 |
 | Other built-in lessons — sociology | 8 | 64 | 0 | 0 | 64 | 0 | 0 | 0/8 | 0 |
-| Other built-in lessons — spanish | 26 | 208 | 0 | 0 | 208 | 0 | 85 | 26/26 | 3 |
+| Other built-in lessons — spanish | 26 | 208 | 0 | 0 | 208 | 0 | 107 | 26/26 | 3 |
 
 Target-course totals: every target course row has **0 original questions** after Round 24; no original question was labelled as a real past paper.
 
@@ -71,7 +71,7 @@ Target-course totals: every target course row has **0 original questions** after
 | Edexcel 4SP1 Spanish | `spanish-course-a13-mosaic-expressions` Mosaic expressions: Es importante / necesario / esencial / terrible que... | 8 | 0 | 0 | 8 | 0 | 8 |
 | Edexcel 4SP1 Spanish | `spanish-course-a14-mosaic-sentence-building` Mosaic sentence-building table: construir frases sobre el voluntariado | 8 | 0 | 0 | 8 | 0 | 8 |
 | Edexcel 4SP1 Spanish | `spanish-course-a15-translating-a-speech` Translating a speech: young people and voluntary work | 8 | 0 | 0 | 8 | 0 | 8 |
-| Edexcel 4SP1 Spanish | `spanish-course-b01-listening-practice-1` Listening practice 1: volunteering and free time | 8 | 0 | 0 | 8 | 0 | 8 |
+| Edexcel 4SP1 Spanish | `spanish-course-b01-listening-practice-1` Listening practice 1: volunteering and free time | 8 | 0 | 0 | 8 | 0 | 7 |
 | Edexcel 4SP1 Spanish | `spanish-course-b02-listening-practice-2` Listening practice 2: Christmas, festivals and traditions | 8 | 0 | 0 | 8 | 0 | 8 |
 | Edexcel 4SP1 Spanish | `spanish-course-b03-reading-practice-festivals` Reading practice: traditions and festivals in Spain | 8 | 0 | 0 | 8 | 0 | 8 |
 | Edexcel 4SP1 Spanish | `spanish-course-b04-writing-article-traditions-festivals` Writing a 130–150 word article: traditions and festivals | 8 | 0 | 0 | 8 | 0 | 8 |
@@ -1249,10 +1249,10 @@ Target-course totals: every target course row has **0 original questions** after
 
 ## Gaps and sources not used
 
-- **English Literature 4ET1 — Klara and the Sun:** No 2023–2025 4ET1 past-paper question exists for this text (first assessment May 2026). Its 18 course lessons are filled to 8 with real same-course 4ET1 questions from other texts, not with a Klara question. No labelled original question existed in the pre-Round-24 bank to keep, because Round 18 made every built-in lesson use real same-subject questions. No original was labelled as real.
-- **Design and Technology 8552 — NEA lessons:** There is no real 8552 written-paper question for the NEA lessons (`dt8552-nea-overview-8552`, `dt8552-nea-documentation-and-evidence`, `dt8552-nea-final-evaluation-and-improvements`) because the NEA is teacher-assessed coursework, not a written exam. The 27 real 8552 questions (16 June 2023 plus 11 June 2024/2025) are real past-paper questions, but they do not give a unique question for every specialist topic; lessons reach 8 by same-course real-question fill. No original was labelled as real.
-- **Spanish 4SP1 — listening:** The official 4SP1/01 listening paper needs audio or a transcript; it was not added. New Round 24 Spanish questions are from official 4SP1/02 reading, writing and grammar papers (June 2023, June 2024, June 2025). The 20 Quizlet vocabulary decks are excluded from the past-paper requirement because deck sessions use the 20-question mastery block instead.
-- **English Language 4EA1 — Paper 3 coursework:** Paper 3 is internally assessed coursework and has no external past paper. Those lessons use recent 4EA1 Paper 2 same-skill questions.
+- **English Literature 4ET1 — Klara and the Sun:** Klara and the Sun is a new 4ET1 set text for first assessment May 2026. No 2019–2025 4ET1 past-paper question exists for this text; the 2021 and 2022 4ET1/01 papers were checked and do not mention Klara or Ishiguro. Its 18 course lessons are filled to 8 with real same-course 4ET1 questions from other texts, not with a Klara question. Klara lessons now state that any practice question on this text is not a past paper. No original was labelled as real.
+- **Design and Technology 8552 — NEA lessons:** The NEA has no written paper: it is teacher-assessed coursework, marked by the centre and moderated. The three NEA lessons (`dt8552-nea-overview-8552`, `dt8552-nea-documentation-and-evidence`, `dt8552-nea-final-evaluation-and-improvements`) now state that in the lesson. Their past-paper step uses eight real 8552 Paper 1 written-paper theory questions on the same design, materials, making and evaluation content (June 2024 and June 2025); no NEA task is labelled as a written paper. No original was labelled as real.
+- **Spanish 4SP1 — listening:** The gap is closed with a real 4SP1/01 listening question (`spa-4sp1-jun2024-q3-listening`, June 2024 Question 3) using the official transcript printed in the Pearson mark scheme. The prompt says clearly “Audio is not included: read the transcript below instead” and gives the transcript; no audio file or fake audio was added. The two listening-practice lessons include it. Other Spanish questions are from official 4SP1/02 reading, writing and grammar papers (June 2023, June 2024, June 2025). The 20 Quizlet vocabulary decks are excluded from the past-paper requirement because deck sessions use the 20-question mastery block instead.
+- **English Language 4EA1 — Paper 3 coursework:** Paper 3 is internally assessed coursework and has no external written paper. Both Paper 3 lessons now state this and say they have no written-paper questions. Their past-paper step uses real 4EA1 Paper 1 and Paper 2 questions on the same reading, poetry, prose and imaginative writing skills, labelled with their real 4EA1/01 or 4EA1/02 code; nothing is labelled as a 4EA1/03 written paper.
 - **Geography 8035:** The new 24 verified questions are from the official June 2025 8035/1, 8035/2 and 8035/3 papers. That is within the 2023–2025 range and covers every course lesson; no older series was needed. AQA 2023 and 2024 papers exist and were not used for these 24 questions.
 - **Legacy standalone lessons outside the named courses** (for example `biology-cells-ks3` and `chemistry-atomic-structure-gcse`) are listed in the summary under "Other built-in lessons" and keep their existing real subject questions; they were not mapped to the new course-specific recent questions.
 - **OCR FSMQ 6993 has a June series only.** There is no November FSMQ series, so FSMQ recent questions are June 2023, June 2024 and June 2025.

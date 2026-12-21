@@ -301,7 +301,7 @@
       summary: 'Breaking a product into input, process and output blocks to understand and design control.',
       teach: 'A systems approach describes a product as blocks that work together: inputs are signals or energy entering the system from sensors, switches or users; the process block is the control logic or physical transformation that decides what to do; outputs are the results, such as movement, heat, light or sound. Feedback is information about the output returning to the input side so the system can adjust. Drawing a system diagram helps a designer see which parts are needed and where faults may occur. For an autonomous ball-collecting robot, an ultrasonic sensor is an input, the microcontroller program is the process, and the drive and intake motors with a status LED are outputs. Feedback from a wheel encoder tells the controller how far the robot has moved so it can correct its speed.',
       examples: [
-        'A robot ball collector diagram: ultrasonic distance sensor (input) -> microcontroller compares reading with 15 cm (process) -> intake motor and LED (output).',
+        'A robot ball collector system diagram: ultrasonic distance sensor (input) -> microcontroller compares the reading with 15 cm (process) -> intake motor and LED (output). Feedback arrow: wheel encoder measures actual distance moved and returns that reading to the microcontroller, which adjusts motor speed.',
         'A automatic hand sanitiser diagram: infrared sensor (input) -> controller times the pump (process) -> pump motor (output), with a sensor repeat check as feedback.'
       ],
       analogy: 'A system is like a person catching a ball: eyes are the input, the brain decides, and hands are the output, with watching the hands as feedback.',
@@ -375,7 +375,7 @@
       summary: 'How levers give mechanical advantage and how moments balance around a pivot.',
       teach: 'A lever is a rigid bar that turns about a pivot or fulcrum. The effort is the force applied, the load is the resistance moved, and the distances from the pivot are the effort arm and load arm. Moment = force x perpendicular distance from the pivot, measured in newton-metres. A lever gives mechanical advantage when the effort arm is longer than the load arm, so a small effort balances a larger load, but the effort moves further. First class levers have the pivot between effort and load (scissors, seesaw); second class has the load between pivot and effort (wheelbarrow); third class has the effort between pivot and load (tongs, robot arm) and gives speed or movement range rather than force advantage.',
       examples: [
-        'A robot scoop is a first class lever: the servo effort 4 cm from the pivot balances a 6 N load 2 cm from the pivot, needing 3 N effort.',
+        'A robot scoop is a first class lever: the servo effort 4 cm from the pivot balances a 6 N load 2 cm from the pivot. Moment of the load = 6 N x 2 cm = 12 N cm. For balance, effort x 4 cm = 12 N cm, so effort = 12 ÷ 4 = 3 N.',
         'A pair of tweezers holding a small robot screw is a third class lever, giving fine control at the tip but requiring more effort force.'
       ],
       terms: [

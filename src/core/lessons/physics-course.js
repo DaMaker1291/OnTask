@@ -92,7 +92,7 @@
     var baseWhy = 'Spec point ' + sp + ' (' + spec.title + ').';
 
     function mkReteach(extra) {
-      return extra || ('Go back to the worked example for ' + spec.title + ' and follow each step, then use the key idea from the explanation.');
+      return extra || ('Start again with the worked example for ' + spec.title + '. Copy its method one line at a time, then change only the numbers or words for this question.');
     }
     function typedFromFact(f) {
       return { type: 'typed', prompt: f.p, accept: f.a.slice(), why: f.w || baseWhy, reteach: mkReteach(f.r), hint: f.h || '' };

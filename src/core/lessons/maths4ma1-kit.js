@@ -182,7 +182,7 @@
       if (!MISCONCEPTION_LABELS[misconception]) throw new Error(id + ' has unknown misconception ' + misconception);
     }
     var reteach = String(spec.reteach || '').trim();
-    if (!reteach) reteach = rich ? ('Use the worked example for ' + spec.title + ' and the key idea: ' + (formal || teach).slice(0, 220)) : ('Go back to the worked example for ' + spec.title + ' and follow each step, then use the key idea from the explanation.');
+    if (!reteach) reteach = rich ? ('Use the worked example for ' + spec.title + ' and the key idea: ' + (formal || teach).slice(0, 220)) : ('Start again with the worked example for ' + spec.title + '. Copy its method one line at a time, then change only the numbers or words for this question.');
 
     var terms = (spec.terms || []).map(function (t) {
       return Array.isArray(t) ? { term: String(t[0] || '').trim(), definition: String(t[1] || '').trim() } : { term: String(t && t.term || '').trim(), definition: String(t && t.definition || '').trim() };

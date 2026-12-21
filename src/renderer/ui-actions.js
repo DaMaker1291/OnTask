@@ -618,6 +618,7 @@ function lessonFeedbackHtml(lesson, view, session, isFinal) {
   const isChoiceQ = q && q.type === 'choice';
   const markerHtml = isChoiceQ ? '<p class="ll-marker is-rules" data-marker="exact">' + icon('check', 14) + ' Multiple-choice answers are checked exactly against the correct option.</p>' : markerNoteHtml(fb.marker);
   const matchNote = q && q.type === 'written' && (q.keyPoints || []).length && !(fb.marker && fb.marker.mode === 'ai') ? '<p class="ll-mark-note" data-mark-note>Marking is key-point matching. It can miss nuance; it is not examiner-level marking.</p>' : '';
+  const whyWrongHtml = (!fb.correct && !fb.revealed && fb.why) ? '<div class="ll-why ll-why-wrong" data-why-wrong><p class="eyebrow">Why this is not right yet</p><p>' + mh(fb.why) + '</p></div>' : '';
   const diagHtml = fb.diagnosis ? '<div class="ll-diagnosis" data-misconception="' + attr(fb.misconceptionId || '') + '"><p class="eyebrow">' + icon('target', 14) + ' Misconception check</p><p>' + mh(fb.diagnosis) + '</p></div>' : '';
   const teachPointsHtml = (fb.teachPoints && fb.teachPoints.length) ? '<div class="ll-teach-points" data-teach-points><p class="eyebrow">' + icon('book', 14) + ' Targeted re-teach</p><ul>' + fb.teachPoints.map(t => '<li><strong>' + me(t.label) + '</strong><span>' + me(t.tip || '') + '</span></li>').join('') + '</ul></div>' : '';
   const markingUnsureHtml = fb.markingNote ? '<p class="ll-mark-unsure" data-mark-unsure role="note">' + esc(fb.markingNote) + '</p>' : '';
@@ -638,9 +639,9 @@ function lessonFeedbackHtml(lesson, view, session, isFinal) {
       '<div class="ll-actions"><button type="button" class="btn btn-primary btn-lg" data-action="lessonAdvance" data-autofocus>' + esc(nextLabel) + ' ' + icon('arrowRight', 18) + '</button></div></section>';
   }
   return '<section class="ll-card ll-feedback is-wrong" aria-labelledby="ll-feedback-title"><div class="ll-feedback-mark">' + icon('rotate', 28) + '</div><p class="eyebrow">' + (isFinal ? 'Final check' : 'Marked') + ' · not quite</p><h1 class="ll-heading" id="ll-feedback-title">Not quite yet. Let us look at it another way.</h1>' +
-    (fb.summary ? '<p class="ll-feedback-sum">' + esc(fb.summary) + (fb.nearMiss ? ' You are very close — check the spelling.' : '') + '</p>' : '') + aiFeedbackHtml +
+    (fb.summary ? '<p class="ll-feedback-sum">' + esc(fb.summary) + (fb.nearMiss ? ' You are very close — check the spelling.' : '') + '</p>' : '') + aiFeedbackHtml + whyWrongHtml +
     (fb.pointsHit || fb.pointsMissed ? lessonPointsHtml(fb, isMaths, isCs) : '') + diagHtml + markerHtml + markingUnsureHtml + teachPointsHtml +
-    '<div class="ll-reteach"><p class="eyebrow">Try this way</p><p>' + mh(fb.reteach || q.reteach || '') + '</p></div>' + matchNote +
+    '<div class="ll-reteach"><p class="eyebrow">Try a different way</p><p>' + mh(fb.reteach || q.reteach || '') + '</p></div>' + matchNote +
     '<p class="form-hint">' + (fb.goBackToTeach ? 'OnTask takes you back to the explanation before you try again.' : fb.retryNext ? 'OnTask will give you an easier step next.' : 'You have another try. The answer is not shown yet. Use the re-teach above.') + '</p>' +
     '<div class="ll-actions"><button type="button" class="btn btn-primary btn-lg" data-action="lessonAdvance" data-autofocus>' + me(nextLabel) + ' ' + icon('rotate', 18) + '</button></div></section>';
 }
@@ -667,7 +668,7 @@ function lessonAskHtml(payload) {
   const current = UI.lessonAsk && UI.lessonAsk.key === key ? UI.lessonAsk : null;
   const draft = current ? current.query : (UI.lessonAskDraft || '');
   return '<section class="ll-ask" aria-labelledby="ll-ask-title">' +
-    '<div class="ll-ask-head"><p class="eyebrow" id="ll-ask-title">' + icon('spark', 14) + ' Ask about this lesson</p><p class="ll-ask-hint">Offline tutor: searches this lesson and OnTask’s knowledge base. It gives hints, not marked answers.</p></div>' +
+    '<div class="ll-ask-head"><p class="eyebrow" id="ll-ask-title">' + icon('spark', 14) + ' Ask about this lesson</p><p class="ll-ask-hint">Offline tutor: searches this lesson and OnTask’s knowledge base. It explains the step and gives hints, not marked answers.</p></div>' +
     '<form class="ll-ask-form" data-form="lessonAsk" novalidate><label class="sr-only" for="lesson-ask">Ask a question about this lesson</label><input class="input ll-ask-input" id="lesson-ask" name="query" type="text" maxlength="300" autocomplete="off" placeholder="What does ... mean? Why ...? Give me a hint" value="' + attr(draft) + '" data-input="lessonAskDraft"><button type="submit" class="btn btn-secondary ll-ask-btn">Ask</button></form>' +
     '<p class="form-error ll-ask-error" role="alert" hidden></p>' +
     '<div id="ll-ask-result" class="ll-ask-result" aria-live="polite">' + (current ? lessonAskResultHtml(current.result) : '') + '</div>' +
@@ -1924,7 +1925,7 @@ const forms = {
     const view = payload.view, session = payload.session || {};
     const T = window.OnTaskAskTutor;
     let result;
-    if (T && T.ask) result = T.ask(query, payload.lesson, { stage: view.stage, stepIndex: session.stepIndex });
+    if (T && T.ask) result = T.ask(query, payload.lesson, { stage: view.stage, stepIndex: session.stepIndex, tries: view.tries || 0 });
     else result = { ok: false, canAnswer: false, kind: 'unsupported', title: 'Ask tutor is not available', answer: 'The offline Ask tutor did not load. Ask Freebuff (it stays allowed during the lesson) or re-read the current step.', example: '', source: 'none', suggestions: [{ type: 'freebuff', label: 'Ask Freebuff — it stays open during the lesson' }] };
     UI.lessonAsk = { key: lessonAskKey(payload), query: query, result: result };
     UI.lessonAskDraft = query;

@@ -2,7 +2,7 @@
 
 This list covers the real published exam-board past-paper questions used by the "Past paper questions" step in OnTask lessons. Every question is stored with its board, paper code, exam series/year, question reference and official question paper and mark scheme links. Questions marked "Original exam-style" in the app are written for OnTask and are not past papers.
 
-Total real questions: 534 from 118 papers across 24 subjects.
+Total real questions: 535 from 119 papers across 24 subjects.
 
 ## Art and Design
 
@@ -770,6 +770,12 @@ Total real questions: 534 from 118 papers across 24 subjects.
 - **Questions used:** Q8
 - **Question paper:** https://qualifications.pearson.com/content/dam/pdf/International-GCSE/Spanish/2017/Exam-materials/4sp1-02-que-20230607.pdf
 - **Mark scheme:** https://qualifications.pearson.com/content/dam/pdf/International-GCSE/Spanish/2017/Exam-materials/4sp1-02-rms-20230824.pdf
+
+### Edexcel 4SP1, Jun 2024 (4SP1/01)
+- **Paper:** Pearson Edexcel International GCSE Spanish, Paper 1: Listening (4SP1/01), June 2024
+- **Questions used:** Q3
+- **Question paper:** https://qualifications.pearson.com/content/dam/pdf/International-GCSE/Spanish/2017/Exam-materials/4sp1-01-que-20240605.pdf
+- **Mark scheme:** https://qualifications.pearson.com/content/dam/pdf/International-GCSE/Spanish/2017/Exam-materials/4sp1-01-rms-20240822.pdf
 
 ### Edexcel 4SP1, Jun 2024 (4SP1/02)
 - **Paper:** Pearson Edexcel International GCSE Spanish, Paper 2: Reading and Writing (4SP1/02)

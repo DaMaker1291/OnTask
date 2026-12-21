@@ -127,11 +127,16 @@
     const step = cur.step || { title: 'this step', teach: '', example: '' };
     const level = Math.max(0, Math.min(2, Math.round(Number(ctx && ctx.hintLevel) || 0)));
     const base = q.hint ? String(q.hint).trim() : '';
+    const stepClue = step.teach ? firstSentences(step.teach, 1) : '';
     const fallback = 'Re-read the worked example for “' + step.title + '”. Ask yourself what the question is testing, then try the first small step on your own.';
     let hint = '';
     let socratic = false;
-    if (level === 0) {
-      // One next-step guiding question first, without giving the answer or the full method.
+    // Always use the question's own hint when it has one. The old generic
+    // "guiding question" ignored the hint field and helped no subject.
+    if (base && !leaksAnswer(lesson, ctx, base)) {
+      hint = base;
+    } else if (level === 0) {
+      // No question hint: one next-step guiding question, without giving the answer.
       const guide = q.type === 'numeric'
         ? 'Guiding question: what is the question asking you to find, and which single rule or formula links the values you are given? Re-read the worked example for “' + step.title + '”, then try just the first line.'
         : q.type === 'written'
@@ -140,9 +145,9 @@
       hint = (!leaksAnswer(lesson, ctx, guide) && guide.length > 12) ? guide : fallback;
       socratic = true;
     } else if (level === 1) {
-      hint = (base && !leaksAnswer(lesson, ctx, base)) ? base : fallback;
+      hint = (stepClue && !leaksAnswer(lesson, ctx, stepClue)) ? stepClue : fallback;
     } else {
-      const candidates = [base, q.reteach, step.teach ? firstSentences(step.teach, 1) : ''];
+      const candidates = [base, q.reteach, stepClue];
       for (let i = 0; i < candidates.length; i++) {
         const c = String(candidates[i] || '').trim();
         if (c.length > 12 && !leaksAnswer(lesson, ctx, c)) { hint = c; break; }
@@ -314,9 +319,39 @@
       const ex = h.step && h.step.example ? h.step.example : '';
       return makeAnswer('alternative', 'Another way to think about it', alt.text , ex, 'lesson', h.step.title, h.index, { hint: h.hint, stepTitle: h.step.title, stepIndex: h.index, alternativeFrom: alt.from });
     }
+    const fullExplainRequest = /\b(?:explain|teach|go through|walk me through|break (?:this|it) down)\b.*\b(?:from the start|from scratch|from the beginning|step by step|like i(?:'m| am) (?:new|a beginner)|as if i know nothing|i know nothing|no prior knowledge)\b|\bi (?:do not|don't) understand\b|\bi (?:do not|don't) get (?:this|it)\b|\b(?:so |very |totally )?confused\b|\bexplain (?:this|it|the idea|the lesson) in simple (?:words|terms)\b/.test(qNorm);
+    if (fullExplainRequest && !lesson.proofTrack) {
+      const curQ = currentQuestion(lesson, ctx);
+      const step = curQ.step || {};
+      const teach = String(step.teach || '').trim();
+      if (teach) {
+        const isFinal = !!curQ.isFinal;
+        let explain = (isFinal ? 'This is the final check, which uses the ideas from the lesson. ' : 'We are on step ' + (curQ.index + 1) + ': ' + (step.title || 'this step') + '. ') + teach;
+        if (step.analogy) explain += '\n\nThink of it like this: ' + step.analogy;
+        if (step.formal) explain += '\n\nMethod: ' + step.formal;
+        if (curQ.q && curQ.q.prompt) explain += '\n\nThis screen asks: ' + curQ.q.prompt + '\nRead the explanation above again, then do the question one line at a time. I will not give the marked answer.';
+        const h = safeHint(lesson, Object.assign({}, ctx, { hintLevel: 1 }));
+        if (h.hint && !leaksAnswer(lesson, ctx, h.hint)) explain += '\n\nFirst clue: ' + h.hint;
+        return makeAnswer('explanation', 'Explaining from the start · ' + (step.title || 'this step'), explain, step.example || '', 'lesson', step.title || '', curQ.index, { stepTitle: step.title || '', stepIndex: curQ.index, hint: h.hint, isFinal: isFinal });
+      }
+    }
+    const wrongRequest = /\bwhy\b.*\b(?:wrong|incorrect|not right|mistake)\b|\bwhat did i (?:get )?wrong\b|\bwhat (?:am i|did i) miss(?:ing)?\b/.test(qNorm);
+    if (wrongRequest) {
+      const curQ = currentQuestion(lesson, ctx);
+      const step = curQ.step || {};
+      const qq = curQ.q || {};
+      const h = safeHint(lesson, Object.assign({}, ctx, { hintLevel: 1 }));
+      const tried = ctx && (ctx.stage === 'feedback' || ctx.stage === 'finalFeedback' || (Number(ctx.tries) || 0) > 0);
+      if (tried && qq.why) {
+        let answer = 'The mark scheme needs this idea: ' + qq.why;
+        if (qq.reteach) answer += '\n\nTry it again this way: ' + qq.reteach;
+        return makeAnswer('why', 'Why that answer did not earn the mark yet', answer, step.example || '', 'lesson', step.title || '', curQ.index, { stepTitle: step.title || '', stepIndex: curQ.index });
+      }
+      return makeAnswer('hint', 'Check this before you try again', 'Compare your answer with the question, then use this clue: ' + h.hint, '', 'lesson', step.title || '', curQ.index, { hint: h.hint, stepTitle: step.title || '', stepIndex: curQ.index });
+    }
     const hintRequest = /\b(hint|clue|stuck|help me|i don'?t know|what do i do|next step|how do i start|how do i begin|where do i (?:start|begin)|how to start|how to begin|first step|how (?:do|should) i (?:approach|get started)|can you help|give me a clue)\b/.test(intentText) || answerRequest;
     if (hintRequest) {
-      const h = safeHint(lesson, ctx);
+      const h = safeHint(lesson, Object.assign({}, ctx, { hintLevel: (ctx && ctx.hintLevel) || 1 }));
       const title = answerRequest ? 'I will not give the marked answer — here is a hint' : 'Hint for this step';
       const answer = answerRequest
         ? 'I will not give away the marked answer. ' + h.hint

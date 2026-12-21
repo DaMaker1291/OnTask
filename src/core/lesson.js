@@ -609,14 +609,22 @@
     return { steps: newSteps, finalQuestion: newFinal };
   }
 
+  function courseBadge(l) {
+    if (!l) return '';
+    if (l.fsmqCourse || l.category === 'fsmq') return 'OCR FSMQ 6993';
+    if (l.mathsCourse) return '4MA1 Higher';
+    return '';
+  }
+
   function cleanLesson(raw, opts) {
     const o = opts || {};
     const l = raw || {};
     const proofTrack = l.proofTrack === true;
     const sourceOnly = l.sourceOnly === true;
     const maths = isMathsLesson(l);
-    const courseMaths = l.mathsCourse === true || l.category === 'fsmq';
-    const noPadMaths = maths && courseMaths;
+    const courseMaths = l.mathsCourse === true;
+    const fsmqCourse = l.category === 'fsmq';
+    const noPadMaths = maths && (courseMaths || fsmqCourse);
     const proofBaseCount = (Array.isArray(l.steps) ? l.steps.length : 0) + 1;
     const baseSteps = (Array.isArray(l.steps) ? l.steps : []).map(normalizeStep).filter(function (s) { return s && s.question; }).slice(0, 40);
     const baseFinal = normalizeQuestion(l.finalCheck || l.finalQuestion || (baseSteps.length ? baseSteps[baseSteps.length - 1].question : null), 'final check');
@@ -698,6 +706,7 @@
       lesson.practicalLabel = str(l.practicalLabel || (l.practical ? 'Core practical' : ''), 80);
     }
     if (typeof l.rich === 'boolean') lesson.rich = l.rich;
+    if (fsmqCourse) lesson.fsmqCourse = true;
     if (typeof l.mathsCourse === 'boolean' || courseMaths) {
       lesson.mathsCourse = courseMaths;
       if (lesson.mathsCourse) {
@@ -1545,7 +1554,7 @@
     startDeckSession: startDeckSession, recordDeckSession: recordDeckSession,
     LEVELS: LEVELS, LEVEL_LABELS: LEVEL_LABELS, MAX_TRIES: MAX_TRIES,
     normLevel: normLevel, levelLabel: levelLabel, normalizeText: normalizeText, stripPunctTight: stripPunctTight, parseNumber: parseNumber,
-    normalizeQuestion: normalizeQuestion, normalizeStep: normalizeStep, cleanLesson: cleanLesson, hashLesson: hashLesson,
+    normalizeQuestion: normalizeQuestion, normalizeStep: normalizeStep, cleanLesson: cleanLesson, hashLesson: hashLesson, courseBadge: courseBadge,
     resolveTopic: resolveTopic, searchLessons: searchLessons, scoreLesson: scoreLesson, levelFromQuery: levelFromQuery, customLessonsFromState: customLessonsFromState, allAvailableLessons: allAvailableLessons,
     MIN_NORMAL_QUESTIONS: MIN_NORMAL_QUESTIONS, MIN_DRILL_QUESTIONS: MIN_DRILL_QUESTIONS, MASTERY_OVERALL: MASTERY_OVERALL, MASTERY_STREAK: MASTERY_STREAK,
     isDrillLesson: isDrillLesson, isMathsLesson: isMathsLesson, minQuestionsFor: minQuestionsFor, targetQuestionsFor: targetQuestionsFor, masteryStatus: masteryStatus,

@@ -26,6 +26,10 @@ const Jun25 = {
 };
 
 const ALL_DT = ["dt8552-new-emerging-technologies-overview","dt8552-robotics-automation","dt8552-artificial-intelligence","dt8552-internet-of-things","dt8552-wearable-and-smart-devices","dt8552-cad-cam-and-additive-manufacturing","dt8552-energy-generation-overview","dt8552-renewable-energy-sources","dt8552-non-renewable-energy-and-nuclear","dt8552-energy-storage-systems","dt8552-embedded-systems-and-control","dt8552-modern-materials-graphene-carbon-fibre","dt8552-smart-materials-overview","dt8552-shape-memory-and-piezoelectric","dt8552-thermochromic-photochromic-electrochromic","dt8552-composites-and-technical-textiles","dt8552-systems-input-process-output","dt8552-open-and-closed-loop-systems","dt8552-sensors-and-actuators","dt8552-microcontrollers-and-feedback","dt8552-levers-and-moments","dt8552-linkages-and-cams","dt8552-gears-and-pulleys","dt8552-rack-pinion-worm-bevel","dt8552-types-of-motion","dt8552-material-families-overview","dt8552-material-properties","dt8552-stock-forms-and-sustainability","dt8552-selection-factors","dt8552-material-properties-selection","dt8552-standard-components","dt8552-buying-criteria","dt8552-types-of-forces","dt8552-stress-strain-and-reinforcement","dt8552-materials-under-load","dt8552-robot-chassis-forces","dt8552-improving-strength-stiffness","dt8552-durability-corrosion","dt8552-shock-absorption-elasticity","dt8552-adding-functionality","dt8552-six-rs","dt8552-carbon-footprint","dt8552-social-footprint","dt8552-fairtrade-ethics","dt8552-timber-sources","dt8552-metal-sources","dt8552-polymer-sources","dt8552-textile-paper-sources","dt8552-cutting-and-shaping","dt8552-drilling-and-joining","dt8552-heat-treatment","dt8552-moulding-and-forming","dt8552-timber-stock-forms","dt8552-metal-polymer-stock","dt8552-textile-board-stock","dt8552-one-off-batch","dt8552-mass-continuous","dt8552-just-in-time","dt8552-wastage-and-addition","dt8552-forming-and-moulding","dt8552-joining-techniques","dt8552-textiles-and-electronics-processes","dt8552-surface-preparation","dt8552-finishes-and-coatings","dt8552-primary-secondary-data","dt8552-user-research-methods","dt8552-anthropometrics-ergonomics","dt8552-market-research","dt8552-design-for-sustainability","dt8552-circular-economy","dt8552-cost-and-ethical-trade","dt8552-design-influences","dt8552-dieter-rams","dt8552-james-dyson","dt8552-alessi-apple-and-movements","dt8552-design-strategies","dt8552-iterative-user-centred","dt8552-biomimicry-systems-thinking","dt8552-design-fixation","dt8552-sketching-and-annotation","dt8552-isometric-orthographic","dt8552-working-drawings-dimensions","dt8552-cad-and-prototyping","dt8552-prototype-materials","dt8552-modelling-and-testing","dt8552-3d-printing-cnc","dt8552-selecting-for-robot","dt8552-sustainability-in-selection","dt8552-tolerances","dt8552-accuracy-precision","dt8552-quality-control-quality-assurance","dt8552-cutting-lists-nesting","dt8552-material-costing","dt8552-waste-reduction","dt8552-measuring-marking-tools","dt8552-cutting-shaping-tools","dt8552-health-and-safety-workshop","dt8552-hand-and-machine-processes","dt8552-electronics-and-mechanisms-making","dt8552-surface-finish-selection","dt8552-nea-overview-8552","dt8552-robot-design-brief-client","dt8552-robot-specification","dt8552-robot-ideas-and-design-strategies","dt8552-robot-materials-and-components","dt8552-robot-structure-and-drive","dt8552-robot-ball-collection-mechanism","dt8552-robot-control-electronics-programming","dt8552-robot-prototype-making-tolerances","dt8552-robot-testing-and-evaluation","dt8552-nea-documentation-and-evidence","dt8552-nea-final-evaluation-and-improvements"];
+const DT_NEA = ["dt8552-nea-overview-8552","dt8552-nea-documentation-and-evidence","dt8552-nea-final-evaluation-and-improvements"];
+const ALL_DT_NO_NEA = ALL_DT.filter(function (id) { return DT_NEA.indexOf(id) < 0; });
+const NEA_Q = ["dt-8552-jun2024-q01","dt-8552-jun2024-q02","dt-8552-jun2024-q05","dt-8552-jun2025-q11","dt-8552-jun2025-q13","dt-8552-jun2025-q14-1","dt-8552-jun2025-q15","dt-8552-jun2025-q19"];
+
 
 function W(id, base, ref, prompt, examMarks, marksNote, keyPoints, model, why, reteach, topics) {
   const marks = keyPoints.length;
@@ -33,7 +37,7 @@ function W(id, base, ref, prompt, examMarks, marksNote, keyPoints, model, why, r
     id: id, subject: 'design-technology', questionRef: ref, prompt: prompt,
     marks: marks, examMarks: examMarks, marksNote: marksNote, questionType: 'written',
     keyPoints: keyPoints, minPoints: marks, model: model, why: why, reteach: reteach,
-    topics: topics, lessonIds: ALL_DT.slice()
+    topics: topics, lessonIds: ALL_DT_NO_NEA.slice()
   });
 }
 function kp(label, any) { return { label: label, any: any }; }
@@ -163,5 +167,8 @@ module.exports = {
       'The mark scheme uses an 8-mark level-of-response grid: 7–8 marks for detailed analysis and evaluation of all four scales with examples; 5–6 for good analysis/evaluation; 3–4 for some analysis; 1–2 for limited points. A response with no product examples is capped at 6 marks.',
       'Cover all four scales and give at least one product example for each. Evaluate as well as describe: compare unit cost, setup time, flexibility and volume for each scale.',
       ['scales of production', 'batch', 'mass', 'continuous', 'prototype', 'evaluation', 'specialist technical principles'])
-  ]
+  ].map(function (q) {
+    if (NEA_Q.indexOf(q.id) >= 0) q.lessonIds = q.lessonIds.concat(DT_NEA);
+    return q;
+  })
 };

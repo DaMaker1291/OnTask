@@ -176,7 +176,7 @@
       summary: 'Rewrite a quadratic in completed-square form and use it to read off the vertex, minimum or maximum value.',
       teach: 'Completing the square rewrites x^2 + bx + c as (x + b/2)^2 + d. Write the bracket (x + b/2)^2, then subtract (b/2)^2 so the expression is unchanged: x^2 + bx + c = (x + b/2)^2 - (b/2)^2 + c. The graph of y = (x + p)^2 + q is the standard parabola shifted p units left and q units up, so its vertex is (-p, q). If the coefficient of x^2 is not 1, first factor it out of the x terms, complete the square inside the bracket and then multiply back. The completed-square form tells you the minimum value q when the bracket is zero, or the maximum if the x^2 coefficient is negative.',
       examples: [
-        'Complete the square for x^2 + 6x + 5. Half of 6 is 3, so (x + 3)^2 = x^2 + 6x + 9. Subtract 9 and add 5: (x + 3)^2 - 9 + 5 = (x + 3)^2 - 4. The vertex is (-3, -4).',
+        'Complete the square for x^2 + 6x + 5. Half of 6 is 3, so start with (x + 3)^2. Expand it: (x + 3)(x + 3) = x^2 + 3x + 3x + 9 = x^2 + 6x + 9. The 9 comes from 3^2. Subtract 9 and add 5: (x + 3)^2 - 9 + 5 = (x + 3)^2 - 4. The vertex is (-3, -4).',
         'Complete the square for x^2 - 8x + 11. Half of -8 is -4, so (x - 4)^2 = x^2 - 8x + 16. Subtract 16 and add 11: (x - 4)^2 - 5. The minimum value is -5 when x = 4.',
         'Complete the square for 2x^2 + 12x + 7. Take out 2 from the x terms: 2(x^2 + 6x) + 7 = 2[(x + 3)^2 - 9] + 7 = 2(x + 3)^2 - 18 + 7 = 2(x + 3)^2 - 11. The vertex is (-3, -11).',
         'Solve x^2 + 4x - 1 = 0 by completing the square. x^2 + 4x = 1, so (x + 2)^2 - 4 = 1, giving (x + 2)^2 = 5. Hence x + 2 = ±sqrt(5), so x = -2 ± sqrt(5).'

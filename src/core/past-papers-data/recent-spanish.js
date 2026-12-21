@@ -29,6 +29,11 @@ function paper(session, year, qp, ms) {
 const Jun23 = paper('Jun 2023', 2023, '4sp1-02-que-20230607.pdf', '4sp1-02-rms-20230824.pdf');
 const Jun24 = paper('Jun 2024', 2024, '4sp1-02-que-20240605.pdf', '4sp1-02-rms-20240822.pdf');
 const Jun25 = paper('Jun 2025', 2025, '4sp1-02-que-20250611.pdf', '4sp1-02-rms-20250821.pdf');
+const Jun24Listening = {
+  board: 'Edexcel', code: '4SP1', paperCode: '4SP1/01', session: 'Jun 2024', year: 2024,
+  paperTitle: 'Pearson Edexcel International GCSE Spanish, Paper 1: Listening (4SP1/01), June 2024',
+  url: BASE + '4sp1-01-que-20240605.pdf', markSchemeUrl: BASE + '4sp1-01-rms-20240822.pdf'
+};
 
 // All 60 Spanish course lessons (the vocabulary decks are separate lessons and
 // do not show the past-paper step).
@@ -66,12 +71,13 @@ const ALL_SPANISH = [
   'spanish-course-recap-core-1', 'spanish-course-recap-core-2'
 ];
 
-function W(id, base, ref, prompt, examMarks, marksNote, keyPoints, model, why, reteach, topics) {
+const ALL_SPANISH_NO_LISTENING = ALL_SPANISH.filter(function (id) { return !/^spanish-course-b0[12]-listening-practice-/.test(id); });
+function W(id, base, ref, prompt, examMarks, marksNote, keyPoints, model, why, reteach, topics, lessonIds) {
   return Object.assign({}, base, {
     id: id, subject: 'spanish', questionRef: ref, prompt: prompt,
     marks: keyPoints.length, examMarks: examMarks, marksNote: marksNote,
     questionType: 'written', keyPoints: keyPoints, minPoints: keyPoints.length,
-    model: model, why: why, reteach: reteach, topics: topics, lessonIds: ALL_SPANISH.slice()
+    model: model, why: why, reteach: reteach, topics: topics, lessonIds: (lessonIds || ALL_SPANISH_NO_LISTENING).slice()
   });
 }
 function kp(label, any) { return { label: label, any: any }; }
@@ -254,5 +260,25 @@ module.exports = {
       'The mark scheme accepts: (a) buscas, (b) necesarios, (c) buen, (d) daba, (e) reservan, (f) otra, (g) existirán, (h) elegir, (i) aconsejaron, (j) siendo.',
       'Use the time phrase and subject to choose the tense: “Hace 30 años” → imperfect; “cuando yo salí” → preterite; “en el futuro” → future. Check adjective agreement with the noun (b) and the shortened adjective “buen” (c).',
       ['work', 'future', 'grammar', 'verbs', 'tenses', 'adjectives', 'correction'])
+    ,
+
+    W('spa-4sp1-jun2024-q3-listening',
+      Jun24Listening, 'Q3',
+      '4SP1/01 Listening, Question 3. Audio is not included: read the transcript below instead. (No se incluye el audio: lee la transcripción.)\n\nEscucha lo que dice Isabel. Completa la tabla en español o usando números cuando sea necesario.\n\nEjemplo: Actividad: comprar un regalo\n(a) ¿Para quién? ______\n(b) ¿Por qué? ______\n(c) ¿Día? ______\n(d) Comprar – ¿Dónde? ______\n(e) Regalo – ¿Qué? ______\n(f) Precio – ¿Cuánto? ______\n\nTranscript (official mark scheme transcript):\nF2: Soy Isabel. Tengo que comprar un regalo para mi hermana porque la próxima semana es su cumpleaños. Voy a ir de compras el viernes por la mañana. Cerca de mi trabajo hay un nuevo centro comercial que es muy grande. No sabía qué comprar, pero he decidido que lo mejor es comprarle un móvil. Estoy segura de que le va a encantar porque está todo el día chateando con sus amigos. Sé que los móviles son muy caros, pero el que voy a comprar cuesta 150 euros. No quiero gastar nada más.',
+      6,
+      'Official mark scheme 4SP1/01 June 2024 Q3: 1 mark for each correct answer. Audio is not included; the transcript is printed above from the official mark scheme.',
+      [
+        kp('(a) mi hermana', ['(a) mi hermana', 'a mi hermana', 'mi hermana', 'hermana']),
+        kp('(b) cumpleaños', ['(b) cumpleaños', 'b cumpleanos', 'cumpleaños', 'cumpleanos', 'es su cumpleaños', 'su cumpleanos']),
+        kp('(c) viernes', ['(c) viernes', 'c viernes', 'viernes', 'el viernes', 'viernes por la mañana']),
+        kp('(d) centro comercial', ['(d) centro comercial', 'd centro comercial', 'centro comercial', 'un centro comercial']),
+        kp('(e) móvil', ['(e) móvil', 'e movil', 'móvil', 'movil', 'un móvil', 'un movil']),
+        kp('(f) 150 euros', ['(f) 150 euros', 'f 150 euros', '150 euros', '150', 'ciento cincuenta euros'])
+      ],
+      '(a) mi hermana. (b) cumpleaños. (c) viernes. (d) centro comercial. (e) móvil. (f) 150 euros.',
+      'Official mark scheme answers: (a) mi hermana; (b) cumpleaños; (c) viernes; (d) centro comercial; (e) móvil; (f) 150 euros. The transcript gives each detail: a present for her sister, next week is her birthday, Friday morning, a new shopping centre near work, a mobile phone, and 150 euros.',
+      'Read or listen for the question words: ¿Para quién? = for whom, ¿Por qué? = why, ¿Día? = day, ¿Dónde? = where, ¿Qué? = what, ¿Cuánto? = how much. Then find the exact detail in the transcript.',
+      ['listening', 'shopping', 'presents', 'birthday', 'numbers', 'prices', '4SP1/01'],
+      ['spanish-course-b01-listening-practice-1', 'spanish-course-b02-listening-practice-2'])
   ]
 };

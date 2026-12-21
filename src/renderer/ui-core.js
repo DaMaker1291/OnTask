@@ -635,7 +635,10 @@ function lessonMetaBadges(l, card) {
   if (l.caseStudy || l.caseStudyLabel) out += '<span class="' + chip + ' is-case">' + esc(l.caseStudyLabel || (l.caseStudyName ? 'Case study: ' + l.caseStudyName : 'Case study')) + '</span>';
   if (l.skills || l.skillsLabel) out += '<span class="' + chip + ' is-skill">' + esc(l.skillsLabel || 'Geographical skills') + '</span>';
   if (l.englishSubjectLabel || l.englishSubject) out += '<span class="' + chip + ' is-engsubject ' + (String(l.englishSubjectLabel || l.englishSubject) === 'Literature' ? 'is-englit' : 'is-englang') + '">' + esc(l.englishSubjectLabel || l.englishSubject) + '</span>';
-  if (l.mathsCourse) out += '<span class="' + chip + ' is-maths">4MA1 Higher</span>';
+  if (l.mathsCourse || l.fsmqCourse || l.category === 'fsmq') {
+    const courseLabel = (window.OnTaskLesson && window.OnTaskLesson.courseBadge) ? window.OnTaskLesson.courseBadge(l) : (l.category === 'fsmq' ? 'OCR FSMQ 6993' : '4MA1 Higher');
+    out += '<span class="' + chip + ' is-maths">' + esc(courseLabel) + '</span>';
+  }
   if (l.csCourse) out += '<span class="' + chip + ' is-cs">AQA 8525A</span>';
   if (l.dtCourse) out += '<span class="' + chip + ' is-dt">AQA 8552</span>';
   if (l.deckTermCount) out += '<span class="' + chip + ' is-spanish">Quizlet deck · ' + l.deckTermCount + ' terms</span>';
