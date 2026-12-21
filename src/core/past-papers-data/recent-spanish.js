@@ -72,13 +72,13 @@ const ALL_SPANISH = [
 ];
 
 const ALL_SPANISH_NO_LISTENING = ALL_SPANISH.filter(function (id) { return !/^spanish-course-b0[12]-listening-practice-/.test(id); });
-function W(id, base, ref, prompt, examMarks, marksNote, keyPoints, model, why, reteach, topics, lessonIds) {
+function W(id, base, ref, prompt, examMarks, marksNote, keyPoints, model, why, reteach, topics, lessonIds, extra) {
   return Object.assign({}, base, {
     id: id, subject: 'spanish', questionRef: ref, prompt: prompt,
     marks: keyPoints.length, examMarks: examMarks, marksNote: marksNote,
     questionType: 'written', keyPoints: keyPoints, minPoints: keyPoints.length,
     model: model, why: why, reteach: reteach, topics: topics, lessonIds: (lessonIds || ALL_SPANISH_NO_LISTENING).slice()
-  });
+  }, extra || {});
 }
 function kp(label, any) { return { label: label, any: any }; }
 
@@ -264,9 +264,9 @@ module.exports = {
 
     W('spa-4sp1-jun2024-q3-listening',
       Jun24Listening, 'Q3',
-      '4SP1/01 Listening, Question 3. Audio is not included: read the transcript below instead. (No se incluye el audio: lee la transcripción.)\n\nEscucha lo que dice Isabel. Completa la tabla en español o usando números cuando sea necesario.\n\nEjemplo: Actividad: comprar un regalo\n(a) ¿Para quién? ______\n(b) ¿Por qué? ______\n(c) ¿Día? ______\n(d) Comprar – ¿Dónde? ______\n(e) Regalo – ¿Qué? ______\n(f) Precio – ¿Cuánto? ______\n\nTranscript (official mark scheme transcript):\nF2: Soy Isabel. Tengo que comprar un regalo para mi hermana porque la próxima semana es su cumpleaños. Voy a ir de compras el viernes por la mañana. Cerca de mi trabajo hay un nuevo centro comercial que es muy grande. No sabía qué comprar, pero he decidido que lo mejor es comprarle un móvil. Estoy segura de que le va a encantar porque está todo el día chateando con sus amigos. Sé que los móviles son muy caros, pero el que voy a comprar cuesta 150 euros. No quiero gastar nada más.',
+      '4SP1/01 Listening, Question 3. Read-aloud listening task: the real exam plays an audio recording. OnTask has no audio file. Read the official transcript aloud, tick the spoken-aloud check, then hide the transcript and answer the question without looking back.\n\nEscucha lo que dice Isabel. Completa la tabla en español o usando números cuando sea necesario.\n\nEjemplo: Actividad: comprar un regalo\n(a) ¿Para quién? ______\n(b) ¿Por qué? ______\n(c) ¿Día? ______\n(d) Comprar – ¿Dónde? ______\n(e) Regalo – ¿Qué? ______\n(f) Precio – ¿Cuánto? ______',
       6,
-      'Official mark scheme 4SP1/01 June 2024 Q3: 1 mark for each correct answer. Audio is not included; the transcript is printed above from the official mark scheme.',
+      'Official mark scheme 4SP1/01 June 2024 Q3: 1 mark for each correct answer. The real exam has an audio recording; OnTask has no audio file, so this is a read-aloud task using the official transcript printed in the Pearson mark scheme. No audio file or fake recording is used.',
       [
         kp('(a) mi hermana', ['(a) mi hermana', 'a mi hermana', 'mi hermana', 'hermana']),
         kp('(b) cumpleaños', ['(b) cumpleaños', 'b cumpleanos', 'cumpleaños', 'cumpleanos', 'es su cumpleaños', 'su cumpleanos']),
@@ -277,8 +277,24 @@ module.exports = {
       ],
       '(a) mi hermana. (b) cumpleaños. (c) viernes. (d) centro comercial. (e) móvil. (f) 150 euros.',
       'Official mark scheme answers: (a) mi hermana; (b) cumpleaños; (c) viernes; (d) centro comercial; (e) móvil; (f) 150 euros. The transcript gives each detail: a present for her sister, next week is her birthday, Friday morning, a new shopping centre near work, a mobile phone, and 150 euros.',
-      'Read or listen for the question words: ¿Para quién? = for whom, ¿Por qué? = why, ¿Día? = day, ¿Dónde? = where, ¿Qué? = what, ¿Cuánto? = how much. Then find the exact detail in the transcript.',
+      'Listen for the question words: ¿Para quién? = for whom, ¿Por qué? = why, ¿Día? = day, ¿Dónde? = where, ¿Qué? = what, ¿Cuánto? = how much. Then find the exact detail in the transcript.',
       ['listening', 'shopping', 'presents', 'birthday', 'numbers', 'prices', '4SP1/01'],
-      ['spanish-course-b01-listening-practice-1', 'spanish-course-b02-listening-practice-2'])
+      ['spanish-course-b01-listening-practice-1', 'spanish-course-b02-listening-practice-2'],
+      {
+        listening: {
+          kind: 'read-aloud',
+          note: 'The real exam has an audio recording. OnTask has no audio file and does not use a fake recording. This task uses the official transcript from the Pearson mark scheme as a read-aloud activity.',
+          instruction: 'Read the official transcript aloud twice. Then tick every spoken-aloud key phrase, press the button to hide the transcript, and answer the question without looking back.',
+          transcript: 'F2: Soy Isabel. Tengo que comprar un regalo para mi hermana porque la próxima semana es su cumpleaños. Voy a ir de compras el viernes por la mañana. Cerca de mi trabajo hay un nuevo centro comercial que es muy grande. No sabía qué comprar, pero he decidido que lo mejor es comprarle un móvil. Estoy segura de que le va a encantar porque está todo el día chateando con sus amigos. Sé que los móviles son muy caros, pero el que voy a comprar cuesta 150 euros. No quiero gastar nada más.',
+          spokenCheck: [
+            { es: 'un regalo para mi hermana', en: 'a present for my sister' },
+            { es: 'la próxima semana es su cumpleaños', en: 'next week is her birthday' },
+            { es: 'el viernes por la mañana', en: 'on Friday morning' },
+            { es: 'un nuevo centro comercial', en: 'a new shopping centre' },
+            { es: 'comprarle un móvil', en: 'buy her a mobile phone' },
+            { es: 'cuesta 150 euros', en: 'it costs 150 euros' }
+          ]
+        }
+      })
   ]
 };

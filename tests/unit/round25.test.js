@@ -69,7 +69,7 @@ test('Round 25: wrong-answer feedback state keeps a reason and the UI shows why 
   assert.match(src, /data-why-wrong/, 'wrong feedback renders a why-this-is-wrong block');
   assert.match(src, /Why this is not right yet/, 'wrong feedback has a plain label');
   assert.match(src, /const whyWrongHtml = \(!fb\.correct && !fb\.revealed && fb\.why\)/, 'wrong feedback uses fb.why before the answer is revealed');
-  assert.match(src, /Try a different way/, 'wrong feedback labels the alternative re-teach');
+  assert.match(src, /Re-teach this exact step/, 'wrong feedback labels the exact re-teach');
 
   // Check a real wrong answer still carries the specific reason, and no longer
   // carries the old generic re-teach sentence.
@@ -99,8 +99,8 @@ test('Round 25: fallback re-teach wording is specific and English no longer says
     }
   }
   const eng = lesson('english-language-course-comprehension-retrieval');
-  assert.match(eng.steps[0].question.reteach, /worked example/i);
-  assert.match(eng.steps[0].question.reteach, /own words|short sentence/i);
+  assert.match(eng.steps[0].question.reteach, /worked example|Key idea/i);
+  assert.ok(eng.steps[0].question.reteach.length > 30);
 });
 
 test('Round 25: worked examples show the skipped lines and no longer copy the first question', () => {
@@ -154,10 +154,15 @@ test('Round 25: Spanish 4SP1/01 listening gap is closed with a real transcript a
   assert.equal(q.paperCode, '4SP1/01');
   assert.equal(q.session, 'Jun 2024');
   assert.equal(q.questionRef, 'Q3');
-  assert.match(q.prompt, /Audio is not included: read the transcript below instead/i);
-  assert.match(q.prompt, /No se incluye el audio: lee la transcripción/i);
-  assert.match(q.prompt, /Soy Isabel\. Tengo que comprar un regalo para mi hermana/);
-  assert.match(q.prompt, /cuesta 150 euros/);
+  assert.match(q.prompt, /read-aloud listening task/i);
+  assert.match(q.prompt, /real exam plays an audio recording/i);
+  assert.match(q.prompt, /OnTask has no audio file/i);
+  assert.match(q.listening.transcript, /Soy Isabel\. Tengo que comprar un regalo para mi hermana/);
+  assert.match(q.listening.transcript, /cuesta 150 euros/);
+  assert.equal(q.listening.kind, 'read-aloud');
+  assert.ok(q.listening.spokenCheck.length >= 4, 'spoken-aloud key phrase check');
+  assert.match(q.listening.note, /real exam has an audio recording/i);
+  assert.match(q.listening.note, /no audio file/i);
   assert.match(q.markSchemeUrl, /4sp1-01-rms-20240822\.pdf$/);
   assert.equal(q.keyPoints.length, 6);
   assert.match(q.model, /mi hermana/);
@@ -221,7 +226,8 @@ test('Round 25: 8552 NEA lessons say the NEA has no written paper and use real w
 
 test('Round 25: coverage report records that all four gaps are closed or keep the honest label', () => {
   const md = fs.readFileSync(path.join(__dirname, '..', '..', 'docs', 'real-questions-coverage.md'), 'utf8');
-  assert.match(md, /Audio is not included: read the transcript below instead/);
+  assert.match(md, /read-aloud listening task/i);
+  assert.match(md, /real exam has an audio recording/i);
   assert.match(md, /no audio file or fake audio was added/i);
   assert.match(md, /NEA has no written paper/i);
   assert.match(md, /Paper 3 is internally assessed coursework and has no external written paper/i);

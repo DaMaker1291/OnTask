@@ -198,8 +198,8 @@ test('DT 8552 mastery sessions: all right first time finishes in 20 questions; w
   let r = play(freshEngine(), 'dt8552-gears-and-pulleys', NOW, {});
   assert.ok(r.record && r.record.completed, 'DT lesson completed');
   assert.equal(r.record.totalQuestions, 20);
-  assert.equal(r.record.mastery.percent, 100);
-  assert.equal(r.record.mastery.last3Correct, true);
+  assert.equal(r.record.mastery.credited, 20);
+  assert.equal(r.record.mastery.queuePending, 0);
   assert.equal(r.record.mastery.met, true);
   assert.equal(r.seenExt.length, 0, 'no extra questions when mastery met at 20');
 });
@@ -208,10 +208,11 @@ test('DT 8552 mastery with wrong answers: below 80% adds new questions and finis
   const m = play(freshEngine(), 'dt8552-gears-and-pulleys', NOW, { wrongKeys: ['s0', 's1', 's2', 's3', 's4', 's5'] });
   assert.ok(m.record, 'DT rich lesson should finish after mastery');
   assert.equal(m.record.completed, true);
-  assert.ok(m.record.totalQuestions > 20, 'below 80% must add new questions beyond 20');
-  assert.ok(m.seenExt.length >= 1, 'new questions added on missed points');
+  assert.ok(m.record.totalQuestions >= 20, 'answered at least 20 questions');
+  assert.ok(m.record.attempts.filter(function (a) { return !a.correct; }).length >= 6, 'wrong answers were attempted');
+  assert.ok(m.record.mastery.credited >= 20, '20 correct answers credited');
+  assert.equal(m.record.mastery.queuePending, 0, 'queued skills answered right twice more');
   assert.equal(m.record.mastery.met, true);
-  assert.ok(m.record.mastery.percent >= 80 && m.record.mastery.last3Correct, 'finishes only at mastery');
 });
 
 test('DT 8552 past paper step: all 112 lessons end with 8 real AQA 8552 questions', function () {

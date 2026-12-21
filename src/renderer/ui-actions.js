@@ -609,12 +609,13 @@ function lessonPointsHtml(fb, isMaths, isCs) {
 }
 function lessonFeedbackHtml(lesson, view, session, isFinal) {
   const fb = view.lastFeedback || {};
-  const q = isFinal ? lesson.finalCheck : ((lesson.steps || [])[session.stepIndex] || {}).question || {};
+  const retryQ = session && session.retry && session.retry.question ? session.retry.question : null;
+  const q = retryQ || (isFinal ? lesson.finalCheck : ((lesson.steps || [])[session.stepIndex] || {}).question) || {};
   const isMaths = lessonIsMaths(lesson);
   const isCs = !!(lesson && (lesson.csCourse || lesson.dtCourse));
   const me = v => isCs ? csHtml(v) : (isMaths ? mathHtml(v) : esc(v));
   const mh = v => isCs ? csNl2br(v) : (isMaths ? mathNl2br(v) : nl2br(v));
-  const nextLabel = isFinal ? 'See my summary' : (fb.correct || fb.revealed ? 'Next step' : 'Try the question again');
+  const nextLabel = (fb.correct || fb.revealed) ? (isFinal ? 'See my summary' : 'Next step') : 'Re-teach this step and try a fresh question';
   const isChoiceQ = q && q.type === 'choice';
   const markerHtml = isChoiceQ ? '<p class="ll-marker is-rules" data-marker="exact">' + icon('check', 14) + ' Multiple-choice answers are checked exactly against the correct option.</p>' : markerNoteHtml(fb.marker);
   const matchNote = q && q.type === 'written' && (q.keyPoints || []).length && !(fb.marker && fb.marker.mode === 'ai') ? '<p class="ll-mark-note" data-mark-note>Marking is key-point matching. It can miss nuance; it is not examiner-level marking.</p>' : '';
@@ -641,8 +642,8 @@ function lessonFeedbackHtml(lesson, view, session, isFinal) {
   return '<section class="ll-card ll-feedback is-wrong" aria-labelledby="ll-feedback-title"><div class="ll-feedback-mark">' + icon('rotate', 28) + '</div><p class="eyebrow">' + (isFinal ? 'Final check' : 'Marked') + ' · not quite</p><h1 class="ll-heading" id="ll-feedback-title">Not quite yet. Let us look at it another way.</h1>' +
     (fb.summary ? '<p class="ll-feedback-sum">' + esc(fb.summary) + (fb.nearMiss ? ' You are very close — check the spelling.' : '') + '</p>' : '') + aiFeedbackHtml + whyWrongHtml +
     (fb.pointsHit || fb.pointsMissed ? lessonPointsHtml(fb, isMaths, isCs) : '') + diagHtml + markerHtml + markingUnsureHtml + teachPointsHtml +
-    '<div class="ll-reteach"><p class="eyebrow">Try a different way</p><p>' + mh(fb.reteach || q.reteach || '') + '</p></div>' + matchNote +
-    '<p class="form-hint">' + (fb.goBackToTeach ? 'OnTask takes you back to the explanation before you try again.' : fb.retryNext ? 'OnTask will give you an easier step next.' : 'You have another try. The answer is not shown yet. Use the re-teach above.') + '</p>' +
+    '<div class="ll-reteach"><p class="eyebrow">Re-teach this exact step</p><p>' + mh(fb.reteach || q.reteach || '') + '</p></div>' + matchNote +
+    '<p class="form-hint">' + (fb.goBackToTeach ? 'OnTask goes back to this exact step, then gives you a fresh question on the same skill.' : fb.retryNext ? 'OnTask will give you a fresh question on the same skill.' : 'You have another try. The answer is not shown yet. Use the re-teach above.') + '</p>' +
     '<div class="ll-actions"><button type="button" class="btn btn-primary btn-lg" data-action="lessonAdvance" data-autofocus>' + me(nextLabel) + ' ' + icon('rotate', 18) + '</button></div></section>';
 }
 function lessonAskKey(payload) {
@@ -975,9 +976,32 @@ function pastPaperPanelHtml(lesson, view, payload) {
   const me = v => isCs ? csHtml(v) : (isMaths ? mathHtml(v) : esc(v));
   const badge = '<span class="pp-badge ' + (real ? 'is-real' : 'is-original') + '">' + (real ? 'Real past paper' : 'Original exam-style') + '</span>';
   const srcLine = real ? (q.sourceLabel || 'Real past paper') : 'Original exam-style question written for OnTask (not a published past paper)';
+  const listening = q.listening || null;
+  const listenState = UI.listening || {};
+  if (!res && listening && listening.kind === 'read-aloud' && !(listenState.id === q.id && listenState.started)) {
+    const phrases = Array.isArray(listening.spokenCheck) ? listening.spokenCheck : [];
+    const checks = listenState.id === q.id ? (listenState.checks || {}) : {};
+    const allChecked = phrases.length > 0 && phrases.every(function (_, i) { return !!checks[i]; });
+    const checkHtml = phrases.map(function (p, i) {
+      return '<li><label class="ll-listen-check"><input type="checkbox" data-change="listeningCheck" data-qid="' + attr(q.id) + '" data-idx="' + i + '"' + (checks[i] ? ' checked' : '') + '><span><strong>' + esc(p.es) + '</strong> <em>' + esc(p.en) + '</em></span></label></li>';
+    }).join('');
+    const listenBody = '<div class="pp-listening-task" data-listening-task>' +
+      '<div class="ll-reteach ll-inline-reteach"><p class="eyebrow">' + icon('book', 15) + ' Read-aloud listening task</p><p>' + esc(listening.note || 'The real exam has audio. OnTask has no audio file.') + '</p></div>' +
+      '<p class="ll-teach-text">' + esc(listening.instruction || 'Read the official transcript aloud, then answer without looking back.') + '</p>' +
+      '<div class="ll-example pp-transcript"><p class="eyebrow">' + icon('book', 15) + ' Official transcript</p><p>' + nl2br(listening.transcript || '') + '</p></div>' +
+      '<div class="pp-spoken-check" data-spoken-check><p class="eyebrow">' + icon('spark', 14) + ' Spoken-aloud check</p><p class="form-hint">Tick each phrase after you have said it aloud clearly in Spanish.</p><ul class="ll-listen-phrases">' + checkHtml + '</ul></div>' +
+      '<div class="ll-actions"><button type="button" class="btn btn-primary btn-lg" data-action="listeningStart"' + (allChecked ? ' data-autofocus' : ' disabled') + '>' + icon('check', 18) + ' I read it aloud — hide transcript and start question</button></div>' +
+      '<p class="form-hint">' + (allChecked ? 'The transcript will be hidden. Answer the question from memory, like in the real listening exam.' : 'Tick every spoken-aloud key phrase to continue. You can read the transcript again before you start.') + '</p></div>';
+    return '<section class="ll-card pp-card pp-listening" data-past-paper="' + (real ? 'real' : 'original') + '" data-listening="read-aloud" aria-labelledby="ll-heading">' +
+      '<p class="eyebrow">' + icon('target', 15) + ' Past paper question ' + number + ' of ' + total + ' · ' + (real ? 'Real past paper' : 'Original exam-style') + '</p>' +
+      '<h1 class="ll-heading" id="ll-heading">' + (real ? 'Past paper question · read-aloud listening' : 'Original exam-style question') + '</h1>' +
+      '<div class="pp-source-line">' + badge + '<strong class="pp-source">' + esc(srcLine) + '</strong></div>' +
+      (real && q.paperTitle ? '<p class="pp-paper-title">' + esc(q.paperTitle) + '</p>' : '') + listenBody + '</section>';
+  }
   let body = '';
   if (!res) {
-    body = '<p class="ll-teach-text">Answer this exam question on your whiteboard. OnTask reads your handwriting offline, marks it point by point against the mark scheme, shows the marks and what is missing, and lets you retry.</p>' +
+    body = (listening ? '<div class="ll-reteach ll-inline-reteach" data-listening-note><p class="eyebrow">' + icon('book', 15) + ' Read-aloud listening task</p><p>' + esc(listening.note || 'The real exam has audio. OnTask has no audio file.') + '</p></div>' : '') +
+      '<p class="ll-teach-text">Answer this exam question on your whiteboard. OnTask reads your handwriting offline, marks it point by point against the mark scheme, shows the marks and what is missing, and lets you retry.</p>' +
       (q.context ? '<div class="ll-example pp-context"><p class="eyebrow">' + icon('book', 15) + ' Context from the paper</p><p>' + mh(q.context) + '</p></div>' : '') +
       '<div class="ll-question-prompt pp-prompt">' + mh(q.prompt || '') + '</div>' +
       '<p class="form-hint">Worked answers and mark points stay hidden until you try. You can retry on the whiteboard, or type instead if you have no pen.</p>' +
@@ -1021,7 +1045,19 @@ function lessonLockHtml() {
   const pct = stage === 'done' ? 100 : Math.round(Math.max(0, Math.min(1, (num - 1) / Math.max(1, total))) * 100);
   const path = Array.from({ length: total }, (_, i) => { const n = i + 1; const done = n < num || stage === 'done'; const current = n === num && stage !== 'done'; const isPP = ppStart > 0 && n > ppStart; return '<span class="ll-step' + (isPP ? ' is-pastpaper' : '') + (done ? ' is-done' : '') + (current ? ' is-current' : '') + (stage === 'done' ? ' is-done' : '') + '" aria-hidden="true" title="' + (isPP ? 'Past paper question' : 'Lesson question') + '">' + (done ? icon('check', 14) : (isPP ? icon('target', 11) : n)) + '</span>'; }).join('');
   let section = '';
-  if (stage === 'teach' && step) {
+  if (stage === 'teach' && session.goBackFinal && lesson.finalCheck) {
+    const fq = lesson.finalCheck;
+    const fm = v => (lesson.csCourse || lesson.dtCourse) ? csNl2br(v) : (isMaths ? mathNl2br(v) : nl2br(v));
+    section = '<section class="ll-card ll-teach" aria-labelledby="ll-heading">' +
+      '<div class="ll-reteach-first" role="note"><p class="eyebrow">' + icon('rotate', 14) + ' Re-teach the exact step that broke</p><p>Read why the final step broke, then try a fresh final-check question on the same skill.</p></div>' +
+      '<p class="eyebrow">' + icon('book', 15) + ' Question ' + num + ' of ' + total + ' · Final check re-teach</p>' +
+      '<h1 class="ll-heading" id="ll-heading">Re-teach this step</h1>' +
+      (fq.why ? '<p class="ll-teach-text">' + fm(fq.why) + '</p>' : '') +
+      (fq.model ? '<div class="ll-example"><p class="eyebrow">' + icon('spark', 15) + ' Worked answer</p><p>' + fm(fq.model) + '</p></div>' : '') +
+      (fq.reteach ? '<div class="ll-reteach"><p class="eyebrow">Re-teach this exact step</p><p>' + fm(fq.reteach) + '</p></div>' : '') +
+      '<p class="form-hint">Next you will answer a fresh final-check question on the same skill.</p>' +
+      '<div class="ll-actions"><button type="button" class="btn btn-primary btn-lg" data-action="lessonAdvance" data-autofocus>Try a fresh question ' + icon('arrowRight', 18) + '</button></div></section>';
+  } else if (stage === 'teach' && step) {
     section = '<section class="ll-card ll-teach" aria-labelledby="ll-heading">' +
       (view.reteachFirst ? '<div class="ll-reteach-first" role="note"><p class="eyebrow">' + icon('rotate', 14) + ' Re-teach first</p><p>You missed this topic before. Read this explanation first, then try the question again.</p>' + (view.reteachReminder ? '<p class="ll-reteach-line">' + esc(view.reteachReminder) + '</p>' : '') + '</div>' : '') +
       '<p class="eyebrow">' + icon('book', 15) + ' Question ' + num + ' of ' + total + ' · ' + (view.reteachFirst ? 'Re-teach' : 'Learn') + (step.hard ? ' · harder' : '') + '</p>' +
@@ -1033,10 +1069,11 @@ function lessonLockHtml() {
       (view.levelNote ? '<p class="ll-level-note">' + icon('spark', 14) + esc(view.levelNote) + '</p>' : '') +
       '<div class="ll-actions"><button type="button" class="btn btn-primary btn-lg" data-action="lessonAdvance" data-autofocus>Try a question ' + icon('arrowRight', 18) + '</button></div></section>';
   } else if ((stage === 'question' || stage === 'final') && (stage === 'final' ? lesson.finalCheck : step && step.question)) {
-    const q = stage === 'final' ? lesson.finalCheck : step.question;
+    const retryQ = session.retry && session.retry.question ? session.retry.question : null;
+    const q = retryQ || (stage === 'final' ? lesson.finalCheck : step.question);
     section = '<section class="ll-card ll-question" aria-labelledby="ll-heading">' +
       '<p class="eyebrow">' + icon('target', 15) + ' Question ' + num + ' of ' + total + ' · ' + (isFinal ? 'Final check' : (view.tries > 0 ? 'Try again' : 'Try it')) + (view.hard || q.hard ? ' · harder' : '') + (view.tries > 0 ? ' · attempt ' + (view.tries + 1) + ' of ' + view.maxTries : '') + '</p>' +
-      '<h1 class="ll-heading" id="ll-heading">' + (isFinal ? 'Final check: show what you know.' : esc(step.title)) + '</h1>' +
+      '<h1 class="ll-heading" id="ll-heading">' + (retryQ ? ('Fresh question on the same skill' + (isFinal ? ' · Final check' : '')) : (isFinal ? 'Final check: show what you know.' : esc(step.title))) + '</h1>' +
       (view.reminder && view.tries > 0 ? '<div class="ll-reteach ll-inline-reteach"><p class="eyebrow">' + icon('rotate', 15) + ' Let us try it a different way</p><p>' + ((lesson.csCourse || lesson.dtCourse) ? csNl2br(view.reminder) : (isMaths ? mathNl2br(view.reminder) : nl2br(view.reminder))) + '</p></div>' : '') +
       '<div class="ll-question-prompt">' + ((lesson.csCourse || lesson.dtCourse) ? csNl2br(q.prompt) : ((isMaths && !lesson.proofTrack) ? mathNl2br(q.prompt) : plainSourceHtml(q.prompt))) + '</div>' +
       '<form class="ll-answer-form" data-form="lessonAnswer" novalidate>' + lessonQuestionHtml(q, isFinal, view.tries, isMaths, !!(lesson.csCourse || lesson.dtCourse)) +
@@ -1056,7 +1093,7 @@ function lessonLockHtml() {
     const ppDone = (view.pastPaperSummary && view.pastPaperSummary.total) ? view.pastPaperSummary : (ppView && ppView.total ? ppView : null);
     const ppDoneHtml = ppDone ? '<div class="ll-done-pp" data-done-past-paper><p class="eyebrow">' + icon('target', 15) + ' Past paper questions · ' + (ppDone.attempted || 0) + ' of ' + ppDone.total + ' attempted</p><p class="ll-done-pp-score"><strong>' + (ppDone.awarded || 0) + ' / ' + (ppDone.maxMarks || 0) + ' marks</strong> from the mark schemes</p><ul class="ll-done-pp-list">' + (ppDone.questions || []).map(q => '<li><span class="pp-mini-badge ' + (q.real ? 'is-real' : 'is-original') + '">' + (q.real ? 'Real past paper' : 'Original exam-style') + '</span><span class="ll-done-pp-src">' + esc(q.sourceLabel || '') + '</span><strong>' + (q.awarded || 0) + ' / ' + (q.total || 0) + '</strong></li>').join('') + '</ul></div>' : '';
     const confetti = Array.from({ length: 14 }, (_, i) => '<span class="ll-confetti" style="--i:' + i + '" aria-hidden="true"></span>').join('');
-    section = '<section class="ll-card ll-done" aria-labelledby="ll-heading"><div class="ll-confetti-wrap" aria-hidden="true">' + confetti + '</div><div class="ll-done-mark">' + icon('spark', 34) + '</div><p class="eyebrow">Question ' + total + ' of ' + total + ' · Lesson complete</p><h1 class="ll-heading" id="ll-heading">You did it. Lesson complete.</h1><p class="ll-teach-text">You learned ' + esc(lesson.title) + ' at ' + esc(view.levelLabel || lessonLevelLabel(lesson.level)) + '. You reached mastery: ' + (session.mastery ? esc(String(session.mastery.percent || 0) + '% overall, last 3 correct') : '80% overall and the last 3 right') + '.</p>' +
+    section = '<section class="ll-card ll-done" aria-labelledby="ll-heading"><div class="ll-confetti-wrap" aria-hidden="true">' + confetti + '</div><div class="ll-done-mark">' + icon('spark', 34) + '</div><p class="eyebrow">Question ' + total + ' of ' + total + ' · Lesson complete</p><h1 class="ll-heading" id="ll-heading">You did it. Lesson complete.</h1><p class="ll-teach-text">You learned ' + esc(lesson.title) + ' at ' + esc(view.levelLabel || lessonLevelLabel(lesson.level)) + '. You reached mastery: ' + (session.mastery ? esc(String(session.mastery.credited || 0) + ' of ' + (session.mastery.needCorrect || 20) + ' correct answers, every queued skill answered right twice more') : '20 correct answers and every queued skill answered right twice more') + '.</p>' +
       '<div class="ll-done-stats"><div><strong>' + (session.firstTryCorrect || 0) + ' / ' + totalQ + '</strong><span>right first try</span></div><div><strong>' + (session.questionsCompleted || 0) + ' / ' + totalQ + '</strong><span>questions completed</span></div><div><strong>' + (session.reteachCount || 0) + '</strong><span>' + ((session.reteachCount || 0) === 1 ? 're-teach' : 're-teaches') + '</span></div><div><strong>' + esc(fmtLessonTime((f.serverNow - (payload.startedAt || f.serverNow)) / 1000)) + '</strong><span>time learning</span></div></div>' +
       ppDoneHtml +
       '<div class="ll-done-learned"><p class="eyebrow">What you learned</p><ul>' + learned.map(x => '<li>' + icon('check', 15) + '<span>' + esc(x) + '</span></li>').join('') + '</ul></div>' +
@@ -1068,10 +1105,22 @@ function lessonLockHtml() {
   const subjectLine = (lesson.source === 'generated' ? 'Generated · ' : lesson.source === 'imported' ? 'Imported · ' : '') + (trackLabel ? trackLabel + ' · ' : '') + esc(lesson.subject) + (lesson.track ? ' · Olympiad' : '') + ' · ' + esc(view.levelLabel || lessonLevelLabel(lesson.level));
   const metaLine = (typeof lessonMetaBadges === 'function' && (lesson.mathsCourse || lesson.csCourse || lesson.dtCourse || lesson.papersLabel || lesson.higherOnly || lesson.specPoint || lesson.difficultyLabel || lesson.difficulty || lesson.beyond || lesson.triple || lesson.tripleLabel || lesson.practical || lesson.practicalLabel || lesson.paper || lesson.paperLabel || lesson.caseStudy || lesson.caseStudyLabel || lesson.skills || lesson.skillsLabel || lesson.englishSubject || lesson.englishSubjectLabel || lesson.trialLabel || lesson.tierLabel || lesson.deckTermCount)) ? '<div class="ll-meta">' + lessonMetaBadges(lesson, false) + '</div>' : '';
   const sourceBox = (window.OnTaskLesson && typeof window.OnTaskLesson.sourceLinkHtml === 'function') ? window.OnTaskLesson.sourceLinkHtml(lesson) : '';
+  const honestQs = (ppView && Array.isArray(ppView.questions)) ? ppView.questions : [];
+  const honestReal = honestQs.filter(function (x) { return x && x.real; }).length;
+  const honestOrig = honestQs.length - honestReal;
+  const honestyText = honestQs.length === 0
+    ? 'Not a past paper: this lesson has no past-paper questions. All practice is written by OnTask from the lesson content.'
+    : (honestReal === honestQs.length
+      ? 'Real past paper: every past-paper-step question is a real published paper question.'
+      : (honestReal > 0
+        ? 'Mixed question sources: ' + honestReal + ' real past-paper question' + (honestReal === 1 ? '' : 's') + ' and ' + honestOrig + ' OnTask exam-style original' + (honestOrig === 1 ? '' : 's') + '. Originals are not published past papers.'
+        : 'Not a past paper: the past-paper-step questions are OnTask exam-style originals written from the lesson content. They are not published past papers.'));
+  const honestyBox = '<p class="ll-honesty" data-lesson-honesty role="note">' + icon('book', 13) + ' <span>' + esc(honestyText) + '</span></p>';
   return '<div class="lesson-lock"><div class="ll-wrap">' +
     '<header class="ll-top"><div class="ll-brand">' + logoMark(30) + '<span class="ll-brand-name">OnTask</span><span class="ll-tag">Lesson Lock</span></div><div class="ll-top-meta"><span class="ll-only">' + icon('lock', 14) + 'OnTask + Freebuff only</span><button type="button" class="ll-freebuff" data-action="openAllowedApp" data-bundle-id="com.freebuff.app">' + icon('spark', 14) + 'Open Freebuff</button></div></header>' +
     '<div class="ll-head"><div class="ll-head-copy"><p class="ll-subject">' + subjectLine + '</p><h2 class="ll-title">' + esc(lesson.title) + '</h2>' + metaLine + '</div><div class="ll-step-count" aria-live="polite"><strong>Question ' + num + ' of ' + total + '</strong><span>' + esc(view.expectedLabel || '20–30 min expected') + ' · ' + esc(view.stageLabel || '') + '</span></div></div>' +
     sourceBox +
+    honestyBox +
     lockPlannerStripHtml() +
     '<div class="ll-path-wrap"><div class="ll-path" role="img" aria-label="Lesson progress: question ' + num + ' of ' + total + '">' + path + '</div><div class="ll-progress" aria-hidden="true"><span style="width:' + pct + '%"></span></div>' +
     (ppTotalN ? '<p class="ll-pp-note">' + icon('target', 12) + ' <span>' + (stage === 'pastpaper' || stage === 'done' ? 'Past paper questions: ' + ((view.pastPaperSummary && view.pastPaperSummary.attempted) || (ppView.attempted || 0)) + ' of ' + ppTotalN + ' done' : ppTotalN + ' past paper question' + (ppTotalN === 1 ? '' : 's') + ' at the end count toward finishing') + '</span></p>' : '') + '</div>' +
@@ -1486,6 +1535,17 @@ const actions = {
     busyButton(btn, true);
     try { await api.advanceLesson(); await syncSnapshot(); }
     catch (e) { busyButton(btn, false); toast(errText(e), 'error'); await syncSnapshot(); }
+  },
+  listeningStart(btn) {
+    const payload = S.snap && S.snap.activeLesson;
+    const q = payload && payload.view && payload.view.pastPaper && payload.view.pastPaper.current;
+    if (!q || !q.listening) return;
+    const st = UI.listening && UI.listening.id === q.id ? UI.listening : { id: q.id, started: false, checks: {} };
+    const phrases = Array.isArray(q.listening.spokenCheck) ? q.listening.spokenCheck : [];
+    const checks = st.checks || {};
+    if (phrases.length && !phrases.every(function (_, i) { return !!checks[i]; })) { toast('Tick every spoken-aloud key phrase first.'); return; }
+    UI.listening = { id: q.id, started: true, checks: checks };
+    renderLock();
   },
   async lessonFinish(btn) {
     busyButton(btn, true, 'Unlocking…');
@@ -2128,6 +2188,15 @@ function closeAllOverlays() {
 
 /* ---------- changes and inputs ---------- */
 const changes = {
+  listeningCheck(el) {
+    const qid = el.dataset.qid || '';
+    const idx = Number(el.dataset.idx);
+    const st = (UI.listening && UI.listening.id === qid) ? UI.listening : { id: qid, started: false, checks: {} };
+    st.checks = st.checks || {};
+    st.checks[idx] = !!el.checked;
+    UI.listening = st;
+    if (lockRoot.querySelector('.lesson-lock')) renderLock();
+  },
   lessonSubject(input) { UI.lessonSubject = input.value || 'all'; renderApp(); },
   async workFile(input) {
     const file = input.files && input.files[0]; if (!file) return;

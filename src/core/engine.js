@@ -357,7 +357,7 @@
         allowedApps: defaultApps(DEFAULT_STUDY_IDS),
         blockedApps: defaultApps(DEFAULT_BLOCKED_IDS)
       },
-      assignments: [], cards: [], cardProgress: {}, submissions: [], sessions: [], reviews: [], helpRequests: [], weeklyChecks: {}, activeSession: null,
+      assignments: [], cards: [], cardProgress: {}, submissions: [], sessions: [], reviews: [], helpRequests: [], weeklyChecks: {}, activeSession: null, lessonResume: {},
       customLessons: [], lessonSessions: [], vocabProgress: {},
       planner: { timetable: null, checked: {}, completed: {}, missed: {}, evidence: [] },
       whiteboardAttempts: []
@@ -399,6 +399,7 @@
     state.helpRequests = (Array.isArray(raw.helpRequests) ? raw.helpRequests : []).map(cleanHelp);
     state.weeklyChecks = raw.weeklyChecks && typeof raw.weeklyChecks === 'object' ? raw.weeklyChecks : {};
     state.activeSession = raw.activeSession && typeof raw.activeSession === 'object' ? raw.activeSession : null;
+    state.lessonResume = (raw.lessonResume && typeof raw.lessonResume === 'object' && !Array.isArray(raw.lessonResume)) ? clone(raw.lessonResume) : {};
     state.vocabProgress = (raw.vocabProgress && typeof raw.vocabProgress === 'object' && !Array.isArray(raw.vocabProgress)) ? raw.vocabProgress : {};
     state.customLessons = (Array.isArray(raw.customLessons) ? raw.customLessons : []).map(function (l) {
       try {
@@ -1352,19 +1353,31 @@
         const recent = evs.slice(-4);
         repeatMistakes = recent.filter(function (e) { return !e.correct; }).length >= 2 && !!recent.length && !recent[recent.length - 1].correct;
       } catch (e) {}
-      const lessonSession = Lesson.createSession(lesson, t, { levelNote: note, requestedLevel: requestedLevel, topic: x.topic || lesson.title, reteachFirst: repeatMistakes });
-      if (lesson.vocabDeck) {
+      let lessonSession = null;
+      let resumed = null;
+      try {
+        const cp = this.state.lessonResume && this.state.lessonResume[lesson.id];
+        if (cp && !x.restart && cp.session && cp.lessonHash === (lesson.contentHash || '') && cp.session.stage && cp.session.stage !== 'done') {
+          lessonSession = clone(cp.session);
+          lessonSession.id = cp.session.id || lessonSession.id;
+          lessonSession.lessonId = lesson.id;
+          lessonSession.lessonHash = lesson.contentHash || '';
+          resumed = cp;
+        }
+      } catch (e) { lessonSession = null; resumed = null; }
+      if (!lessonSession) lessonSession = Lesson.createSession(lesson, t, { levelNote: note, requestedLevel: requestedLevel, topic: x.topic || lesson.title, reteachFirst: repeatMistakes });
+      if (lesson.vocabDeck && !resumed) {
         this.state.vocabProgress = this.state.vocabProgress || {};
         Lesson.startDeckSession(lessonSession, lesson, this.state.vocabProgress, t);
       }
       const active = {
         id: lessonSession.id, mode: 'lesson', kind: 'lesson', assignmentId: '', stepId: null, lessonId: lesson.id, lesson: lessonSession,
         studentName: this.studentName(), plannedMin: plannedMin, plannedSeconds: plannedMin * 60,
-        startedAt: t, lastTickAt: t, plannedEndsAt: t + plannedMin * 60000,
-        onTaskSeconds: 0, offTaskSeconds: 0, leaveCount: 0, attempts: [], appsUsed: {},
+        startedAt: resumed && resumed.startedAt ? resumed.startedAt : t, lastTickAt: t, plannedEndsAt: t + plannedMin * 60000,
+        onTaskSeconds: resumed ? Math.max(0, Number(resumed.onTaskSeconds) || 0) : 0, offTaskSeconds: 0, leaveCount: 0, attempts: [], appsUsed: {},
         lastFrontOnTask: true, timeReached: false, authorizedForRecall: false, authorizedReason: null,
         strict: !!x.strict, strictUntil: null, pendingReason: null, interrupted: false, recallAuthorizedAt: null,
-        warmupCardIds: [], helpNoteCount: this.state.helpRequests.length
+        warmupCardIds: [], helpNoteCount: this.state.helpRequests.length, resumed: !!resumed
       };
       this.state.activeSession = active;
       this.touch(t);
@@ -1524,6 +1537,9 @@
         expectedMin: prog.expectedMin, expectedLabel: prog.expectedLabel, mastery: prog.mastery,
         minQuestions: lesson.minQuestions || Lesson.targetQuestionsFor(lesson), drill: !!lesson.drill,
         stepIndex: s.stepIndex, tries: s.tries, maxTries: Lesson.MAX_TRIES, lastFeedback: s.lastFeedback ? clone(s.lastFeedback) : null,
+        retryQuestion: s.retry && s.retry.question ? clone(s.retry.question) : null, retryFinal: !!(s.retry && s.retry.final), retrySourcePrompt: s.retry ? (s.retry.sourcePrompt || '') : '',
+        masteryCredited: s.masteryCredited || 0, masteryQueue: s.masteryQueue ? clone(s.masteryQueue) : [],
+        resumed: !!active.resumed,
         reminder: s.lastReminder || '', levelNote: s.levelNote || '', lessonHash: lesson.contentHash || '',
         reteachFirst: !!(s.reteachFirst && !s.reteachDone && s.stage === 'teach'), reteachDone: !!s.reteachDone,
         skippedSteps: s.skippedSteps || 0, reteachReminder: (s.reteachFirst && !s.reteachDone && firstStep && firstStep.question && firstStep.question.reteach) || '',
@@ -1603,6 +1619,7 @@
       if (lesson.vocabDeck) this.state.vocabProgress = Lesson.recordDeckSession(this.state.vocabProgress, lesson, active.lesson, t);
       const record = Lesson.cleanHistoryRecord(Object.assign({}, summary, { id: active.id, studentName: active.studentName || this.studentName(), completed: true, endReason: 'completed' }));
       this.state.lessonSessions.push(record);
+      if (this.state.lessonResume) delete this.state.lessonResume[lesson.id];
       this.state.activeSession = null;
       this.touch(t);
       return record;
@@ -1613,6 +1630,12 @@
       if (activeMock && activeMock.mode === 'lesson' && activeMock.kind === 'mock') return this._finishMock(t, 'unlocked');
       const pair = this._lessonForActive();
       const active = pair.active, lesson = pair.lesson;
+      if (!this.state.lessonResume || typeof this.state.lessonResume !== 'object') this.state.lessonResume = {};
+      this.state.lessonResume[lesson.id] = {
+        lessonId: lesson.id, lessonHash: lesson.contentHash || '', savedAt: t,
+        startedAt: active.startedAt, onTaskSeconds: active.onTaskSeconds || 0,
+        session: clone(active.lesson)
+      };
       const summary = Lesson.summary(active.lesson, lesson, t, 'unlocked');
       const record = Lesson.cleanHistoryRecord(Object.assign({}, summary, { id: active.id, studentName: active.studentName || this.studentName(), completed: false, endReason: 'unlocked' }));
       this.state.lessonSessions.push(record);

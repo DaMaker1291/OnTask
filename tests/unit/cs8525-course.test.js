@@ -190,8 +190,8 @@ test('CS 8525 mastery sessions: all right finishes at 20; misses add new questio
   assert.equal(p.record.completed, true);
   assert.equal(p.record.totalQuestions, 20);
   assert.equal(p.record.firstTryCorrect, 20);
-  assert.equal(p.record.mastery.percent, 100);
-  assert.equal(p.record.mastery.last3Correct, true);
+  assert.equal(p.record.mastery.credited, 20);
+  assert.equal(p.record.mastery.queuePending, 0);
   assert.equal(p.record.mastery.met, true);
   assert.equal(p.seenExt.length, 0, 'no extra questions when mastery met at 20');
 
@@ -199,10 +199,11 @@ test('CS 8525 mastery sessions: all right finishes at 20; misses add new questio
   const m = play(e, 'cs8525-robust-secure-programming', NOW, { wrongKeys: ['s0', 's1', 's2', 's3', 's4', 's5'] });
   assert.ok(m.record, 'CS rich lesson should finish after mastery');
   assert.equal(m.record.completed, true);
-  assert.ok(m.record.totalQuestions > 20, 'below 80% must add new questions beyond 20');
-  assert.ok(m.seenExt.length >= 1, 'new questions added on missed points');
+  assert.ok(m.record.totalQuestions >= 20, 'answered at least 20 questions');
+  assert.ok(m.record.attempts.filter(function (a) { return !a.correct; }).length >= 6, 'wrong answers were attempted');
+  assert.ok(m.record.mastery.credited >= 20, '20 correct answers credited');
+  assert.equal(m.record.mastery.queuePending, 0, 'queued skills answered right twice more');
   assert.equal(m.record.mastery.met, true);
-  assert.ok(m.record.mastery.percent >= 80 && m.record.mastery.last3Correct, 'finishes only at mastery');
 });
 
 test('CS 8525 past paper step: all 128 lessons end with 8 real AQA/OCR questions', function () {

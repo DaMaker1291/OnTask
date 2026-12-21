@@ -233,8 +233,8 @@ test('Physics and Chemistry mastery sessions: all right finishes at 20; misses a
   assert.equal(p.record.completed, true);
   assert.equal(p.record.totalQuestions, 20, 'Physics lesson finishes at 20 of 20');
   assert.equal(p.record.firstTryCorrect, 20);
-  assert.equal(p.record.mastery.percent, 100);
-  assert.equal(p.record.mastery.last3Correct, true);
+  assert.equal(p.record.mastery.credited, 20);
+  assert.equal(p.record.mastery.queuePending, 0);
   assert.equal(p.record.mastery.met, true);
   assert.equal(p.seenExt.length, 0, 'no extra questions when mastery is met at 20');
 
@@ -243,10 +243,10 @@ test('Physics and Chemistry mastery sessions: all right finishes at 20; misses a
   const c = play(e, 'chemistry-course-organic-alcohols', NOW, { wrongKeys: ['s0', 's1', 's2', 's3', 's4'] });
   assert.ok(c.record, 'Chemistry lesson should finish after mastery');
   assert.equal(c.record.completed, true);
-  assert.ok(c.record.totalQuestions > 20, 'below 80% must add new questions beyond 20');
-  assert.ok(c.seenExt.length >= 1, 'new questions are added on missed points');
-  assert.ok(c.record.mastery.percent >= 80, 'mastery needs at least 80%, got ' + c.record.mastery.percent);
-  assert.equal(c.record.mastery.last3Correct, true);
+  assert.ok(c.record.totalQuestions >= 20, 'answered at least 20 questions');
+  assert.ok(c.record.attempts.filter(function (a) { return !a.correct; }).length >= 5, 'wrong answers were attempted');
+  assert.ok(c.record.mastery.credited >= 20, '20 correct answers credited');
+  assert.equal(c.record.mastery.queuePending, 0, 'queued skills answered right twice more');
   assert.equal(c.record.mastery.met, true);
   assert.equal(c.record.questionsCompleted, c.record.totalQuestions);
 
@@ -255,10 +255,11 @@ test('Physics and Chemistry mastery sessions: all right finishes at 20; misses a
   const s = play(e, 'physics-course-slg-specific-heat-capacity', NOW, { wrongKeys: ['f0'] });
   assert.ok(s.record, 'summer Physics lesson should finish after mastery');
   assert.equal(s.record.completed, true);
-  assert.ok(s.record.totalQuestions > 20, 'wrong final check forces extra questions even above 80%');
-  assert.equal(s.record.mastery.last3Correct, true);
+  assert.ok(s.record.totalQuestions >= 20, 'answered at least 20 questions');
+  assert.ok(s.record.attempts.filter(function (a) { return !a.correct; }).length >= 1, 'wrong final check was attempted');
+  assert.ok(s.record.mastery.credited >= 20, '20 correct answers credited');
+  assert.equal(s.record.mastery.queuePending, 0, 'queued final skill answered right twice more');
   assert.equal(s.record.mastery.met, true);
-  assert.ok(s.seenExt.length >= 3, 'new final check plus new questions on missed points');
 });
 
 test('planner and topic checklists link Physics and Chemistry to the new courses', () => {

@@ -35,6 +35,7 @@ function play(e, startInput, startAt, opts) {
   const times = { t: startAt || NOW };
   const tick = () => { times.t += 1000; return times.t; };
   const wrongKeys = new Set(o.wrongKeys || []);
+  const wrongAlways = new Set(o.wrongAlwaysKeys || []);
   const firstDone = new Set();
   const seenExt = [];
   if (!o.resume) e.startLesson(startInput, tick());
@@ -54,7 +55,9 @@ function play(e, startInput, startAt, opts) {
       assert.ok(q, 'a question must exist in stage ' + s.stage);
       const key = s.stage === 'final' ? 'f' + (s.cycle || 0) : 's' + s.stepIndex;
       let answer;
-      if (!s.retry && s.tries === 0 && !firstDone.has(key)) {
+      if (wrongAlways.has(key)) {
+        answer = wrongFor(q);
+      } else if (!s.retry && s.tries === 0 && !firstDone.has(key)) {
         firstDone.add(key);
         answer = wrongKeys.has(key) ? wrongFor(q) : Lesson.displayAnswer(q);
       } else {
@@ -185,61 +188,83 @@ test('no lesson can finish under the minimum question count (built-in, generated
   }
 });
 
-test('a lesson only ends at mastery (80% overall and the last 3 right); misses add new questions on missed points until mastery', () => {
-  // Three wrong out of 12 (75%) with the last 3 right: must not end; one cycle gives 12/15 = 80% exactly and ends.
+test('mastery needs 20 correct answers; a wrong answer is queued and must be answered right twice more before it counts', () => {
+  // All right: a 12-question GCSE lesson keeps adding questions until 20 answers are credited.
   let e = fresh();
-  const r1 = play(e, { lessonId: 'maths-fractions-gcse' }, NOW, { wrongKeys: ['s0', 's1', 's2'] });
-  assert.ok(r1.record, 'lesson should finish after mastery');
-  assert.equal(r1.seenExt.length, 3, 'one mastery cycle gives two new questions plus a new final check');
-  assert.ok(r1.seenExt.every(function (q) { return q.prompt && q.type; }), 'new questions are real marked questions');
-  assert.ok(r1.record.totalQuestions > 12, 'must go past the first 12 questions when below 80%');
-  assert.equal(r1.record.totalQuestions, 15, '3 new questions after the failed mastery check');
-  assert.equal(r1.record.questionsCompleted, 15);
-  assert.equal(r1.record.mastery.percent, 80, '12 of 15 is exactly 80%');
-  assert.equal(r1.record.mastery.last3Correct, true);
-  assert.equal(r1.record.mastery.met, true);
+  const r1 = play(e, { lessonId: 'maths-fractions-gcse' }, NOW, {});
+  assert.ok(r1.record, 'lesson should finish at 20 credited correct answers');
   assert.equal(r1.record.completed, true);
+  assert.equal(r1.record.mastery.met, true);
+  assert.ok(r1.record.mastery.credited >= 20, 'mastery needs at least 20 credited correct answers, got ' + r1.record.mastery.credited);
+  assert.equal(r1.record.mastery.queuePending, 0);
+  assert.ok(r1.record.totalQuestions >= 20, 'must answer at least 20 questions');
+  assert.ok(r1.seenExt.length >= 3, 'new questions are added after the first 12 to reach 20 correct answers');
+  assert.ok(r1.seenExt.every(function (q) { return q.prompt && q.type; }), 'new questions are real marked questions');
 
-  // Final check wrong: 11/12 = 92% overall, but the last 3 are not all right, so it must keep going.
+  // One wrong answer: queue item needs two more right answers (fresh question + re-check), then it counts.
   e = fresh();
-  const r2 = play(e, { lessonId: 'spanish-course-a07-regular-present-subjunctive-ar' }, NOW, { wrongKeys: ['f0'] });
-  assert.ok(r2.record, 'lesson should finish after mastery');
-  assert.ok(r2.record.totalQuestions > 20, 'last 3 in a row rule must extend the lesson even above 80%');
-  assert.equal(r2.record.totalQuestions, 23, 'base 20 plus 2 new questions and a new final check');
-  assert.equal(r2.record.mastery.correct, 22, '22 of 23 right');
-  assert.equal(r2.record.mastery.last3Correct, true);
-  assert.equal(r2.record.mastery.met, true);
-  assert.ok(r2.seenExt.length >= 3, 'new questions on the missed point are added');
+  const eQueue = e.getLessonById('maths-fractions-gcse');
+  const sQueue = Lesson.createSession(eQueue, NOW);
+  sQueue.stage = 'question';
+  const q0 = eQueue.steps[0].question;
+  const fb1 = Lesson.submitAnswer(sQueue, eQueue, 'zzz wrong', NOW + 1000);
+  assert.equal(fb1.correct, false);
+  assert.equal(fb1.revealed, false);
+  assert.equal(sQueue.masteryQueue.length, 1, 'wrong answer goes back into the queue');
+  assert.equal(sQueue.masteryQueue[0].rights, 0);
+  assert.ok(sQueue.retry && sQueue.retry.question, 'a fresh retry question is ready');
+  assert.notEqual(sQueue.retry.question.prompt, q0.prompt, 'the retry is a fresh question on the same skill');
+  assert.equal(Lesson.masteryStatus(sQueue, eQueue).credited, 0, 'wrong answer does not count yet');
+  Lesson.advance(sQueue, eQueue, NOW + 2000);
+  assert.equal(sQueue.stage, 'teach', 'feedback goes back to the exact step');
+  Lesson.advance(sQueue, eQueue, NOW + 2500);
+  assert.equal(sQueue.stage, 'question');
+  const fb2 = Lesson.submitAnswer(sQueue, eQueue, Lesson.displayAnswer(sQueue.retry.question), NOW + 3000);
+  assert.equal(fb2.correct, true);
+  assert.equal(sQueue.masteryQueue[0].rights, 1, 'one right answer after the mistake is only the first of two');
+  assert.equal(Lesson.masteryStatus(sQueue, eQueue).credited, 0, 'queued skill does not count after one right answer');
+  Lesson.advance(sQueue, eQueue, NOW + 3500);
+  assert.equal(sQueue.stage, 'question', 'goes back to re-check the original question');
+  const fb3 = Lesson.submitAnswer(sQueue, eQueue, Lesson.displayAnswer(q0), NOW + 4000);
+  assert.equal(fb3.correct, true);
+  assert.equal(sQueue.masteryQueue.length, 0, 'two right answers clear the queue item');
+  assert.equal(Lesson.masteryStatus(sQueue, eQueue).credited, 1, 'now the skill counts as one correct answer');
 
-  // All right: finishes at the minimum count, no extension.
+  // Wrong answers on early steps are recovered the same way; the lesson still reaches 20 credits.
   e = fresh();
-  const r3 = play(e, { lessonId: 'maths-fractions-gcse' }, NOW, {});
-  assert.ok(r3.record);
-  assert.equal(r3.record.totalQuestions, 12);
-  assert.equal(r3.record.firstTryCorrect, 12);
-  assert.equal(r3.record.mastery.percent, 100);
-  assert.equal(r3.record.mastery.last3Correct, true);
+  const r2 = play(e, { lessonId: 'maths-fractions-gcse' }, NOW, { wrongKeys: ['s0', 's1', 's2'] });
+  assert.ok(r2.record && r2.record.completed);
+  assert.equal(r2.record.mastery.queuePending, 0);
+  assert.ok(r2.record.mastery.credited >= 20);
+  assert.ok(r2.record.attempts.filter(function (a) { return !a.correct; }).length >= 3);
+
+  // A wrong final check is answered right twice more on the same skill and then counts.
+  e = fresh();
+  const r3 = play(e, { lessonId: 'spanish-course-a07-regular-present-subjunctive-ar' }, NOW, { wrongKeys: ['f0'] });
+  assert.ok(r3.record && r3.record.completed);
+  assert.equal(r3.record.totalQuestions, 20, 'the recovered final skill counts as the 20th correct answer');
+  assert.equal(r3.record.mastery.credited, 20);
   assert.equal(r3.record.mastery.met, true);
-  assert.equal(r3.seenExt.length, 0);
+  assert.equal(r3.record.mastery.queuePending, 0);
 
-  // Two wrong early (10/12 = 83%, last 3 right): mastery is reached at the minimum count.
+  // If a final check is still wrong after all tries, new questions on that skill are added until mastery.
   e = fresh();
-  const r4 = play(e, { lessonId: 'maths-fractions-gcse' }, NOW, { wrongKeys: ['s0', 's1'] });
-  assert.ok(r4.record);
-  assert.equal(r4.record.totalQuestions, 12);
-  assert.equal(r4.record.mastery.percent, 83);
+  const r4 = play(e, { lessonId: 'spanish-course-a11-es-importante-que-volunteering' }, NOW, { wrongAlwaysKeys: ['f0'] });
+  assert.ok(r4.record && r4.record.completed);
+  assert.ok(r4.seenExt.length >= 3, 'extension questions exist after an unresolved wrong final check');
+  assert.ok(r4.seenExt.some(function (q) { return q.prompt !== e.getLessonById('spanish-course-a11-es-importante-que-volunteering').finalCheck.prompt || q.type !== e.getLessonById('spanish-course-a11-es-importante-que-volunteering').finalCheck.type; }), 'extension differs from the original final question');
+  assert.ok(r4.seenExt.every(function (q) { return q.prompt && q.why && q.reteach; }), 'extension questions have feedback');
+  assert.ok(r4.record.mastery.credited >= 20);
+  assert.equal(r4.record.mastery.queuePending, 0);
   assert.equal(r4.record.mastery.met, true);
-});
 
-test('a wrong final answer creates new questions on that missed point, not just a repeat of the same paper', () => {
-  const e = fresh();
-  const l = e.getLessonById('spanish-course-a11-es-importante-que-volunteering');
-  const r = play(e, { lessonId: l.id }, NOW, { wrongKeys: ['f0'] });
-  const finalQ = l.finalCheck;
-  assert.ok(r.seenExt.length >= 3, 'extension questions exist');
-  assert.ok(r.seenExt.some(function (q) { return q.prompt !== finalQ.prompt || q.type !== finalQ.type; }), 'new question differs from the original final question');
-  assert.ok(r.seenExt.every(function (q) { return q.prompt && q.why && q.reteach; }), 'extension questions have feedback');
-  assert.ok(r.record.attempts.filter(function (a) { return a.type; }).length > 20, 'more than 20 attempts were made');
+  // A 10-question maths/FSMQ lesson also needs 20 correct answers, using new questions to get there.
+  e = fresh();
+  const r5 = play(e, { lessonId: 'fsmq-algebra-notation' }, NOW, {});
+  assert.ok(r5.record && r5.record.completed);
+  assert.ok(r5.record.mastery.credited >= 20);
+  assert.ok(r5.record.totalQuestions >= 20);
+  assert.equal(r5.record.mastery.met, true);
 });
 
 test('the Spanish course has at least 50 lessons from the school sheets, each with 20 questions to mastery', () => {

@@ -403,7 +403,8 @@
       examMarks: q.examMarks || 0, marksNote: q.marksNote || '', questionType: q.questionType || 'written', unit: q.unit || '',
       board: q.board || '', code: q.code || '', paperCode: q.paperCode || '', session: q.session || '', year: q.year || 0,
       questionRef: q.questionRef || '', paperTitle: q.paperTitle || '', sourceNote: q.sourceNote || '',
-      levelBands: Array.isArray(q.levelBands) ? clone(q.levelBands) : []
+      levelBands: Array.isArray(q.levelBands) ? clone(q.levelBands) : [],
+      listening: q.listening && typeof q.listening === 'object' ? clone(q.listening) : null
     };
     return out;
   }

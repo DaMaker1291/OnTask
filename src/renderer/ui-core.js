@@ -12,7 +12,9 @@ const UI = {
   review: null, onboard: null, rulesDraft: null, taskEditResources: [], resourceFile: null,
   busy: false, lastFocusKey: null, teacherUnlockedDraft: null,
   lessonLevel: 'GCSE', lessonError: '', lessonSummaryId: null, lessonQuery: '', lessonSubject: 'all',
-  olympiadTrack: 'imo', lessonAsk: null, lessonAskDraft: '', mockReportId: null, freebuffHandoff: null
+  olympiadTrack: 'imo', lessonAsk: null, lessonAskDraft: '', mockReportId: null, freebuffHandoff: null,
+  listening: { id: '', started: false, checks: {} },
+  listening: { id: '', started: false, checks: {} }
 };
 const MS_MIN = 60000, MS_DAY = 86400000;
 
@@ -737,7 +739,7 @@ function lessonsView() {
     (summaryRecord ? lessonSummaryCardHtml(summaryRecord, lessons) : '') +
     wbHistoryHtml +
     historyHtml +
-    (summaryRecord ? '' : '<section class="card lesson-how-card"><p class="eyebrow">How a lesson works</p><h2 class="section-title">Teach, try, check, adapt</h2><ol class="lesson-how-list"><li><span>1</span><div><strong>Learn and see an example</strong><p>A short idea and one worked example.</p></div></li><li><span>2</span><div><strong>Try it yourself</strong><p>Type, choose or write an answer. OnTask marks it, not you.</p></div></li><li><span>3</span><div><strong>Re-teach if needed</strong><p>A wrong answer brings a different explanation and another try.</p></div></li><li><span>4</span><div><strong>Recap and final check</strong><p>Finish the lesson questions, then move on to the past paper step.</p></div></li><li><span>5</span><div><strong>Past paper questions</strong><p>Answer at least 8 real past-paper or competition questions on the whiteboard (or type instead). They are marked point by point and count toward finishing.</p></div></li></ol></section>') +
+    (summaryRecord ? '' : '<section class="card lesson-how-card"><p class="eyebrow">How a lesson works</p><h2 class="section-title">Teach, try, check, adapt</h2><ol class="lesson-how-list"><li><span>1</span><div><strong>Learn and see an example</strong><p>A short idea and one worked example.</p></div></li><li><span>2</span><div><strong>Try it yourself</strong><p>Type, choose or write an answer. OnTask marks it, not you.</p></div></li><li><span>3</span><div><strong>Re-teach if needed</strong><p>A wrong answer brings a different explanation and another try.</p></div></li><li><span>4</span><div><strong>Recap and final check</strong><p>Finish the lesson questions, then move on to the past paper step.</p></div></li><li><span>5</span><div><strong>Past paper questions</strong><p>Answer at least 8 past-paper-step questions on the whiteboard (or type instead). Each one is labelled plainly as a real past-paper question or an OnTask exam-style original (not a published past paper). They are marked point by point and count toward finishing.</p></div></li></ol></section>') +
     '</aside>';
   return '<div class="page lessons-page">' + head + '<div class="lessons-grid"><div class="lessons-main">' + startCard + library + '</div>' + side + '</div></div>';
 }

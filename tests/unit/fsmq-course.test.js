@@ -185,40 +185,40 @@ test('FSMQ metadata survives cleaning and reaches the engine lesson map and live
   assert.equal(v.questionTotal, 10, 'FSMQ lesson opens a 10-question mastery session');
 });
 
-test('FSMQ mastery sessions: all right finishes at 10; misses add new questions until 80% and last 3 right', () => {
-  // All right: 20 questions, no extension.
+test('FSMQ mastery sessions need 20 correct answers; new questions continue until mastery', () => {
+  // All right: a 10-question lesson keeps adding new questions until 20 answers are credited.
   let e = freshEngine();
   const p = play(e, 'fsmq-differentiate-powers', NOW, {});
   assert.ok(p.record, 'FSMQ lesson should finish');
   assert.equal(p.record.completed, true);
-  assert.equal(p.record.totalQuestions, 10, 'FSMQ lesson finishes at 10 of 10');
-  assert.equal(p.record.firstTryCorrect, 10);
-  assert.equal(p.record.mastery.percent, 100);
-  assert.equal(p.record.mastery.last3Correct, true);
+  assert.ok(p.record.totalQuestions >= 20, 'needs at least 20 correct answers');
+  assert.equal(p.record.firstTryCorrect, p.record.totalQuestions);
+  assert.ok(p.record.mastery.credited >= 20);
   assert.equal(p.record.mastery.met, true);
-  assert.equal(p.seenExt.length, 0, 'no extra questions when mastery is met at 10');
+  assert.ok(p.seenExt.length >= 3, 'new questions are added after the first 10 to reach 20 correct answers');
 
-  // Wrong answers on early steps: extra questions on missed points until mastery.
+  // Wrong answers on early steps: queued skills must be answered right twice more, then new questions reach 20 credits.
   e = freshEngine();
   const missed = fsmq.find(function (l) { return l.id === 'fsmq-trig-equations-sin-cos'; });
   assert.ok(missed, 'trig equations lesson exists');
   const m = play(e, missed.id, NOW, { wrongKeys: ['s0', 's1', 's2', 's3', 's4'] });
   assert.ok(m.record, 'FSMQ trig lesson should finish after mastery');
   assert.equal(m.record.completed, true);
-  assert.ok(m.record.totalQuestions > 10, 'below 80% must add new questions beyond 10');
-  assert.ok(m.seenExt.length >= 1, 'new questions are added on missed points');
-  assert.ok(m.record.mastery.percent >= 80, 'mastery needs at least 80%, got ' + m.record.mastery.percent);
-  assert.equal(m.record.mastery.last3Correct, true);
+  assert.ok(m.record.totalQuestions >= 20, 'needs at least 20 correct answers');
+  assert.ok(m.record.attempts.filter(function (a) { return !a.correct; }).length >= 5, 'wrong answers were attempted');
+  assert.ok(m.record.mastery.credited >= 20, 'got ' + m.record.mastery.credited);
+  assert.equal(m.record.mastery.queuePending, 0);
   assert.equal(m.record.mastery.met, true);
   assert.equal(m.record.questionsCompleted, m.record.totalQuestions);
 
-  // Last 3 right rule: wrong final check forces the session to continue.
+  // Wrong final check: it is answered right twice more, and new questions still reach 20 credits.
   e = freshEngine();
   const s = play(e, 'fsmq-exponential-graph', NOW, { wrongKeys: ['f0'] });
   assert.ok(s.record, 'FSMQ exponential lesson should finish after mastery');
   assert.equal(s.record.completed, true);
-  assert.ok(s.record.totalQuestions > 10, 'wrong final check forces extra questions even above 80%');
-  assert.equal(s.record.mastery.last3Correct, true);
+  assert.ok(s.record.totalQuestions >= 20, 'needs at least 20 correct answers');
+  assert.ok(s.record.mastery.credited >= 20);
+  assert.equal(s.record.mastery.queuePending, 0);
   assert.equal(s.record.mastery.met, true);
   assert.ok(s.seenExt.length >= 3, 'new final check plus new questions on missed points');
 });

@@ -140,10 +140,11 @@ test('Spanish vocab decks: engine runs 20-question sessions, returns wrong answe
   const baseQs = first.prompts;
   assert.equal(baseQs.length, 20, '20 questions in the session');
   assert.ok(baseQs.some(function (q) { return /Fill the gap/i.test(q.prompt); }), 'fill the gap in live session');
-  assert.ok(first.session.questionLog.length >= 23, 'wrong answers add mastery extension questions');
+  assert.ok(first.session.questionLog.length >= 20, '20 credited questions in the mastery session');
   assert.ok(first.session.questionLog.some(function (x) { return !x.correct; }), 'wrong answers logged');
-  assert.equal(first.record.mastery.met, true, 'mastery met after extension cycle');
-  assert.ok(first.record.mastery.percent >= 80);
+  assert.equal(first.record.mastery.met, true, 'mastery met after queued skills were recovered');
+  assert.ok(first.record.mastery.credited >= 20);
+  assert.equal(first.record.mastery.queuePending, 0);
   const prog = e.state.vocabProgress['spanish-vocab-core'];
   assert.ok(prog && prog.sessions === 1, 'deck progress saved');
   assert.ok(Object.keys(prog.terms).length >= 20, 'selected terms saved');

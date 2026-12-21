@@ -93,8 +93,11 @@ test('every bank lesson: all marked answers are correct, wrong answers do not ma
     t += 20 * MIN;
     const totalQ = lesson.steps.length + 1;
     assert.ok(rec && rec.completed, lesson.id + ' did not complete through the engine');
-    assert.equal(rec.firstTryCorrect, totalQ, lesson.id + ' should mark every worked answer right first try');
-    assert.equal(rec.totalQuestions, totalQ, lesson.id + ' question count');
+    assert.equal(rec.firstTryCorrect, rec.questionsCompleted, lesson.id + ' should mark every worked answer right first try');
+    assert.ok(rec.totalQuestions >= totalQ, lesson.id + ' question count');
+    assert.ok(rec.totalQuestions >= 20, lesson.id + ' needs 20 correct answers for mastery, got ' + rec.totalQuestions);
+    assert.ok(rec.mastery.credited >= 20, lesson.id + ' mastery credited');
+    assert.equal(rec.mastery.met, true, lesson.id + ' mastery met');
   }
 });
 
@@ -151,7 +154,8 @@ test('generated lessons cover at least 10 topics per subject (180 topics), mark 
       e.state.customLessons.push(clean);
       const rec = playLesson(e, clean, t + (total + 1) * 100000);
       assert.ok(rec && rec.completed, topic + ' generated lesson did not complete');
-      assert.equal(rec.firstTryCorrect, clean.steps.length + 1, topic + ' generated lesson answer marking');
+      assert.equal(rec.firstTryCorrect, rec.questionsCompleted, topic + ' generated lesson answer marking');
+      assert.ok(rec.totalQuestions >= 20 && rec.mastery.credited >= 20, topic + ' generated lesson reaches 20 correct answers');
       total++; kinds.add(plan.kind); subjectsSeen.add(plan.subjectKey);
     }
   }

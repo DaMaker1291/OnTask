@@ -358,6 +358,8 @@
     if (!out.display) out.display = displayAnswer(out);
     out.hard = q.hard === true;
     if (q.misconceptionId) out.misconceptionId = str(q.misconceptionId, 80);
+    if (q.masteryKey) out.masteryKey = str(q.masteryKey, 80);
+    if (q.listening && typeof q.listening === 'object') { try { out.listening = clone(q.listening); } catch (e) {} }
     out.misconceptions = Array.isArray(q.misconceptions) ? q.misconceptions.slice(0, 6) : (q.misconceptionId ? [q.misconceptionId] : (Teaching ? Teaching.inferMisconceptions(out) : []));
     if (q.similar && typeof q.similar === 'object') { try { out.similar = normalizeQuestion(q.similar, fallbackTitle); } catch (e) { out.similar = null; } }
     return out;
@@ -385,6 +387,7 @@
   const MIN_DRILL_QUESTIONS = 20;
   const MASTERY_OVERALL = 0.8;
   const MASTERY_STREAK = 3;
+  const MASTERY_CORRECT_NEEDED = 20;
   function isDrillLesson(l) {
     if (!l) return false;
     if (l.drill === true) return true;
@@ -539,22 +542,59 @@
   }
   function targetQuestionsFor(lesson) {
     var n = Math.round(Number(lesson && lesson.minQuestions));
-    if (lesson && (lesson.proofTrack || lesson.sourceOnly || lesson.mathsCourse || lesson.category === 'fsmq') && Number.isFinite(n) && n >= 1) return Math.min(40, n);
-    if (Number.isFinite(n) && n >= MIN_NORMAL_QUESTIONS) return Math.min(40, n);
-    return isDrillLesson(lesson) ? MIN_DRILL_QUESTIONS : MIN_NORMAL_QUESTIONS;
+    if (Number.isFinite(n) && n > MASTERY_CORRECT_NEEDED) return Math.min(40, n);
+    return MASTERY_CORRECT_NEEDED;
+  }
+  function ensureMasteryState(session) {
+    if (!session) return;
+    if (!Array.isArray(session.masteryQueue)) session.masteryQueue = [];
+    if (!Array.isArray(session.masteryCreditedKeys)) session.masteryCreditedKeys = [];
+    if (!Number.isFinite(Number(session.masteryCredited))) session.masteryCredited = 0;
+  }
+  function queueMissedQuestion(session, key, question, isFinal, stepIndex) {
+    ensureMasteryState(session);
+    var existing = session.masteryQueue.find(function (x) { return x && x.key === key; });
+    if (existing) { existing.rights = 0; existing.needs = 2; existing.question = question ? clone(question) : existing.question; return existing; }
+    var entry = { key: key, rights: 0, needs: 2, question: question ? clone(question) : null, final: !!isFinal, stepIndex: isFinal ? -1 : stepIndex, cycle: session.cycle || 0, at: Date.now() };
+    session.masteryQueue.push(entry);
+    return entry;
+  }
+  function creditMasteryCorrect(session, key, sourceKey) {
+    ensureMasteryState(session);
+    var targetKey = sourceKey || key;
+    var queued = session.masteryQueue.find(function (x) { return x && x.key === targetKey; });
+    if (queued) {
+      queued.rights = Math.min(queued.needs || 2, (queued.rights || 0) + 1);
+      if (queued.rights >= (queued.needs || 2)) {
+        session.masteryQueue = session.masteryQueue.filter(function (x) { return !x || x.key !== targetKey; });
+        if (session.masteryCreditedKeys.indexOf(targetKey) < 0) { session.masteryCreditedKeys.push(targetKey); session.masteryCredited += 1; }
+      }
+      return { queued: true, charged: false, rights: queued.rights, key: targetKey };
+    }
+    var creditKey = (sourceKey && session.masteryCreditedKeys.indexOf(sourceKey) >= 0) ? key : targetKey;
+    if (session.masteryCreditedKeys.indexOf(creditKey) < 0) {
+      session.masteryCreditedKeys.push(creditKey);
+      session.masteryCredited += 1;
+      return { queued: false, charged: true, rights: 0, key: creditKey };
+    }
+    return { queued: false, charged: false, rights: 0, key: creditKey };
   }
   function masteryStatus(session, lesson) {
+    ensureMasteryState(session);
     var log = (session && session.questionLog) || [];
     var total = log.length;
     var correct = log.filter(function (x) { return x.correct; }).length;
     var recent = log.slice(-MASTERY_STREAK);
     var last3 = recent.length === MASTERY_STREAK && recent.every(function (x) { return x.correct; });
     var overall = total ? correct / total : 0;
-    var target = Math.max(1, Number(session && session.targetQuestions) || targetQuestionsFor(lesson || {}));
+    var credited = Math.max(0, Math.round(Number(session && session.masteryCredited) || 0));
+    var pending = (session && session.masteryQueue ? session.masteryQueue : []).filter(function (x) { return x && (x.rights || 0) < (x.needs || 2); }).length;
     return {
-      total: total, correct: correct, percent: Math.round(overall * 100), overall: Math.round(overall * 1000) / 1000,
-      needPercent: 80, last3Correct: last3, streakNeed: MASTERY_STREAK, targetQuestions: target,
-      met: total >= target && overall >= MASTERY_OVERALL - 1e-9 && last3
+      total: total, correct: correct, credited: credited, needCorrect: MASTERY_CORRECT_NEEDED, queuePending: pending,
+      queue: clone(session && session.masteryQueue ? session.masteryQueue : []),
+      percent: Math.round(overall * 100), overall: Math.round(overall * 1000) / 1000,
+      needPercent: 80, last3Correct: last3, streakNeed: MASTERY_STREAK, targetQuestions: MASTERY_CORRECT_NEEDED,
+      met: credited >= MASTERY_CORRECT_NEEDED && pending === 0
     };
   }
   function recordQuestionOutcome(session, key, correct, question, missedPoints, isFinal, stepIndex) {
@@ -583,19 +623,28 @@
     return q;
   }
   function buildMasteryExtension(lesson, session) {
+    ensureMasteryState(session);
     var steps = effectiveSteps(lesson, session);
     var allQs = steps.map(function (st) { return st.question; }).concat([finalQuestionFor(lesson, session)]);
     var log = session.questionLog || [];
-    var missed = log.filter(function (x) { return !x.correct; }).slice().reverse();
-    var sourceQs = [];
-    missed.forEach(function (e) { if (e.question && !sourceQs.some(function (q) { return q.prompt === e.question.prompt; })) sourceQs.push(e.question); });
-    if (!sourceQs.length) { var lastQ = finalQuestionFor(lesson, session) || allQs[allQs.length - 1]; if (lastQ) sourceQs.push(lastQ); }
+    var sources = session.masteryQueue.slice().reverse().map(function (q) {
+      var qq = q.question || null;
+      if (!qq) { var le = log.find(function (e) { return e.key === q.key && e.question; }); qq = le ? le.question : null; }
+      return { key: q.key, question: qq || finalQuestionFor(lesson, session) || allQs[allQs.length - 1] };
+    });
+    if (!sources.length) {
+      var missed = log.filter(function (x) { return !x.correct; }).slice().reverse();
+      missed.forEach(function (e) { if (e.question && !sources.some(function (x) { return x.question && x.question.prompt === e.question.prompt; })) sources.push({ key: e.key || ('step-' + (e.stepIndex || 0)), question: e.question }); });
+    }
+    if (!sources.length) { var lastQ = finalQuestionFor(lesson, session) || allQs[allQs.length - 1]; if (lastQ) sources.push({ key: 'final-' + (session.cycle || 0), question: lastQ }); }
     var rng = smallRng(lesson.id + '|mastery|' + ((session.cycle || 0) + 1));
     var newSteps = [];
     for (var i = 0; i < 2; i++) {
-      var srcQ = sourceQs[i % sourceQs.length];
+      var source = sources[i % sources.length];
+      var srcQ = source.question;
       var srcStep = steps.find(function (st) { return st.question && st.question.prompt === srcQ.prompt; }) || steps[steps.length - 1] || { title: lesson.title, teach: 'Read the key idea again, then try a new question on the point you missed.', example: '' };
       var nq = extensionQuestion(srcQ, allQs, rng, false, session.cycle || 0, i);
+      nq.masteryKey = source.key;
       newSteps.push({
         title: 'New question on your missed point: ' + (srcStep.title || 'key idea'),
         teach: 'You missed a question on this point. Read this again before the new question. ' + (srcStep.teach || ''),
@@ -603,10 +652,31 @@
         question: nq, analogy: '', formal: '', faded: null, flow: null, exampleReveal: null, hard: false, practice: true, masteryExtra: true
       });
     }
-    var finalSrc = sourceQs[0];
-    var newFinal = extensionQuestion(finalSrc, allQs, rng, true, session.cycle || 0, 0);
+    var finalSrc = sources[0];
+    var newFinal = extensionQuestion(finalSrc.question, allQs, rng, true, session.cycle || 0, 0);
+    newFinal.masteryKey = finalSrc.key;
     markHardTail(newSteps, newFinal);
     return { steps: newSteps, finalQuestion: newFinal };
+  }
+
+  function freshRetryQuestion(q, diag, lesson, session, isFinal, sourceKey) {
+    if (diag && diag.similar) {
+      try { var sim = normalizeQuestion(diag.similar, q.prompt); sim.masteryKey = sourceKey; return sim; } catch (e) {}
+    }
+    var steps = effectiveSteps(lesson, session);
+    var allQs = steps.map(function (st) { return st.question; }).concat([finalQuestionFor(lesson, session)]);
+    var rng = smallRng((lesson && lesson.id || 'lesson') + '|retry|' + sourceKey + '|' + ((session && session.tries) || 0) + '|' + ((session && session.cycle) || 0));
+    var tag = 'Fresh question on the same skill';
+    var out;
+    if (q.type === 'written') {
+      out = rewordWritten(q, tag + ': ');
+    } else if (q.type === 'choice') {
+      out = choiceFrom(q, allQs, rng, tag + ': ');
+    } else {
+      out = normalizeQuestion(Object.assign({}, clone(q), { prompt: tag + ': ' + q.prompt, hard: q.hard === true }), q.prompt);
+    }
+    if (out) out.masteryKey = sourceKey;
+    return out || q;
   }
 
   function courseBadge(l) {
@@ -614,6 +684,23 @@
     if (l.fsmqCourse || l.category === 'fsmq') return 'OCR FSMQ 6993';
     if (l.mathsCourse) return '4MA1 Higher';
     return '';
+  }
+
+  function improveQuestionReteach(step, q, fallbackTitle) {
+    if (!q) return;
+    var reteach = String(q.reteach || '').trim();
+    var teach = String((step && step.teach) || '').trim();
+    var example = String((step && step.example) || '').trim();
+    var cmp = function (v) { return String(v || '').toLowerCase().replace(/\s+/g, ' ').trim(); };
+    var repeatedTeach = teach && reteach.length > 120 && cmp(reteach).indexOf(cmp(teach).slice(0, 60)) >= 0;
+    var generic = !reteach || /^(start again with the worked example|read the explanation again|go back to the worked example|go back to the teaching|use the worked example|let us try that a different way)/i.test(reteach) || repeatedTeach;
+    if (!generic) return;
+    var parts = [];
+    if (q.why) parts.push('Key idea: ' + q.why);
+    if (example) parts.push('Work through the worked example again, one line at a time: ' + example);
+    else if (teach) { var first = teach.split(/(?<=[.!?])\s+/)[0] || teach; parts.push('Read this step again: ' + first); }
+    if (q.hint) parts.push('Hint: ' + q.hint);
+    q.reteach = (parts.join(' ') || ('Re-read the step "' + ((step && step.title) || fallbackTitle || 'this step') + '" and follow its first line, then try a fresh question.')).slice(0, 3000);
   }
 
   function cleanLesson(raw, opts) {
@@ -634,6 +721,8 @@
       : { steps: baseSteps, finalCheck: baseFinal };
     const steps = expanded.steps;
     const finalCheck = expanded.finalCheck;
+    steps.forEach(function (st) { improveQuestionReteach(st, st.question); });
+    improveQuestionReteach(steps[steps.length - 1] || { title: str(l.title, 160) || 'Final step' }, finalCheck, str(l.title, 160) || 'Final step');
     if (maths) {
       avoidExampleAnswerRepeats(steps, finalCheck);
       for (let mi = Math.max(0, steps.length - 2); mi < steps.length; mi++) {
@@ -1055,6 +1144,7 @@
       reteachFirst: !!o.reteachFirst, reteachDone: false, skippedSteps: 0, goBackTeach: false,
       targetQuestions: target, expectedMin: lesson.estimatedMin || (target >= MIN_DRILL_QUESTIONS ? 30 : 20),
       extraSteps: [], finalQuestion: null, questionLog: [], cycle: 0, mastery: null,
+      masteryCredited: 0, masteryQueue: [], masteryCreditedKeys: [],
       pastPaper: null
     };
   }
@@ -1217,8 +1307,10 @@
     const q = retry ? retry.question : originalQ;
     if (!q) throw new Error('That question was not found.');
     const marked = markAnswer(q, raw, aiMark);
-    const attemptNo = retry ? Math.max(1, session.tries || 1) : (session.tries || 0) + 1;
+    const attemptNo = retry ? Math.max(2, (session.tries || 1) + 1 + (session.retryWrong || 0)) : (session.tries || 0) + 1;
     const firstTry = !retry && attemptNo === 1;
+    const masterySourceKey = retry ? (retry.sourceKey || (isFinal ? 'final-' + (session.cycle || 0) : 'step-' + session.stepIndex)) : (isFinal ? 'final-' + (session.cycle || 0) : 'step-' + session.stepIndex);
+    ensureMasteryState(session);
     const entry = {
       at: t, stepIndex: isFinal ? -1 : session.stepIndex, final: isFinal, attempt: attemptNo, type: q.type, correct: marked.correct,
       firstTry: firstTry, given: str(raw, 2000), expected: str(marked.result.expected, 2000), retry: !!retry, diagnosis: retry ? (retry.diagnosisId || '') : ''
@@ -1228,6 +1320,8 @@
     if (retry) {
       if (marked.correct) {
         session.retryWrong = 0;
+        session.tries = Math.max(1, attemptNo || 2);
+        creditMasteryCorrect(session, masterySourceKey, masterySourceKey);
         session.lastFeedback = {
           correct: true, revealed: false, retrySolved: true, diagnosisId: retry.diagnosisId || '', attempt: attemptNo, firstTry: false,
           why: q.why, expected: marked.result.expected, pointsHit: marked.result.pointsHit || [], pointsMissed: marked.result.pointsMissed || [], pointsTotal: marked.result.pointsTotal || 0, pointsNeeded: marked.result.pointsNeeded || 0, teachPoints: marked.result.teachPoints || [], markingNote: marked.result.markingNote || '', marker: marked.result.marker || null,
@@ -1241,6 +1335,7 @@
         const diag = (Teaching && retry.diagnosisId && rule) ? { id: rule.id, label: rule.label, diagnosis: rule.diagnosis, mini: rule.mini } : diagnose(q, raw, marked);
         if (session.retryWrong >= 2) {
           session.questionsCompleted += 1;
+          queueMissedQuestion(session, masterySourceKey, originalQ || q, isFinal, session.stepIndex);
           session.retry = null; session.retryWrong = 0; session.tries = 0; session.lastReminder = '';
           recordQuestionOutcome(session, isFinal ? 'final-' + (session.cycle || 0) : 'step-' + session.stepIndex, false, originalQ || q, (marked.result && marked.result.pointsMissed) || [], isFinal, session.stepIndex);
           session.lastFeedback = {
@@ -1252,10 +1347,12 @@
           };
           session.stage = isFinal ? 'finalFeedback' : 'feedback';
         } else {
-          session.lastReminder = diag ? diag.mini : (q.reteach || '');
+          session.reteachCount += 1;
+          session.tries = attemptNo;
+          session.lastReminder = q.reteach || (diag ? diag.mini : '');
           session.lastFeedback = {
-            correct: false, revealed: false, attempt: attemptNo, firstTry: false, why: q.why, reteach: diag ? diag.mini : (q.reteach || ''), expected: '',
-            diagnosis: diag || null, retryStillWrong: true, goBack: true,
+            correct: false, revealed: false, attempt: attemptNo, firstTry: false, why: q.why, reteach: q.reteach || (diag ? diag.mini : ''), expected: '',
+            diagnosis: diag || null, retryStillWrong: true, goBack: true, goBackToTeach: true, goBackFinal: isFinal,
             pointsHit: marked.result.pointsHit || [], pointsMissed: marked.result.pointsMissed || [], pointsTotal: marked.result.pointsTotal || 0, pointsNeeded: marked.result.pointsNeeded || 0, teachPoints: marked.result.teachPoints || [], markingNote: marked.result.markingNote || '', marker: marked.result.marker || null,
           feedback: marked.result.feedback || '', awardedMarks: marked.result.awardedMarks, totalMarks: marked.result.totalMarks, pointMarks: marked.result.pointMarks || null,
             summary: diag ? 'Not quite again — ' + diag.label.toLowerCase() + '.' : 'Not quite yet.'
@@ -1271,6 +1368,7 @@
       session.retry = null; session.retryWrong = 0;
       session.tries = 0;
       session.lastReminder = '';
+      creditMasteryCorrect(session, masterySourceKey, q.masteryKey || null);
       recordQuestionOutcome(session, isFinal ? 'final-' + (session.cycle || 0) : 'step-' + session.stepIndex, !!(firstTry && marked.correct), originalQ || q, (marked.result && marked.result.pointsMissed) || [], isFinal, session.stepIndex);
       const skipAhead = firstTry && !isFinal && !isMathsLesson(lesson) && session.stepIndex + 1 < effectiveSteps(lesson, session).length;
       session.lastFeedback = {
@@ -1283,6 +1381,7 @@
       session.stage = isFinal ? 'finalFeedback' : 'feedback';
     } else if (attemptNo >= MAX_TRIES) {
       session.questionsCompleted += 1;
+      queueMissedQuestion(session, masterySourceKey, originalQ || q, isFinal, session.stepIndex);
       session.retry = null; session.retryWrong = 0;
       session.tries = 0;
       session.lastReminder = '';
@@ -1299,22 +1398,18 @@
       session.tries = attemptNo;
       session.reteachCount += 1;
       const diag = diagnose(q, raw, marked);
-      let similar = null;
-      if (diag && diag.similar) {
-        try { similar = normalizeQuestion(diag.similar, q.prompt); } catch (e) { similar = null; }
-      }
-      if (similar) {
-        session.retry = { question: similar, stepIndex: isFinal ? -1 : session.stepIndex, final: isFinal, diagnosisId: diag.id };
-        session.retryWrong = 0;
-        session.diagnosisCount = (session.diagnosisCount || 0) + 1;
-        entry.diagnosis = diag.id;
-      }
-      session.lastReminder = diag ? (diag.mini || q.reteach) : q.reteach;
+      queueMissedQuestion(session, masterySourceKey, originalQ || q, isFinal, session.stepIndex);
+      const freshQ = freshRetryQuestion(q, diag, lesson, session, isFinal, masterySourceKey);
+      session.retry = { question: freshQ, stepIndex: isFinal ? -1 : session.stepIndex, final: isFinal, diagnosisId: diag ? diag.id : '', sourceKey: masterySourceKey, sourcePrompt: q.prompt };
+      session.retryWrong = 0;
+      if (diag) { session.diagnosisCount = (session.diagnosisCount || 0) + 1; entry.diagnosis = diag.id; }
+      const exactReteach = q.reteach || (diag && diag.mini) || '';
+      session.lastReminder = exactReteach;
       session.lastFeedback = {
         correct: false, revealed: false, attempt: attemptNo, firstTry: firstTry, why: q.why,
-        reteach: diag ? (diag.mini || q.reteach) : q.reteach, expected: '',
+        reteach: exactReteach, expected: '',
         diagnosis: diag ? { id: diag.id, label: diag.label, diagnosis: diag.diagnosis, mini: diag.mini } : null,
-        retryNext: !!similar, goBack: true, goBackToTeach: !similar, goBackFinal: isFinal,
+        retryNext: true, goBack: true, goBackToTeach: true, goBackFinal: isFinal,
         pointsHit: marked.result.pointsHit || [], pointsMissed: marked.result.pointsMissed || [], pointsTotal: marked.result.pointsTotal || 0, pointsNeeded: marked.result.pointsNeeded || 0, teachPoints: marked.result.teachPoints || [], markingNote: marked.result.markingNote || '', marker: marked.result.marker || null,
           feedback: marked.result.feedback || '', awardedMarks: marked.result.awardedMarks, totalMarks: marked.result.totalMarks, pointMarks: marked.result.pointMarks || null,
         nearMiss: !!marked.nearMiss, summary: (marked.result.marker && marked.result.marker.mode === 'ai' && marked.result.summary) ? marked.result.summary : (diag ? 'Not quite — ' + diag.label.toLowerCase() + '.' : (marked.result.summary || 'Not quite yet.'))
@@ -1340,7 +1435,15 @@
       const fb = session.lastFeedback || {};
       const isFinal = stage === 'finalFeedback';
       if (!fb.correct && !fb.revealed && fb.goBackToTeach) {
-        session.lastFeedback = null; session.retry = null; session.retryWrong = 0;
+        session.lastFeedback = null;
+        if (!session.retry) {
+          const stepsNow0 = effectiveSteps(lesson, session);
+          const srcQ = isFinal ? finalQuestionFor(lesson, session) : (stepsNow0[session.stepIndex] || {}).question;
+          if (srcQ) {
+            const key0 = isFinal ? 'final-' + (session.cycle || 0) : 'step-' + session.stepIndex;
+            session.retry = { question: freshRetryQuestion(srcQ, null, lesson, session, isFinal, key0), stepIndex: isFinal ? -1 : session.stepIndex, final: isFinal, diagnosisId: '', sourceKey: key0 };
+          }
+        }
         session.goBackTeach = true; session.goBackFinal = isFinal; session.stage = 'teach';
         session.lastReminder = fb.reteach || session.lastReminder || '';
         return { stage: session.stage };
@@ -1387,7 +1490,7 @@
             session.cycle = (session.cycle || 0) + 1;
             session.stepIndex = before;
             session.stage = 'teach';
-            session.lastReminder = 'You are not at mastery yet. Try new questions on the points you missed. You need at least 80% overall and the last 3 in a row right.';
+            session.lastReminder = 'You are not at mastery yet. Try new questions on the skills in your queue. You need 20 correct answers and every queued skill answered right twice more.';
           }
         } else if (session.stepIndex + 1 < stepsNow.length) {
           session.stepIndex += 1;
@@ -1514,8 +1617,9 @@
       minQuestions: Math.max(1, Math.round(Number(s.minQuestions) || MIN_NORMAL_QUESTIONS)),
       mastery: s.mastery && typeof s.mastery === 'object' ? {
         total: Math.max(0, Math.round(Number(s.mastery.total) || 0)), correct: Math.max(0, Math.round(Number(s.mastery.correct) || 0)),
+        credited: Math.max(0, Math.round(Number(s.mastery.credited || s.mastery.correct) || 0)), needCorrect: MASTERY_CORRECT_NEEDED, queuePending: Math.max(0, Math.round(Number(s.mastery.queuePending) || 0)),
         percent: Math.max(0, Math.min(100, Math.round(Number(s.mastery.percent) || 0))), last3Correct: !!s.mastery.last3Correct, met: !!s.mastery.met
-      } : { total: Math.max(0, Math.round(Number(s.questionsCompleted) || 0)), correct: Math.max(0, Math.round(Number(s.firstTryCorrect) || 0)), percent: 0, last3Correct: false, met: !!s.completed },
+      } : { total: Math.max(0, Math.round(Number(s.questionsCompleted) || 0)), correct: Math.max(0, Math.round(Number(s.firstTryCorrect) || 0)), credited: Math.max(0, Math.round(Number(s.questionsCompleted) || 0)), needCorrect: MASTERY_CORRECT_NEEDED, queuePending: 0, percent: 0, last3Correct: false, met: !!s.completed },
       recoveredCount: Math.max(0, Math.round(Number(s.recoveredCount) || 0)), diagnosisCount: Math.max(0, Math.round(Number(s.diagnosisCount) || 0)), teachBack: s.teachBack && typeof s.teachBack === 'object' ? { ok: !!s.teachBack.ok, summary: str(s.teachBack.summary, 400) } : null,
       learned: (Array.isArray(s.learned) ? s.learned : []).map(function (x) { return str(x, 160); }).filter(Boolean).slice(0, 12),
       recapPoints: (Array.isArray(s.recapPoints) ? s.recapPoints : []).map(function (x) { return str(x, 300); }).filter(Boolean).slice(0, 8),
@@ -1556,7 +1660,7 @@
     normLevel: normLevel, levelLabel: levelLabel, normalizeText: normalizeText, stripPunctTight: stripPunctTight, parseNumber: parseNumber,
     normalizeQuestion: normalizeQuestion, normalizeStep: normalizeStep, cleanLesson: cleanLesson, hashLesson: hashLesson, courseBadge: courseBadge,
     resolveTopic: resolveTopic, searchLessons: searchLessons, scoreLesson: scoreLesson, levelFromQuery: levelFromQuery, customLessonsFromState: customLessonsFromState, allAvailableLessons: allAvailableLessons,
-    MIN_NORMAL_QUESTIONS: MIN_NORMAL_QUESTIONS, MIN_DRILL_QUESTIONS: MIN_DRILL_QUESTIONS, MASTERY_OVERALL: MASTERY_OVERALL, MASTERY_STREAK: MASTERY_STREAK,
+    MIN_NORMAL_QUESTIONS: MIN_NORMAL_QUESTIONS, MIN_DRILL_QUESTIONS: MIN_DRILL_QUESTIONS, MASTERY_OVERALL: MASTERY_OVERALL, MASTERY_STREAK: MASTERY_STREAK, MASTERY_CORRECT_NEEDED: MASTERY_CORRECT_NEEDED,
     isDrillLesson: isDrillLesson, isMathsLesson: isMathsLesson, minQuestionsFor: minQuestionsFor, targetQuestionsFor: targetQuestionsFor, masteryStatus: masteryStatus,
     effectiveSteps: effectiveSteps, finalQuestionFor: finalQuestionFor, lessonForSession: lessonForSession, progressInfo: progressInfo, questionHard: questionHard,
     totalSteps: totalSteps, baseTotalSteps: baseTotalSteps, pastPaperCount: pastPaperCount, pathProgress: pathProgress, currentStepNumber: currentStepNumber, stepLabelFor: stepLabelFor, currentQuestion: currentQuestion, currentStep: currentStep,

@@ -204,26 +204,26 @@ test('maths metadata survives cleaning and reaches the live lesson view', functi
   assert.equal(v.questionTotal, 10, 'Maths lesson opens a 10-question mastery session');
 });
 
-test('Maths 4MA1 mastery sessions: all right finishes at 10; misses add new questions until mastery', function () {
+test('Maths 4MA1 mastery sessions need 20 correct answers; new questions continue until mastery', function () {
   let e = freshEngine();
   const p = play(e, 'maths4ma1-differentiation-powers', NOW, {});
   assert.ok(p.record, 'Maths lesson should finish');
   assert.equal(p.record.completed, true);
-  assert.equal(p.record.totalQuestions, 10);
-  assert.equal(p.record.firstTryCorrect, 10);
-  assert.equal(p.record.mastery.percent, 100);
-  assert.equal(p.record.mastery.last3Correct, true);
+  assert.ok(p.record.totalQuestions >= 20, 'needs at least 20 correct answers');
+  assert.equal(p.record.firstTryCorrect, p.record.totalQuestions);
+  assert.ok(p.record.mastery.credited >= 20);
   assert.equal(p.record.mastery.met, true);
-  assert.equal(p.seenExt.length, 0, 'no extra questions when mastery met at 10');
+  assert.ok(p.seenExt.length >= 3, 'new questions are added after the first 10 to reach 20 correct answers');
 
   e = freshEngine();
   const m = play(e, 'maths4ma1-conditional-probability-trees', NOW, { wrongKeys: ['s0', 's1', 's2', 's3', 's4', 's5'] });
   assert.ok(m.record, 'Maths rich lesson should finish after mastery');
   assert.equal(m.record.completed, true);
-  assert.ok(m.record.totalQuestions > 10, 'below 80% must add new questions beyond 10');
-  assert.ok(m.seenExt.length >= 1, 'new questions added on missed points');
+  assert.ok(m.record.totalQuestions >= 20, 'needs at least 20 correct answers');
+  assert.ok(m.record.attempts.filter(function (a) { return !a.correct; }).length >= 6, 'wrong answers were attempted');
+  assert.ok(m.record.mastery.credited >= 20);
+  assert.equal(m.record.mastery.queuePending, 0);
   assert.equal(m.record.mastery.met, true);
-  assert.ok(m.record.mastery.percent >= 80 && m.record.mastery.last3Correct, 'finishes only at mastery');
 });
 
 test('Maths 4MA1 past paper step: all 128 lessons end with 8 real Edexcel/OCR/AQA maths questions', function () {

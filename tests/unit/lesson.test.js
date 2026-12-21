@@ -223,7 +223,7 @@ test('wrong answer re-teaches another way, hides the answer, retries, then revea
   while (e.state.activeSession && s().stage !== 'done' && guard++ < 80) {
     if (s().stage === 'teach' || s().stage === 'recap') e.advanceLesson(t += 1000);
     else if (s().stage === 'question' || s().stage === 'final') {
-      const qq = s().stage === 'final' ? lesson.finalCheck : lesson.steps[s().stepIndex].question;
+      const qq = (s().retry && s().retry.question) ? s().retry.question : Lesson.currentQuestion(s(), lesson);
       e.submitLessonAnswer(Lesson.displayAnswer(qq), t += 1000);
     } else if (s().stage === 'pastpaper') PP.playPastPaper(e, lesson.id, () => (t += 1000));
     else e.advanceLesson(t += 1000);
@@ -232,7 +232,7 @@ test('wrong answer re-teaches another way, hides the answer, retries, then revea
   const rec = e.finishLesson(t + 1000);
   assert.equal(rec.completed, true);
   assert.equal(rec.endReason, 'completed');
-  assert.equal(rec.totalQuestions, lesson.steps.length + 1);
+  assert.ok(rec.totalQuestions >= 20, 'mastery needs 20 correct answers');
   assert.equal(rec.questionsCompleted, rec.totalQuestions);
   assert.equal(rec.firstTryCorrect, rec.totalQuestions - 1);
   assert.equal(rec.reteachCount, 2);
@@ -251,12 +251,14 @@ test('every built-in lesson is playable end to end on the correct path', () => {
     const rec = playLesson(e, lesson, NOW);
     const totalQ = lesson.steps.length + 1;
     assert.equal(rec.completed, true, lesson.id + ' did not complete');
-    assert.equal(rec.totalQuestions, totalQ, lesson.id);
-    assert.equal(rec.questionsCompleted, totalQ, lesson.id + ' completed questions');
-    assert.equal(rec.firstTryCorrect, totalQ, lesson.id + ' expected every answer right first try');
+    assert.ok(rec.totalQuestions >= totalQ, lesson.id + ' total questions');
+    assert.ok(rec.totalQuestions >= 20 || lesson.proofTrack || lesson.sourceOnly, lesson.id + ' needs 20 correct answers for mastery, got ' + rec.totalQuestions);
+    assert.equal(rec.questionsCompleted, rec.totalQuestions, lesson.id + ' completed questions');
+    assert.equal(rec.firstTryCorrect, rec.questionsCompleted, lesson.id + ' expected every answer right first try');
     assert.equal(rec.reteachCount, 0, lesson.id + ' should need no re-teach');
-    assert.equal(rec.attempts.length, totalQ, lesson.id + ' attempts');
+    assert.equal(rec.attempts.length, rec.questionsCompleted, lesson.id + ' attempts');
     assert.ok(rec.attempts.every(a => a.correct && a.firstTry), lesson.id + ' attempts all correct first try');
+    assert.ok(rec.mastery.credited >= 20 || lesson.proofTrack || lesson.sourceOnly, lesson.id + ' mastery credited');
   }
 });
 
@@ -445,6 +447,8 @@ test('a topic with repeat mistakes starts the next lesson with its re-teach firs
   assert.ok(wrongEv.every(x => x.subject === 'chemistry' && x.topicId === 'chem-calculations'));
   e.endLessonEarly(NOW + 5000);
   assert.throws(() => e.lessonView(NOW + 5500), /No lesson is running/, 'no active lesson before starting again');
+  assert.ok(e.state.lessonResume && e.state.lessonResume[lessonId], 'leaving early saves the lesson checkpoint');
+  e.state.lessonResume = {};
   e.startLesson({ lessonId: lessonId }, NOW + 6000);
   const view = e.lessonView(NOW + 6000);
   assert.equal(view.stage, 'teach');

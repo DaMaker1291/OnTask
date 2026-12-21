@@ -112,8 +112,10 @@ test('surds lesson flow: every step asks and waits, worked example does not give
   }
   const rec = e.finishLesson(tick());
   assert.equal(rec.completed, true);
-  assert.equal(rec.totalQuestions, 10, 'all-right learner finishes at 10, not 20');
-  assert.equal(rec.firstTryCorrect, 10);
+  assert.ok(rec.totalQuestions >= 20, 'mastery needs 20 correct answers');
+  assert.equal(rec.firstTryCorrect, rec.totalQuestions);
+  assert.ok(rec.mastery.credited >= 20);
+  assert.equal(rec.mastery.met, true);
 });
 
 test('whiteboard server listens on 0.0.0.0, serves /api/health and the whiteboard page from the LAN IP, and accepts real pen stroke data', async () => {

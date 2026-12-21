@@ -272,9 +272,10 @@ test('Geography metadata reaches the engine lesson view and mastery play works w
   const e2 = freshEngine();
   const played = play(e2, 'geography-course-chile-earthquake-case-study', NOW + 100000, { wrongKeys: ['s0', 's1', 's2', 's3', 's4'] });
   assert.ok(played.record && played.record.completed, 'Geography lesson reaches mastery');
-  assert.ok(played.record.totalQuestions > 20, 'misses add new questions beyond the first 20');
-  assert.ok(played.seenExt.length >= 1, 'mistakes get new questions on missed points');
-  assert.ok(played.record.mastery.percent >= 80 && played.record.mastery.last3Correct, 'mastery needs at least 80% and last 3 right');
+  assert.ok(played.record.totalQuestions >= 20, 'answered at least 20 questions');
+  assert.ok(played.record.attempts.filter(function (a) { return !a.correct; }).length >= 5, 'wrong answers were attempted');
+  assert.ok(played.record.mastery.credited >= 20, '20 correct answers credited');
+  assert.equal(played.record.mastery.queuePending, 0, 'queued skills answered right twice more');
   assert.equal(played.record.mastery.met, true);
 });
 

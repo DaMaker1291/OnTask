@@ -844,7 +844,8 @@ async function main() {
       await lPage.waitForSelector('.ll-feedback.is-wrong');
       const fbText = await text(lPage);
       assert.match(fbText, /another way/i, 'wrong answer should re-teach a different way');
-      assert.match(fbText, /Try a different way/i);
+      assert.match(fbText, /Re-teach this exact step/i);
+      assert.match(fbText, /goes back to this exact step/i);
       const fbState = await lPage.evaluate(async () => (await window.ontask.getSnapshot()).activeLesson.view.lastFeedback);
       assert.equal(fbState.correct, false);
       assert.equal(fbState.revealed, false, 'answer must stay hidden on the first wrong try');
@@ -867,9 +868,11 @@ async function main() {
       await lPage.waitForSelector('.ll-done');
       await waitText(lPage, 'You did it. Lesson complete.');
       assert.ok(curQ.pathTotal > curQ.totalSteps, 'the progress path adds the past paper questions after the mastery questions');
-      await waitText(lPage, 'Question ' + curQ.pathTotal + ' of ' + curQ.pathTotal);
-      await shot(lPage, '70-lesson-celebration');
       const doneSnap = await lPage.evaluate(async () => await window.ontask.getSnapshot());
+      const donePathTotal = doneSnap.activeLesson.view.pathTotal;
+      assert.ok(donePathTotal >= 20 + 8, 'mastery path includes 20 correct answers and 8 past-paper questions, got ' + donePathTotal);
+      await waitText(lPage, 'Question ' + donePathTotal + ' of ' + donePathTotal);
+      await shot(lPage, '70-lesson-celebration');
       assert.equal(doneSnap.activeLesson.view.stage, 'done');
       await click(lPage, '[data-action="lessonFinish"]');
       await lPage.waitForSelector('.lessons-page', { timeout: 10000 });
@@ -880,7 +883,11 @@ async function main() {
       assert.equal(after.data.lessonSessions.length, 1);
       assert.equal(after.data.lessonSessions[0].completed, true);
       assert.equal(after.data.lessonSessions[0].lessonId, 'science-chemistry-moles-gcse');
-      assert.equal(after.data.lessonSessions[0].firstTryCorrect, after.data.lessonSessions[0].totalQuestions - 1);
+      const lrec = after.data.lessonSessions[0];
+      assert.ok(lrec.firstTryCorrect <= lrec.totalQuestions - 1, 'the one wrong first answer is not counted as right first try');
+      assert.ok(lrec.mastery.credited >= 20, 'mastery needs 20 credited correct answers');
+      assert.equal(lrec.mastery.queuePending, 0, 'queued skill recovered with two right answers');
+      assert.equal(lrec.mastery.met, true);
       await shot(lPage, '71-lesson-summary');
       // Level picker + early end needs the unlock code
       await click(lPage, '.level-option[data-level="KS3"]');
@@ -2025,12 +2032,12 @@ async function main() {
         { id: 'maths4ma1-differentiation-powers', title: /differentiat/i, spec: /3\.4/, rich: true },
         { id: 'maths4ma1-conditional-probability-trees', title: /conditional probability/i, spec: /6\.3/, rich: true }
       ];
-      async function startMaths(id) {
-        await mPage.evaluate(async ({ lessonId }) => {
+      async function startMaths(id, opts) {
+        await mPage.evaluate(async ({ lessonId, restart }) => {
           const pre = await window.ontask.getSnapshot();
           if (pre.activeLesson) throw new Error('another lesson is still active before ' + lessonId);
-          await window.ontask.startLesson({ lessonId: lessonId });
-        }, { lessonId: id });
+          await window.ontask.startLesson({ lessonId: lessonId, restart: !!restart });
+        }, { lessonId: id, restart: !!(opts && opts.restart) });
         await mPage.waitForSelector('.lesson-lock', { timeout: 12000 });
         await waitText(mPage, 'Question 1 of');
       }
@@ -2096,7 +2103,7 @@ async function main() {
         { id: 'maths4ma1-trig-ratios-right-triangles', key: 'trig', label: 'trigonometry' }
       ];
       for (const s of shots) {
-        await startMaths(s.id);
+        await startMaths(s.id, { restart: true });
         await resize(mApp, 360, 760);
         await mPage.waitForTimeout(300);
         await mPage.locator('.ll-card.ll-teach').scrollIntoViewIfNeeded();
@@ -2121,7 +2128,7 @@ async function main() {
 
       // Full rich lesson with real past paper question(s): complete it, check teach-back and Real past paper.
       await resize(mApp, 1320, 880);
-      await startMaths('maths4ma1-simultaneous-linear-quadratic');
+      await startMaths('maths4ma1-simultaneous-linear-quadratic', { restart: true });
       let teachBackChecked = false, sawRealPP = false;
       let guard = 0;
       while (guard++ < 300) {
@@ -2211,12 +2218,12 @@ async function main() {
         { id: 'cs8525-sql-delete', title: /DELETE/i, spec: /3\.7\.2/, rich: false, code: true },
         { id: 'cs8525-environmental-impacts-e-waste', title: /environmental/i, spec: /3\.8/, rich: true }
       ];
-      async function startCs(id) {
-        await cPage.evaluate(async ({ lessonId }) => {
+      async function startCs(id, opts) {
+        await cPage.evaluate(async ({ lessonId, restart }) => {
           const pre = await window.ontask.getSnapshot();
           if (pre.activeLesson) throw new Error('another lesson is still active before ' + lessonId);
-          await window.ontask.startLesson({ lessonId: lessonId });
-        }, { lessonId: id });
+          await window.ontask.startLesson({ lessonId: lessonId, restart: !!restart });
+        }, { lessonId: id, restart: !!(opts && opts.restart) });
         await cPage.waitForSelector('.lesson-lock', { timeout: 12000 });
         await waitText(cPage, 'Question 1 of');
       }
@@ -2279,7 +2286,7 @@ async function main() {
         { id: 'cs8525-sql-delete', key: 'sql', sel: '.cs-code', label: 'SQL code' }
       ];
       for (const s of codeShots) {
-        await startCs(s.id);
+        await startCs(s.id, { restart: true });
         await resize(cApp, 360, 760);
         await cPage.waitForTimeout(300);
         await cPage.locator('.ll-card.ll-teach').scrollIntoViewIfNeeded();
@@ -2300,7 +2307,7 @@ async function main() {
         await endCsEarly();
       }
       // Table lesson: XOR truth table renders in the teach card at step 1.
-      await startCs('cs8525-xor-gate-truth-table');
+      await startCs('cs8525-xor-gate-truth-table', { restart: true });
       await cPage.waitForSelector('.ll-card.ll-teach .cs-table', { timeout: 8000 });
       for (const w of [360, 320]) {
         await resize(cApp, w, w === 360 ? 760 : 700);
@@ -2320,7 +2327,7 @@ async function main() {
 
       // Full rich lesson with real AQA/OCR past paper question: complete it, check teach-back and Real past paper.
       await resize(cApp, 1320, 880);
-      await startCs('cs8525-binary-search');
+      await startCs('cs8525-binary-search', { restart: true });
       let teachBackChecked = false, sawRealPP = false;
       let guard = 0;
       while (guard++ < 300) {
