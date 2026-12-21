@@ -533,7 +533,8 @@
     return keyOf(mon);
   }
   function meaningfulWords(text) {
-    return String(text || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').split(/\s+/).filter(function (w) { return w.length >= 3 && !['the', 'and', 'for', 'with', 'from', 'gcse', 'igcse', 'level', 'section', 'topic', 'lesson', 'paper', 'question', 'round'].includes(w); });
+    var words = String(text || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').split(/\s+/).filter(function (w) { return w.length >= 3 && !['the', 'and', 'for', 'with', 'from', 'gcse', 'igcse', 'level', 'section', 'topic', 'lesson', 'paper', 'question', 'round'].includes(w); });
+    return Array.from(new Set(words));
   }
   function bestChecklistItem(subject, text) {
     const list = (CHECKLISTS[subject] || []).filter(function (it) { return !it.excluded; });
@@ -816,14 +817,19 @@
     function takeSlot(dayKey, o2) {
       const opt = o2 || {};
       const arr = slotsByDay[dayKey] || [];
-      for (let i = 0; i < arr.length; i++) {
-        const sl = arr[i];
+      const order = opt.latest ? arr.slice().reverse() : arr;
+      for (let i = 0; i < order.length; i++) {
+        const sl = order[i];
         if (!slotFree(sl)) continue;
         if (opt.preferEvening && new Date(sl.start).getHours() < 18) continue;
         if (opt.minutes && opt.minutes < sl.minutes) {
           used[sl.start] = true; sl.id = blockId('slot', sl.start, 'x', 1);
-          const part = Object.assign({}, sl, { end: sl.start + opt.minutes * 60000, minutes: opt.minutes });
-          const rest = Object.assign({}, sl, { start: part.end, minutes: sl.minutes - opt.minutes });
+          const part = opt.latest
+            ? Object.assign({}, sl, { start: sl.end - opt.minutes * 60000, end: sl.end, minutes: opt.minutes })
+            : Object.assign({}, sl, { end: sl.start + opt.minutes * 60000, minutes: opt.minutes });
+          const rest = opt.latest
+            ? Object.assign({}, sl, { start: sl.start, end: part.start, minutes: sl.minutes - opt.minutes })
+            : Object.assign({}, sl, { start: part.end, end: sl.end, minutes: sl.minutes - opt.minutes });
           rest.extra = true;
           if (rest.minutes > 0) extraExamSlots.push(rest);
           return part;
@@ -913,7 +919,7 @@
     days.forEach(function (dk) {
       const d = new Date(dk + 'T00:00:00');
       if (examsOn(d).length) return;
-      const sl = takeSlot(dk, { minutes: COMP_CAPS.imoDailyMinutes });
+      const sl = takeSlot(dk, { minutes: COMP_CAPS.imoDailyMinutes, latest: true });
       if (!sl) return;
       const weakComp = nextCompWeak('imo', sl.start);
       const id = weakComp ? weakComp.lessonId : IMO_TOPICS[imoIndex % IMO_TOPICS.length];
@@ -943,7 +949,7 @@
       let count = 0;
       const tryDays = picks.concat(list.filter(function (d) { return picks.indexOf(d) < 0; }));
       for (let i = 0; i < tryDays.length && count < COMP_CAPS.bioBlocksPerWeek; i++) {
-        const sl = takeSlot(tryDays[i], { minutes: COMP_CAPS.bioBlockMinutes });
+        const sl = takeSlot(tryDays[i], { minutes: COMP_CAPS.bioBlockMinutes, latest: true });
         if (!sl) continue;
         const weakComp = nextCompWeak('bio', sl.start);
         const id = weakComp ? weakComp.lessonId : BIO_TOPICS[bioIndex % BIO_TOPICS.length];
@@ -975,11 +981,11 @@
       if (dow !== 0 && dow !== 6) return;
       const wk = weekKey(ms);
       if (weekendDone[wk]) return;
-      let sl = takeSlot(dk, { minutes: COMP_CAPS.ukchoWeekendMinutes });
+      let sl = takeSlot(dk, { minutes: COMP_CAPS.ukchoWeekendMinutes, latest: true });
       if (!sl) {
         const otherMs = dow === 6 ? ms + DAY : ms - DAY;
         const other = (otherMs >= startDay() && otherMs < COMP_CAPS.ukchoFocusStart) ? keyOf(otherMs) : '';
-        if (other) sl = takeSlot(other, { minutes: COMP_CAPS.ukchoWeekendMinutes });
+        if (other) sl = takeSlot(other, { minutes: COMP_CAPS.ukchoWeekendMinutes, latest: true });
       }
       if (!sl) return;
       weekendDone[wk] = true;
@@ -1034,7 +1040,7 @@
       const tryDays = list.concat(list);
       let count = 0;
       for (let i = 0; i < tryDays.length && count < COMP_CAPS.bboBlocksPerWeek; i++) {
-        const sl = takeSlot(tryDays[i], { minutes: COMP_CAPS.bboBlockMinutes });
+        const sl = takeSlot(tryDays[i], { minutes: COMP_CAPS.bboBlockMinutes, latest: true });
         if (!sl) continue;
         const id = BBO_TOPICS[bboIndex % BBO_TOPICS.length];
         const b = makeSpecialBlock(sl, 'bbo', 'bbo', 'BBO 2027: ' + lessonTitle(id) + ' (' + id + ')', { type: 'lesson', lessonId: id }, 'Real BBO sample paper questions + OnTask BBO lesson ' + id + ' · BBO runs 15–25 Jan 2027');
@@ -1107,7 +1113,7 @@
       const list = topicListFor(subj);
       if (!list.length) return;
       const weak = list.filter(function (it) { return !!weakItemsByKey[subj + '|' + it.id]; });
-      const ordered = weak.concat(list.filter(function (it) { return weak.indexOf(it) < 0; }));
+      const ordered = list.slice();
       const idx = perSubjectTopic[subj] || 0;
       const chosen = ordered[idx % ordered.length];
       perSubjectTopic[subj] = idx + 1;

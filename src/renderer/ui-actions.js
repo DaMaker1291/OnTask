@@ -887,7 +887,7 @@ function whiteboardPanelHtml() {
   const lan = (wb.lanUrls && wb.lanUrls.length) ? wb.lanUrls[0] : '';
   return '<div class="wb-overlay" data-wb-overlay><div class="wb-panel" role="dialog" aria-modal="true" aria-label="Write your answer on the whiteboard">' +
     '<header class="wb-head"><div><p class="eyebrow">' + icon('spark', 14) + ' Whiteboard answer' + (wb.pastPaper ? ' · ' + (wb.pastPaper.real ? 'Real past paper' : 'Original exam-style') : '') + '</p><h2 class="wb-title">Write your answer</h2>' + (wb.pastPaper && wb.pastPaper.sourceLabel ? '<p class="wb-source">' + esc(wb.pastPaper.sourceLabel) + '</p>' : '') + '<p class="wb-prompt">' + esc((wb.title ? wb.title + ' · ' : '') + (wb.prompt || '')) + '</p></div><button type="button" class="btn btn-secondary wb-close-btn" data-action="whiteboardClose" aria-label="Close whiteboard">' + icon('x', 16) + ' Close</button></header>' +
-    '<div class="wb-body"><div class="wb-board-col"><div class="wb-wifi" role="note">' + icon('week', 14) + '<div><strong>Use a pen on the Surface over Wi-Fi.</strong><span>On the Mac this page is also shown below. On the Surface open this address on the same Wi-Fi: </span><code class="wb-url">' + esc(lan || 'Mac Wi-Fi address not found; use the whiteboard below') + '</code><span>OnTask listens on all local interfaces (0.0.0.0). If the Surface cannot open it, check both devices are on the same Wi-Fi and allow incoming connections for OnTask in macOS System Settings → Network → Firewall. No Vercel or internet needed.</span></div></div>' +
+    '<div class="wb-body"><div class="wb-board-col"><details class="wb-wifi"><summary>' + icon('week', 14) + '<strong>Use a pen on the Surface over Wi-Fi</strong><span class="wb-wifi-sum">Address and setup</span></summary><div class="wb-wifi-body"><span>On the Mac this page is also shown below. On the Surface open the address above on the same Wi-Fi.</span><span>OnTask listens on all local interfaces (0.0.0.0). If the Surface cannot open it, check both devices are on the same Wi-Fi and allow incoming connections for OnTask in macOS System Settings → Network → Firewall. No Vercel or internet needed.</span></div></details><div class="wb-wifi-url"><span>Surface Wi-Fi address:</span><code class="wb-url">' + esc(lan || 'Mac Wi-Fi address not found; use the whiteboard below') + '</code></div>' +
     '<iframe id="whiteboard-frame" class="wb-frame" src="' + attr(wb.frameUrl) + '" title="OnTask local whiteboard — pen, eraser, undo, clear, done"></iframe></div>' +
     '<div class="wb-side"><div id="whiteboard-dynamic">' + whiteboardDynamicHtml() + '</div><div id="whiteboard-freebuff">' + whiteboardFreebuffHtml() + '</div></div></div></div>';
 }
@@ -1064,6 +1064,7 @@ function lessonLockHtml() {
   const ppView = view.pastPaper || null;
   const ppTotalN = ppView && ppView.total ? ppView.total : 0;
   const ppStart = Number(view.pastPaperStart) || 0;
+  const liveMastery = view.mastery || session.mastery || null;
   const pct = stage === 'done' ? 100 : Math.round(Math.max(0, Math.min(1, (num - 1) / Math.max(1, total))) * 100);
   const path = Array.from({ length: total }, (_, i) => { const n = i + 1; const done = n < num || stage === 'done'; const current = n === num && stage !== 'done'; const isPP = ppStart > 0 && n > ppStart; return '<span class="ll-step' + (isPP ? ' is-pastpaper' : '') + (done ? ' is-done' : '') + (current ? ' is-current' : '') + (stage === 'done' ? ' is-done' : '') + '" aria-hidden="true" title="' + (isPP ? 'Past paper question' : 'Lesson question') + '">' + (done ? icon('check', 14) : (isPP ? icon('target', 11) : n)) + '</span>'; }).join('');
   let section = '';
@@ -1145,11 +1146,12 @@ function lessonLockHtml() {
     honestyBox +
     lockPlannerStripHtml() +
     '<div class="ll-path-wrap"><div class="ll-path" role="img" aria-label="Lesson progress: question ' + num + ' of ' + total + '">' + path + '</div><div class="ll-progress" aria-hidden="true"><span style="width:' + pct + '%"></span></div>' +
+    (liveMastery ? '<p class="ll-mastery-line" data-ll-mastery><strong>Mastery: ' + esc(String(liveMastery.credited || 0)) + ' / ' + esc(String(liveMastery.needCorrect || 20)) + ' correct</strong>' + ((liveMastery.queuePending || 0) > 0 ? ' · ' + esc(String(liveMastery.queuePending)) + ' skill' + (liveMastery.queuePending === 1 ? '' : 's') + ' to answer right twice more' : ' · every skill answered right twice more') + '</p>' : '') +
     (ppTotalN ? '<p class="ll-pp-note">' + icon('target', 12) + ' <span>' + (stage === 'pastpaper' || stage === 'done' ? 'Past paper questions: ' + ((view.pastPaperSummary && view.pastPaperSummary.attempted) || (ppView.attempted || 0)) + ' of ' + ppTotalN + ' done' : ppTotalN + ' past paper question' + (ppTotalN === 1 ? '' : 's') + ' at the end count toward finishing') + '</span></p>' : '') + '</div>' +
-    lessonAskHtml(payload) +
     lockSlotHtml() +
     (lesson.source === 'generated' && lesson.accuracyNote ? '<p class="ll-gen-note" role="note">' + icon('spark', 13) + '<span>' + esc(lesson.accuracyNote) + '</span></p>' : '') +
     '<main class="ll-main">' + section + '</main>' +
+    lessonAskHtml(payload) +
     '<footer class="ll-foot"><span>' + icon('lock', 13) + 'Other apps are closed. Only OnTask and Freebuff are allowed while this lesson runs.</span><button type="button" class="ll-end-link" data-action="lockOpenHelp">End lesson early' + (view.stage === 'done' ? ' / unlock' : ' (unlock code needed)') + '</button></footer>' +
     '<div id="whiteboard-root">' + whiteboardPanelHtml() + '</div>' +
     '</div></div>';
@@ -1164,7 +1166,7 @@ function focusLessonLock() {
       if (active.id === 'lesson-answer' || active.id === 'mock-answer' || active.id === 'lesson-ask' || active.type === 'radio' || active.dataset.action) return;
     }
     const el = lockRoot.querySelector('.lesson-lock [data-autofocus]') || lockRoot.querySelector('#lesson-answer');
-    if (el) { try { el.focus({ preventScroll: false }); } catch (e) {} }
+    if (el) { try { el.focus({ preventScroll: true }); } catch (e) {} }
   });
 }
 function studyWebHtml() {

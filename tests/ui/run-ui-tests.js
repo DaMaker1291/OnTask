@@ -1621,8 +1621,8 @@ async function main() {
       await click(bPage, '[data-action="go"][data-view="planner"]');
       await waitText(bPage, 'Trial Revision Planner');
       const snap = await bPage.evaluate(async () => await window.ontask.getSnapshot());
-      const block = snap.derived.planner.blocks[0];
-      assert.ok(block && block.resource && block.resource.type === 'lesson', 'first block is an OnTask lesson');
+      const block = snap.derived.planner.blocks.find(x => x.resource && x.resource.type === 'lesson');
+      assert.ok(block, 'planner has an OnTask lesson block to open');
       await click(bPage, '[data-action="plannerStartBlock"][data-block-id="' + block.id + '"]');
       await bPage.waitForSelector('.lesson-lock', { timeout: 12000 });
       const active = await bPage.evaluate(async () => await window.ontask.getSnapshot());
@@ -3162,6 +3162,68 @@ async function main() {
       await shot(lrPage, '144-local-reader-settings');
       assert.deepEqual(lrErrors, []);
     } finally { await lrApp.close(); }
+  });
+
+  await test('Round 28 UI: lesson top and primary action visible, Ask below card, whiteboard help collapsed, nav readable, one primary on Today', async () => {
+    const { app: rApp, page: rPage, errors: rErrors } = await launch({ seed: true });
+    try {
+      await waitText(rPage, 'An Inspector Calls');
+      await resize(rApp, 360, 800);
+      // Bottom nav labels are readable at 360px.
+      const navFont = await rPage.evaluate(() => {
+        const el = document.querySelector('.mobile-nav-item');
+        return el ? parseFloat(getComputedStyle(el).fontSize) : 0;
+      });
+      assert.ok(navFont >= 10, 'bottom nav labels should be at least 10px at 360, got ' + navFont);
+      // Today has one primary action: Add task is secondary while the hero has Begin focus.
+      const addCls = await rPage.locator('.today-page [data-action="addTask"]').first().getAttribute('class');
+      assert.ok(addCls && addCls.includes('btn-secondary') && !addCls.includes('btn-primary'), 'Today Add task is secondary, got ' + addCls);
+      assert.equal(await rPage.locator('.today-page .btn-primary').count(), 0, 'no filled btn-primary competes with the hero action');
+      assert.ok(await rPage.locator('.today-page .hero .btn-light').count() >= 1, 'hero keeps the single clear primary action');
+      // Lesson library chips are compact on a phone: non-essential chips hidden.
+      await click(rPage, '[data-action="go"][data-view="lessons"]');
+      await waitText(rPage, 'Lesson library');
+      const hiddenTrial = await rPage.evaluate(() => {
+        const el = document.querySelector('.lesson-card-meta.is-trial');
+        return el ? getComputedStyle(el).display : 'none';
+      });
+      assert.equal(hiddenTrial, 'none', 'non-essential trial chip is hidden at 360');
+      // Open a lesson at 1440 and jump to its first question.
+      await resize(rApp, 1440, 900);
+      await rPage.evaluate(() => window.ontask.startLesson({ lessonId: 'physics-course-elec-power-i2r', level: 'GCSE', restart: true }));
+      await rPage.waitForSelector('.lesson-lock', { timeout: 12000 });
+      await rPage.waitForTimeout(250);
+      const titleBox = await rPage.locator('.ll-title').boundingBox();
+      assert.ok(titleBox && titleBox.y >= 0 && titleBox.y < 200, 'lesson title stays at the top of the screen, y=' + (titleBox && titleBox.y));
+      assert.match(await rPage.locator('[data-ll-mastery]').innerText(), /Mastery:\s*0\s*\/\s*20/i, 'live mastery progress is visible');
+      await click(rPage, '[data-action="lessonAdvance"]');
+      await rPage.waitForSelector('.ll-question', { timeout: 8000 });
+      await rPage.waitForTimeout(250);
+      const scrollTop = await rPage.evaluate(() => (document.querySelector('.lesson-lock') || {}).scrollTop || 0);
+      assert.ok(scrollTop < 40, 'question does not auto-scroll the header away, scrollTop=' + scrollTop);
+      const order = await rPage.evaluate(() => {
+        const main = document.querySelector('.ll-main'), ask = document.querySelector('.ll-ask');
+        return !!(main && ask && (main.compareDocumentPosition(ask) & Node.DOCUMENT_POSITION_FOLLOWING));
+      });
+      assert.equal(order, true, 'Ask panel is below the lesson card in the DOM');
+      const btnBox = await rPage.locator('form[data-form="lessonAnswer"] button[type="submit"]').boundingBox();
+      assert.ok(btnBox && btnBox.y + btnBox.height <= 900, 'Check answer is visible without scrolling at 1440, bottom=' + (btnBox && (btnBox.y + btnBox.height)));
+      // Whiteboard at 360: Wi-Fi setup is collapsed, so the canvas is reachable.
+      await resize(rApp, 360, 800);
+      await click(rPage, '[data-action="whiteboardOpen"]');
+      await rPage.waitForSelector('.wb-overlay', { timeout: 8000 });
+      const wb = await rPage.evaluate(() => {
+        const d = document.querySelector('details.wb-wifi');
+        const f = document.getElementById('whiteboard-frame');
+        return { open: !!(d && d.hasAttribute('open')), helpH: d ? d.getBoundingClientRect().height : 999, frameTop: f ? f.getBoundingClientRect().top : 999 };
+      });
+      assert.equal(wb.open, false, 'Wi-Fi help is collapsed by default on the whiteboard');
+      assert.ok(wb.helpH < 90, 'collapsed Wi-Fi help is compact, height=' + wb.helpH);
+      assert.ok(wb.frameTop < 520, 'whiteboard canvas starts high on the phone screen, top=' + wb.frameTop);
+      await click(rPage, '.wb-panel [data-action="whiteboardClose"]');
+      await shot(rPage, '145-round28-lesson-question-360');
+      assert.deepEqual(rErrors, []);
+    } finally { await rApp.close(); }
   });
 
   const failed = results.filter(r => !r.ok);

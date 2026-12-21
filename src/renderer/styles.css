@@ -1434,6 +1434,8 @@ button.plan-title:hover { color: var(--accent-strong); }
 .ll-step.is-current { border-color: var(--accent); color: var(--accent-strong); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 22%, transparent); transform: scale(1.08); }
 .ll-progress { height: 5px; border-radius: 999px; background: var(--surface-2); overflow: hidden; margin-top: 10px; }
 .ll-progress span { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, var(--accent), var(--accent-strong)); transition: width .35s ease; }
+.ll-mastery-line { margin: 8px 0 0; font-size: 12.5px; line-height: 1.4; color: var(--ink-2); }
+.ll-mastery-line strong { color: var(--ink); font-weight: 700; }
 .lesson-lock .session-warning-slot { padding: 0; margin: 4px 0 10px; }
 .lesson-lock .session-warning { max-width: 100%; margin: 0 0 6px; background: var(--amber-bg); color: var(--ink); border-color: color-mix(in srgb, var(--amber) 38%, transparent); box-shadow: none; }
 .lesson-lock .session-warning .icon { color: var(--amber); }
@@ -1534,6 +1536,11 @@ button.plan-title:hover { color: var(--accent-strong); }
   .ll-choice-text { font-size: 14.5px; }
   .ll-only { display: none; }
   .lesson-summary-card, .lesson-history-card, .lesson-how-card { padding: 16px 16px; }
+}
+@media (max-width: 600px) {
+  .lesson-card-meta.is-trial, .lesson-card-meta.is-rich, .lesson-card-meta.is-spec { display: none; }
+  .lesson-card-level, .lesson-card-source, .lesson-card-meta { font-size: 11px; padding: 3px 7px; }
+  .lesson-card-top { gap: 5px; }
 }
 @media (max-width: 400px) {
   .ll-wrap { padding: 10px 10px 14px; }
@@ -1879,9 +1886,13 @@ button.plan-title:hover { color: var(--accent-strong); }
 .wb-prompt { margin: 0; font-size: .88rem; color: #4d665e; overflow-wrap: anywhere; }
 .wb-body { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr); gap: 14px; align-items: start; }
 .wb-board-col, .wb-side { min-width: 0; }
-.wb-wifi { display: flex; gap: 8px; align-items: flex-start; background: #eaf5f0; border: 1px solid #bfdccf; border-radius: 12px; padding: 10px 12px; font-size: .8rem; margin-bottom: 8px; }
-.wb-wifi div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.wb-url { display: block; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .74rem; background: #fff; border-radius: 6px; padding: 4px 6px; overflow-wrap: anywhere; white-space: normal; }
+.wb-wifi { background: #eaf5f0; border: 1px solid #bfdccf; border-radius: 12px; padding: 8px 12px; font-size: .8rem; margin-bottom: 8px; }
+.wb-wifi summary { display: flex; gap: 8px; align-items: center; cursor: pointer; font-weight: 650; list-style: none; min-height: 32px; }
+.wb-wifi summary::-webkit-details-marker { display: none; }
+.wb-wifi summary .wb-wifi-sum { margin-left: auto; font-size: .74rem; font-weight: 500; color: #4d665e; }
+.wb-wifi-body { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding-top: 6px; }
+.wb-wifi-url { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin: 0 0 8px; font-size: .74rem; color: #4d665e; }
+.wb-url { display: inline-block; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .74rem; background: #fff; border-radius: 6px; padding: 2px 6px; overflow-wrap: anywhere; white-space: normal; }
 .wb-frame { width: 100%; height: min(62vh, 620px); min-height: 360px; border: 1px solid #b9cdc5; border-radius: 12px; background: #fff; }
 .wb-side { display: flex; flex-direction: column; gap: 10px; }
 .wb-wait { margin: 0; font-size: .84rem; color: #4d665e; background: #fff; border: 1px solid #d5e2dc; border-radius: 10px; padding: 10px; }
@@ -2097,9 +2108,12 @@ sup, sub { font-size: .72em; line-height: 0; }
 /* Phones (320-390 px): 8 bottom-bar tabs must fit one row without labels touching. */
 @media (max-width: 420px) {
   .mobile-nav { padding-left: 2px; padding-right: 2px; }
-  .mobile-nav-item { font-size: clamp(7.8px, 2.45vw, 11px); letter-spacing: -0.03em; gap: 1px; padding-left: 0; padding-right: 0; }
+  .mobile-nav-item { font-size: clamp(10px, 2.65vw, 11.5px); letter-spacing: -0.02em; gap: 1px; padding-left: 0; padding-right: 0; }
   .mobile-nav-item > span:not(.mobile-badge) { display: block; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: clip; }
   .mobile-nav-item svg { width: 20px; height: 20px; }
+}
+@media (max-width: 350px) {
+  .mobile-nav-item { font-size: 9px; letter-spacing: -0.04em; }
 }
 
 /* Round 19 maths answer box and whiteboard unsure note */

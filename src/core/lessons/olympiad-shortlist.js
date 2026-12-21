@@ -24,7 +24,10 @@
     const prompt = 'Source: ' + p.sourceLabel + ' — official statement and official solution: ' + p.url +
       (p.aopsUrl ? ' — AoPS community thread: ' + p.aopsUrl : '') + '\n\n' +
       p.statement + '\n\nProof cycle: try this for 40–60% of your time before asking for any help. Write the full proof on the whiteboard. The rubric rows below are OnTask’s own, not the official mark scheme.';
-    return written(prompt, p.rubric, 3, p.model, p.model, p.reteach, p.hints[0] || 'Start by listing the definitions and one small case.');
+    var q = written(prompt, p.rubric, 3, p.model, p.model, p.reteach, p.reteach || p.hints[0] || 'Start by listing the definitions and one small case.');
+    q.requiresReasoning = true;
+    q.logicMinWords = 12;
+    return q;
   }
 
   function proofStep(p) {

@@ -122,5 +122,17 @@
     numeric(R('Q4(d) extra check') + ' [official RSC mark scheme]: What is the molar concentration of the gadopiclenol dose solution, in mol dm−3, if it contains 485.05 g dm−3 and M = 970.102 g mol−1?', 0.5000, { tolerance: 0.001, unit: 'mol dm-3', display: '0.5000 mol dm-3', why: 'Official mark scheme: concentration = 485.05/970.102 = 0.5000 mol dm⁻³.', reteach: 'Concentration in mol dm⁻³ = mass concentration ÷ molar mass.', hint: 'Divide 485.05 by 970.102.' })
   ));
 
+  /* Round 28: olympiad items are hints-only before the learner tries.
+     Do not show the official answer in the teach/example text of the same item. */
+  list.forEach(function (l) {
+    (l.steps || []).forEach(function (st) {
+      var q = st.question || {};
+      var title = String(st.title || 'UKChO Round 1').trim();
+      st.teach = 'Real UKChO 2024 Round 1 item. Official paper: ' + PAPER + ' · mark scheme: ' + MS + '. Read the question, write down what is given and what is asked, and try it before the official method is shown. Ask for a hint if you are stuck.';
+      st.example = 'Source: real UKChO 2024 Round 1 paper and RSC mark scheme. Official paper: ' + PAPER + ' · mark scheme: ' + MS + '. The official worked answer appears only after you check your answer.';
+      if (q.type === 'written') { q.requiresReasoning = true; q.logicMinWords = 3; }
+    });
+  });
+
   return list;
 });

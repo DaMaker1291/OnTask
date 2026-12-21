@@ -383,7 +383,7 @@ function todayView() {
   if (d.dueCards.length) ledeBits.push(d.dueCards.length + (d.dueCards.length === 1 ? ' card is ready for review' : ' cards are ready for review'));
   const lede = ledeBits.length ? ledeBits.join(' · ') + '.' : 'A clear page. Choose one thing and begin.';
   const head = pageHead(fmtDateLong(now), greeting(now) + ', ' + esc(name) + '.', lede,
-    d.tasks.length ? '<button type="button" class="btn btn-primary" data-action="addTask">' + icon('plus', 18) + 'Add task</button>' : '');
+    d.tasks.length ? '<button type="button" class="btn btn-secondary" data-action="addTask">' + icon('plus', 18) + 'Add task</button>' : '');
   const sh = d.startHere;
   let hero;
   if (sh) {
@@ -426,7 +426,7 @@ function todayView() {
   const upcoming = d.tasks.filter(t => t.nextRevisionAt && t.nextRevisionAt >= now && t.status === 'done').sort((a, b) => a.nextRevisionAt - b.nextRevisionAt).slice(0, 2);
   const eveningReady = now >= d.plan.eveningReview.at;
   const side = '<aside class="today-side" aria-label="Today at a glance">' +
-    (d.planner ? plannerTodayCardHtml(d.planner, d.plannerToday) : '') +
+    (d.planner ? plannerTodayCardHtml(d.planner, d.plannerToday, true) : '') +
     '<section class="card glance-card"><div class="card-head"><h2 class="section-title">This week</h2><button type="button" class="text-link" data-action="go" data-view="progress">Progress ' + icon('arrowRight', 14) + '</button></div>' +
     '<div class="stat-grid"><div class="stat"><p class="stat-label">Focused</p><p class="stat-value">' + esc(fmtMin(w.focusMinutes)) + '</p></div><div class="stat"><p class="stat-label">Cards reviewed</p><p class="stat-value">' + w.cardsReviewed + '</p></div><div class="stat"><p class="stat-label">Steps done</p><p class="stat-value">' + w.stepsDone + '</p></div><div class="stat"><p class="stat-label">Stepped in</p><p class="stat-value">' + w.leaves + '</p></div></div>' +
     '<div class="mini-bars" role="img" aria-label="Focus minutes over the last seven days">' + bars + '</div><p class="chart-caption">Today: ' + esc(fmtMin(todayStat.focusMinutes)) + ' focused' + (todayStat.leaves ? ' · OnTask stepped in ' + todayStat.leaves + (todayStat.leaves === 1 ? ' time' : ' times') : '') + '</p>' +

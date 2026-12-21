@@ -352,6 +352,8 @@
       const min = Math.round(Number(q.minPoints));
       out.minPoints = Number.isFinite(min) && min > 0 ? Math.min(min, kp.length || 1) : Math.max(1, Math.ceil((kp.length || 1) * 0.6));
       out.model = str(q.model, 3000) || (kp.length ? kp.map(function (k) { return k.label; }).join('; ') : '');
+      if (q.requiresReasoning === true) out.requiresReasoning = true;
+      if (Number(q.logicMinWords) > 0) out.logicMinWords = Math.min(100, Math.round(Number(q.logicMinWords)));
     }
     if (!out.why) out.why = out.type === 'written' ? 'Your answer covered the key points in the mark scheme.' : 'That matches the answer worked out in the lesson.';
     if (!out.reteach) out.reteach = 'Let us try that a different way. Go back to the worked example and take it one step at a time.';
@@ -420,8 +422,18 @@
     (allQs || []).forEach(function (q) { if (!q) return; var t = displayAnswer(q); if (t && !out.some(function (x) { return normAns(x) === normAns(t); })) out.push(t); });
     return out;
   }
+  var QUESTION_TAG_RE = /^(?:Fresh question on the same skill(?:\s*·\s*Final check)?\s*:\s*|New (?:final )?question \d+(?: on the point you missed)?\s*:\s*|Practice:\s*)/;
+  function cleanPromptBase(prompt) {
+    var s = String(prompt == null ? '' : prompt);
+    for (var guard = 0; guard < 12; guard++) {
+      var next = s.replace(QUESTION_TAG_RE, '');
+      if (next === s) break;
+      s = next;
+    }
+    return s;
+  }
   function choiceFrom(q, allQs, rng, prefix) {
-    var prompt = (prefix || '') + q.prompt;
+    var prompt = (prefix || '') + cleanPromptBase(q.prompt);
     if (q.type === 'choice') {
       var opts = shuffled((q.options || []).slice(), rng);
       var correctOpt = displayAnswer(q);
@@ -461,16 +473,16 @@
     else accept = (q.accept || []).slice();
     accept = accept.filter(Boolean);
     if (!accept.length) accept = [displayAnswer(q) || 'answer'];
-    return normalizeQuestion({ type: 'typed', prompt: (prefix || '') + q.prompt, accept: accept, why: q.why, reteach: q.reteach, hint: q.hint || '', hard: q.hard }, 'Practice');
+    return normalizeQuestion({ type: 'typed', prompt: (prefix || '') + cleanPromptBase(q.prompt), accept: accept, why: q.why, reteach: q.reteach, hint: q.hint || '', hard: q.hard }, 'Practice');
   }
   function typedKeyFromWritten(q, prefix) {
     var any = [];
     (q.keyPoints || []).forEach(function (k) { (k.any || []).forEach(function (a) { if (a && String(a).length <= 70 && !any.some(function (x) { return normAns(x) === normAns(a); })) any.push(String(a)); }); });
-    if (!any.length) return normalizeQuestion({ type: 'written', prompt: (prefix || 'Practice: ') + q.prompt, keyPoints: clone(q.keyPoints || []), minPoints: q.minPoints, model: q.model, why: q.why, reteach: q.reteach, hint: q.hint, hard: q.hard }, 'Practice');
-    return normalizeQuestion({ type: 'typed', prompt: (prefix || '') + 'Write one key word or phrase for: ' + q.prompt, accept: any.slice(0, 16), why: q.why || 'That is a key point in the mark scheme.', reteach: q.reteach || 'Look at the worked example and name one key term.', hint: q.hint || 'One key term is enough.', hard: q.hard }, 'Practice');
+    if (!any.length) return normalizeQuestion({ type: 'written', prompt: (prefix || 'Practice: ') + cleanPromptBase(q.prompt), keyPoints: clone(q.keyPoints || []), minPoints: q.minPoints, model: q.model, why: q.why, reteach: q.reteach, hint: q.hint, hard: q.hard }, 'Practice');
+    return normalizeQuestion({ type: 'typed', prompt: (prefix || '') + 'Write one key word or phrase for: ' + cleanPromptBase(q.prompt), accept: any.slice(0, 16), why: q.why || 'That is a key point in the mark scheme.', reteach: q.reteach || 'Look at the worked example and name one key term.', hint: q.hint || 'One key term is enough.', hard: q.hard }, 'Practice');
   }
   function rewordWritten(q, prefix) {
-    return normalizeQuestion({ type: 'written', prompt: (prefix || 'Practice: ') + q.prompt, keyPoints: clone(q.keyPoints || []), minPoints: q.minPoints, model: q.model, why: q.why, reteach: q.reteach, hint: q.hint, hard: q.hard }, 'Practice');
+    return normalizeQuestion({ type: 'written', prompt: (prefix || 'Practice: ') + cleanPromptBase(q.prompt), keyPoints: clone(q.keyPoints || []), minPoints: q.minPoints, model: q.model, why: q.why, reteach: q.reteach, hint: q.hint, hard: q.hard }, 'Practice');
   }
   function practiceQuestionFor(srcQ, allQs, rng, index) {
     var prefix = index >= (allQs || []).length ? 'Practice: ' : '';
@@ -561,9 +573,10 @@
   }
   function creditMasteryCorrect(session, key, sourceKey) {
     ensureMasteryState(session);
-    var targetKey = sourceKey || key;
-    var queued = session.masteryQueue.find(function (x) { return x && x.key === targetKey; });
+    var queued = session.masteryQueue.find(function (x) { return x && x.key === key; }) ||
+      (sourceKey ? session.masteryQueue.find(function (x) { return x && x.key === sourceKey; }) : null);
     if (queued) {
+      var targetKey = queued.key;
       queued.rights = Math.min(queued.needs || 2, (queued.rights || 0) + 1);
       if (queued.rights >= (queued.needs || 2)) {
         session.masteryQueue = session.masteryQueue.filter(function (x) { return !x || x.key !== targetKey; });
@@ -571,6 +584,7 @@
       }
       return { queued: true, charged: false, rights: queued.rights, key: targetKey };
     }
+    var targetKey = sourceKey || key;
     var creditKey = (sourceKey && session.masteryCreditedKeys.indexOf(sourceKey) >= 0) ? key : targetKey;
     if (session.masteryCreditedKeys.indexOf(creditKey) < 0) {
       session.masteryCreditedKeys.push(creditKey);
@@ -611,7 +625,7 @@
     var tag = isFinal ? 'New final question ' + ((cycle || 0) + 1) : 'New question ' + ((index || 0) + 1);
     var lead = tag + ' on the point you missed: ';
     if (srcQ.type === 'written') {
-      if (isFinal) q = normalizeQuestion({ type: 'written', prompt: lead + srcQ.prompt, keyPoints: clone(srcQ.keyPoints || []), minPoints: srcQ.minPoints, model: srcQ.model, why: srcQ.why, reteach: srcQ.reteach, hint: srcQ.hint, hard: true }, 'Extension');
+      if (isFinal) q = normalizeQuestion({ type: 'written', prompt: lead + cleanPromptBase(srcQ.prompt), keyPoints: clone(srcQ.keyPoints || []), minPoints: srcQ.minPoints, model: srcQ.model, why: srcQ.why, reteach: srcQ.reteach, hint: srcQ.hint, hard: true }, 'Extension');
       else if ((index || 0) === 0) q = rewordWritten(srcQ, lead);
       else q = typedKeyFromWritten(srcQ, lead);
     } else if (srcQ.type === 'choice') {
@@ -642,12 +656,13 @@
     for (var i = 0; i < 2; i++) {
       var source = sources[i % sources.length];
       var srcQ = source.question;
-      var srcStep = steps.find(function (st) { return st.question && st.question.prompt === srcQ.prompt; }) || steps[steps.length - 1] || { title: lesson.title, teach: 'Read the key idea again, then try a new question on the point you missed.', example: '' };
+      var cleanSrcPrompt = cleanPromptBase(srcQ.prompt);
+      var srcStep = steps.find(function (st) { return st.question && cleanPromptBase(st.question.prompt) === cleanSrcPrompt; }) || steps[steps.length - 1] || { title: lesson.title, teach: 'Read the key idea again, then try a new question on the point you missed.', example: '' };
       var nq = extensionQuestion(srcQ, allQs, rng, false, session.cycle || 0, i);
       nq.masteryKey = source.key;
       newSteps.push({
         title: 'New question on your missed point: ' + (srcStep.title || 'key idea'),
-        teach: 'You missed a question on this point. Read this again before the new question. ' + (srcStep.teach || ''),
+        teach: 'You missed a question on this point. Read this again before the new question. ' + String(srcStep.teach || '').replace(/^You missed a question on this point\. Read this again before the new question\.\s*/, '').slice(0, 1600),
         example: srcStep.example || '',
         question: nq, analogy: '', formal: '', faded: null, flow: null, exampleReveal: null, hard: false, practice: true, masteryExtra: true
       });
@@ -673,7 +688,7 @@
     } else if (q.type === 'choice') {
       out = choiceFrom(q, allQs, rng, tag + ': ');
     } else {
-      out = normalizeQuestion(Object.assign({}, clone(q), { prompt: tag + ': ' + q.prompt, hard: q.hard === true }), q.prompt);
+      out = normalizeQuestion(Object.assign({}, clone(q), { prompt: tag + ': ' + cleanPromptBase(q.prompt), hard: q.hard === true }), cleanPromptBase(q.prompt));
     }
     if (out) out.masteryKey = sourceKey;
     return out || q;
@@ -714,6 +729,9 @@
     const noPadMaths = maths && (courseMaths || fsmqCourse);
     const proofBaseCount = (Array.isArray(l.steps) ? l.steps.length : 0) + 1;
     const baseSteps = (Array.isArray(l.steps) ? l.steps : []).map(normalizeStep).filter(function (s) { return s && s.question; }).slice(0, 40);
+    if (l.track === 'imo' || l.track === 'icho' || l.track === 'bio') {
+      baseSteps.forEach(function (st) { if (st.question && st.question.type === 'written') st.question.requiresReasoning = true; });
+    }
     const baseFinal = normalizeQuestion(l.finalCheck || l.finalQuestion || (baseSteps.length ? baseSteps[baseSteps.length - 1].question : null), 'final check');
     const targetQuestions = (proofTrack || sourceOnly) ? Math.max(1, Math.min(40, proofBaseCount)) : (noPadMaths ? Math.max(1, Math.min(40, baseSteps.length + 1)) : minQuestionsFor(l));
     const expanded = baseSteps.length
@@ -1272,7 +1290,11 @@
       });
     }
     const needed = Math.max(1, q.minPoints || 1);
-    const ok = hit.length >= needed && words >= 3;
+    const logicRequired = q.requiresReasoning === true;
+    const logicCueRe = /\b(?:because|since|therefore|hence|thus|so|suppose|assume|let|then|if|contradiction|implies|means|gives|leaves|discards|discard|checks|check|halves|halved|half|eliminate|eliminates|substitute|combine|comparing|compare|case|modulo|divides|divisible|prime|square|parity|remaining|remains|only|works|fails|conclude|conclusion|balance|balanced|rules out|forces)\b|=>|→|⇒|=|≤|≥/i;
+    const reasoningPresent = !logicRequired || logicCueRe.test(answer);
+    const wordFloor = logicRequired ? Math.max(3, Math.round(Number(q.logicMinWords) || 6)) : 3;
+    const ok = hit.length >= needed && words >= wordFloor && reasoningPresent;
     const pointMarks = {};
     q.keyPoints.forEach(function (k) { pointMarks[k.label] = Number(k.marks) > 0 ? Math.round(Number(k.marks)) : 1; });
     const totalMarks = q.keyPoints.reduce(function (s, k) { return s + pointMarks[k.label]; }, 0);
@@ -1283,7 +1305,8 @@
         correct: ok, given: answer, expected: q.model, why: q.why, reteach: q.reteach, pointsHit: hit, pointsMissed: missed, pointsTotal: q.keyPoints.length, pointsNeeded: needed,
         pointMarks: pointMarks, awardedMarks: awardedMarks, totalMarks: totalMarks, teachPoints: teachPointsFor(q, missed),
         markingUnsure: doubt, markingNote: doubt ? 'Some words say you are not sure. OnTask only credits clear statements that state the idea.' : '',
-        summary: ok ? 'Correct: you included ' + hit.length + ' of ' + q.keyPoints.length + ' key points.' : 'You included ' + hit.length + ' of ' + q.keyPoints.length + ' key points. This question needs ' + needed + '. ' + (words < 3 ? 'Write a fuller sentence.' : '')
+        reasoningMissing: logicRequired && !reasoningPresent,
+        summary: ok ? 'Correct: you included ' + hit.length + ' of ' + q.keyPoints.length + ' key points.' : (logicRequired && !reasoningPresent ? 'Showing the final answer is not enough here. This question checks your reasoning: link each step with because, suppose, therefore, a calculation or a clear if-then argument.' : 'You included ' + hit.length + ' of ' + q.keyPoints.length + ' key points. This question needs ' + needed + '. ' + (words < wordFloor ? 'Write a fuller sentence or show your steps.' : ''))
       }
     };
   }

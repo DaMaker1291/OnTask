@@ -67,7 +67,7 @@
       id: 'sl-2024-n1', year: 2024, code: 'N1', proposer: 'Ghana', band: 'P1', area: 'Number theory',
       statement: 'Find all positive integers n with the following property: for all positive divisors d of n, we have that d + 1 | n or d + 1 is prime.',
       answer: 'n ∈ {1, 2, 4, 12}.',
-      hints: ['Check small n first: 1, 2, 4 and 12 all work. Why does n = 3 fail?',
+      hints: ['Test small n starting at 1. Which small odd numbers fail the condition, and what goes wrong for them?',
         'If n is odd and n > 1, take d = n. Then d + 1 = n + 1 does not divide n, so n + 1 must be prime. Now test the divisor n itself and the prime factors carefully.',
         'Show that n has no odd prime factor: if p is the smallest odd prime factor, look at d = n/p and the condition on d + 1.'],
       rubric: [
@@ -247,7 +247,7 @@
       id: 'sl-2023-a1', year: 2023, code: 'A1', proposer: 'Ukraine', band: 'P3', area: 'Algebra',
       statement: 'Professor Oak is feeding his 100 Pokémon. Each Pokémon has a bowl whose capacity is a positive real number of kilograms. These capacities are known to Professor Oak, and the total capacity of all the bowls is 100 kilograms. Professor Oak distributes 100 kilograms of food so that each Pokémon receives a non-negative integer number of kilograms of food. The dissatisfaction level of a Pokémon who received N kilograms and whose bowl has capacity C is |N − C|. Find the smallest real number D such that, regardless of the capacities, Professor Oak can distribute the food so that the total dissatisfaction is at most D.',
       answer: 'D = 50.',
-      hints: ['Try 99 bowls of capacity 0.5 and one bowl of capacity 50.5. What is the best possible total dissatisfaction?',
+      hints: ['Start with many tiny bowls and one large bowl. What is the best possible total dissatisfaction that shows the bound can be reached?',
         'Write each capacity as C_i = floor(C_i) + F_i. Give each Pokémon floor(C_i) kilograms first, then distribute the remaining 100 - sum floor(C_i) kilograms to bowls with large fractional parts.',
         'Show that rounding floors/ceilings gives total dissatisfaction at most 50, and that 99 half-filled bowls plus one 50.5 bowl forces at least 50.'],
       rubric: [
