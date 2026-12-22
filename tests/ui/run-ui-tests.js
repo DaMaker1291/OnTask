@@ -3273,6 +3273,46 @@ async function main() {
     } finally { await mApp.close(); }
   });
 
+  await test('Round 31 UI: Local AI reading badge and Settings card fit at 320 px in all 7 languages', async () => {
+    const { app: bApp, page: bPage, errors: bErrors } = await launch({ seed: true });
+    try {
+      await waitText(bPage, 'An Inspector Calls');
+      await click(bPage, '[data-action="go"][data-view="settings"]');
+      await bPage.waitForSelector('[data-local-reader-card]', { timeout: 10000 });
+      // Turn local AI on so the badge shows a live state, not the default Off label.
+      await bPage.locator('#local-read-enabled').check();
+      await click(bPage, 'form[data-form="localReaderSettings"] button[type="submit"]');
+      await waitText(bPage, 'Local reader settings saved.', 10000);
+      await resize(bApp, 320, 760);
+      for (const code of ['en', 'es', 'fr', 'de', 'ar', 'zh', 'hi']) {
+        await bPage.selectOption('#marking-language', code);
+        await bPage.waitForFunction((c) => document.documentElement.lang === c, code, { timeout: 5000 });
+        await bPage.waitForSelector('#local-reader-settings', { timeout: 5000 });
+        await bPage.waitForTimeout(180);
+        const info = await bPage.evaluate(() => {
+          const card = document.querySelector('#local-reader-settings');
+          const badge = document.querySelector('[data-local-reader-badge]');
+          const cr = card.getBoundingClientRect(), br = badge.getBoundingClientRect();
+          return {
+            dir: document.documentElement.dir, sw: document.documentElement.scrollWidth, iw: window.innerWidth,
+            cardSw: card.scrollWidth, cardCw: card.clientWidth,
+            left: cr.left, right: cr.right, bLeft: br.left, bRight: br.right,
+            bSw: badge.scrollWidth, bCw: badge.clientWidth, badgeText: badge.innerText.trim()
+          };
+        });
+        assert.equal(info.dir, code === 'ar' ? 'rtl' : 'ltr', code + ': text direction');
+        assert.ok(info.badgeText.length > 0, code + ': badge has text');
+        assert.ok(info.sw <= info.iw + 1, code + ': page scrollWidth ' + info.sw + ' > viewport ' + info.iw);
+        assert.ok(info.cardSw <= info.cardCw + 1, code + ': card scrollWidth ' + info.cardSw + ' > client ' + info.cardCw);
+        assert.ok(info.left >= -1 && info.right <= info.iw + 1, code + ': card inside viewport ' + info.left + '..' + info.right);
+        assert.ok(info.bLeft >= -1 && info.bRight <= info.iw + 1, code + ': badge inside viewport ' + info.bLeft + '..' + info.bRight);
+        assert.ok(info.bSw <= info.bCw + 1, code + ': badge text clipped ' + info.bSw + ' > ' + info.bCw);
+      }
+      await shot(bPage, '147-round31-settings-badge-hi-320');
+      assert.deepEqual(bErrors, []);
+    } finally { await bApp.close(); }
+  });
+
   const failed = results.filter(r => !r.ok);
   fs.writeFileSync(path.join(ROOT, 'out', 'ui-test-results.json'), JSON.stringify({ when: new Date().toISOString(), total: results.length, passed: results.length - failed.length, failed: failed.length, results }, null, 2));
   console.log('\n' + (results.length - failed.length) + ' passed, ' + failed.length + ' failed, ' + results.length + ' total');

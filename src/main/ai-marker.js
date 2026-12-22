@@ -10,7 +10,6 @@
  */
 const http = require('http');
 const https = require('https');
-const os = require('os');
 const AiMarking = require('../core/ai-marking');
 const LocalReader = require('../core/local-reader');
 
@@ -57,9 +56,19 @@ function status(settingsAi, env) {
   const r = resolveConfig(settingsAi, env);
   const out = AiMarking.safeStatus(r.config, r.envConfigured);
   try {
-    out.localReader = LocalReader.status(settingsAi, { freeBytes: os.freemem(), totalBytes: os.totalmem() });
+    // Same memory measure as the Check button: no os.freemem() override, so
+    // memorySnapshot uses availableFreeBytes() (vm_stat reusable memory on macOS).
+    out.localReader = LocalReader.status(settingsAi);
   } catch (e) {
-    out.localReader = LocalReader.status(settingsAi, { freeBytes: 0, totalBytes: 0 });
+    try {
+      out.localReader = LocalReader.status(settingsAi, { freeBytes: 0, totalBytes: 0 });
+    } catch (e2) {
+      out.localReader = {
+        enabled: !!(settingsAi && settingsAi.localRead), available: false, busy: false,
+        state: 'error', badge: 'Local AI on · status unavailable',
+        reason: 'The local reader status could not be checked. OnTask uses the existing offline reader.'
+      };
+    }
   }
   return out;
 }

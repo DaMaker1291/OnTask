@@ -32,6 +32,7 @@ const BIG_MODEL_RE = /(?:^|[^0-9])(?:7|8|9|1[0-9]|2[0-9]|3[0-9]|[4-9]0)b(?:[^a-z
 
 let busy = false;
 let lastProbe = { checkedAt: 0, ollama: false, llama: false, models: [], error: '' };
+let memoryForTests = null;
 
 function modelById(id) {
   return MODELS.find(function (m) { return m.id === id; }) || null;
@@ -74,22 +75,32 @@ function normalizeConfig(input) {
     llamaUrl: cleanUrl(x.localLlamaUrl, DEFAULT_LLAMA_URL)
   };
 }
-function availableFreeBytes() {
+function vmStatFreeBytes(text) {
+  const pageMatch = /page size of (\d+) bytes/i.exec(String(text || ''));
+  const pageSize = pageMatch ? Number(pageMatch[1]) : 16384;
+  const grab = function (name) {
+    const m = new RegExp(name + '\\s*:\\s*(\\d+)', 'i').exec(String(text || ''));
+    return m ? Number(m[1]) : 0;
+  };
+  const pages = grab('Pages free') + grab('Pages inactive') + grab('Pages speculative') + grab('Pages purgeable');
+  return pages > 0 && pageSize > 0 ? pages * pageSize : 0;
+}
+function availableFreeBytes(opts) {
   // macOS reports only truly free pages through os.freemem(); most reusable memory
   // sits in inactive/speculative pages. Use vm_stat so the free-memory guard is
   // realistic on an 8 GB M1 Mac, while still stopping when memory is really low.
-  if (process.platform === 'darwin') {
+  const o = opts || {};
+  const platform = o.platform || process.platform;
+  if (platform === 'darwin') {
     try {
-      const out = execFileSync('/usr/bin/vm_stat', { encoding: 'utf8', timeout: 300 });
-      const pageMatch = /page size of (\d+) bytes/i.exec(out);
-      const pageSize = pageMatch ? Number(pageMatch[1]) : 16384;
-      const grab = function (name) {
-        const m = new RegExp(name + '\\s*:\\s*(\\d+)', 'i').exec(out);
-        return m ? Number(m[1]) : 0;
-      };
-      const pages = grab('Pages free') + grab('Pages inactive') + grab('Pages speculative') + grab('Pages purgeable');
-      if (pages > 0 && pageSize > 0) return pages * pageSize;
+      const out = typeof o.vmStat === 'string' ? o.vmStat : execFileSync('/usr/bin/vm_stat', { encoding: 'utf8', timeout: 300 });
+      const bytes = vmStatFreeBytes(out);
+      if (bytes > 0) return bytes;
     } catch (e) {}
+  }
+  if (typeof o.freemem === 'number' && Number.isFinite(o.freemem)) return o.freemem;
+  if (typeof memoryForTests === 'function') {
+    try { const v = memoryForTests(o); if (typeof v === 'number' && Number.isFinite(v)) return v; } catch (e) {}
   }
   return os.freemem();
 }
@@ -99,7 +110,7 @@ function memorySnapshot(opts) {
   if (typeof o.memory === 'function') {
     try { const m = o.memory() || {}; if (m.freeBytes != null) freeBytes = m.freeBytes; if (m.totalBytes != null) totalBytes = m.totalBytes; } catch (e) {}
   }
-  if (freeBytes == null) freeBytes = availableFreeBytes();
+  if (freeBytes == null) freeBytes = availableFreeBytes(o);
   if (totalBytes == null) totalBytes = os.totalmem();
   return { freeMb: Math.max(0, Math.round(Number(freeBytes) / 1048576)), totalMb: Math.max(0, Math.round(Number(totalBytes) / 1048576)) };
 }
@@ -145,29 +156,47 @@ function status(settingsAi, opts) {
   const memoryOk = mem.freeMb >= requiredFreeMb;
   const installed = backend !== 'ollama' || modelPresent(probe, cfg);
   let reason = '';
+  let badge = 'Off · existing reader';
+  let state = 'off';
   let available = false;
   if (!cfg.enabled) {
+    state = 'off';
+    badge = 'Off · existing reader';
     reason = 'Local AI reading and marking is off. OnTask uses the existing offline reader or built-in rules.';
   } else if (cfg.rejectedModel) {
+    state = 'model-too-big';
+    badge = 'Local AI on · model too big';
     reason = 'That model is too big for this Mac. OnTask only allows Qwen3.5 2B, Qwen3.5 4B or Llama 3.2 3B. Using the existing reader.';
   } else if (!memoryOk) {
+    state = 'low-memory';
+    badge = 'Local AI on · low memory: ' + mem.freeMb + ' MB free, needs ' + requiredFreeMb + ' MB';
     reason = 'Low memory: ' + mem.freeMb + ' MB free, but ' + cfg.model.label + ' needs about ' + requiredFreeMb + ' MB. Using the existing reader.';
   } else if (backend === 'bundled') {
+    state = 'ollama-off';
+    badge = 'Local AI on · Ollama off';
     reason = 'Ollama and llama.cpp were not found. OnTask uses the existing offline reader.';
   } else if (!installed) {
+    state = 'model-missing';
+    badge = 'Local AI on · model missing: ' + cfg.model.ollamaTag;
     reason = 'The model ' + cfg.model.label + ' is not installed in Ollama. In a terminal run: ollama pull ' + cfg.model.ollamaTag + '. Until then OnTask uses the existing offline reader.';
   } else {
+    state = 'ready';
     available = true;
+    badge = 'Local AI on · ' + cfg.model.label;
     reason = 'Local AI reading and marking is on: ' + cfg.model.label + ' via ' + backendLabel(backend, cfg) + ' is ready. It reads and marks each point against the mark scheme; the app calculates the final score from the mark-scheme points.';
   }
-  if (o.busy != null ? o.busy : busy) reason = 'The local AI reader is already reading one answer. A second request is dropped back to the existing reader, not stacked.';
+  if (o.busy != null ? o.busy : busy) {
+    state = 'busy';
+    badge = 'Local AI on · busy';
+    reason = 'The local AI reader is already reading one answer. A second request is dropped back to the existing reader, not stacked.';
+  }
   return {
     enabled: cfg.enabled, available: available, busy: o.busy != null ? !!o.busy : busy,
     model: cfg.model.id, modelLabel: cfg.model.label, modelMb: cfg.model.approxMb, requiredFreeMb: requiredFreeMb,
     context: cfg.context, backend: backend, backendLabel: backendLabel(backend, cfg),
     freeMb: mem.freeMb, totalMb: mem.totalMb, memoryOk: memoryOk, installed: installed,
     rejectedModel: cfg.rejectedModel, requestedModel: cfg.requestedModel,
-    reason: reason, smallModelNote: SMALL_MODEL_NOTE, note: SMALL_MODEL_NOTE,
+    state: state, badge: badge, reason: reason, smallModelNote: SMALL_MODEL_NOTE, note: SMALL_MODEL_NOTE,
     models: MODELS.map(function (m) { return { id: m.id, label: m.label, approxMb: m.approxMb, recommended: !!m.recommended, optIn: !!m.optIn }; })
   };
 }
@@ -217,7 +246,11 @@ async function probe(opts) {
 function getProbe() { return Object.assign({}, lastProbe, { models: (lastProbe.models || []).slice() }); }
 function _resetForTests() {
   busy = false;
+  memoryForTests = null;
   lastProbe = { checkedAt: 0, ollama: false, llama: false, models: [], error: '' };
+}
+function _setMemoryForTests(fn) {
+  memoryForTests = typeof fn === 'function' ? fn : null;
 }
 
 function buildReadPrompt(input, typed) {
@@ -477,5 +510,5 @@ module.exports = {
   normalizeConfig: normalizeConfig, clampContext: clampContext, getModel: getModel, isAllowedModel: isAllowedModel,
   memorySnapshot: memorySnapshot, selectBackend: selectBackend, modelPresent: modelPresent,
   status: status, probe: probe, getProbe: getProbe, read: read, readTyped: readTyped, mark: mark, testConnection: testConnection,
-  buildReadPrompt: buildReadPrompt, parseReadReply: parseReadReply, fallback: fallback, _resetForTests: _resetForTests
+  buildReadPrompt: buildReadPrompt, parseReadReply: parseReadReply, fallback: fallback, _resetForTests: _resetForTests, _setMemoryForTests: _setMemoryForTests
 };

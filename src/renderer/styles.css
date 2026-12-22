@@ -2168,3 +2168,8 @@ html[data-theme="dark"] .ll-marker.is-local-ai { background: rgba(61, 175, 148, 
   .ll-marker, .wb-marker, .pp-marker, .mock-marker { font-size: 13px; line-height: 1.45; }
 }
 [dir="rtl"] .ll-points li, [dir="rtl"] .wb-points li { text-align: right; }
+
+/* Round 31: the local reader badge shows the same reason as the Check button and wraps at 320 px. */
+.local-reader-card .card-head > div { min-width: 0; }
+.local-reader-card [data-local-reader-badge] { white-space: normal; height: auto; min-height: 24px; padding: 3px 10px; border-radius: 12px; overflow-wrap: anywhere; max-width: 100%; text-align: start; line-height: 1.35; }
+[dir="rtl"] .local-reader-card [data-local-reader-badge] { text-align: right; }
