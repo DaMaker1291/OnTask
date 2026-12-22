@@ -776,6 +776,10 @@ function whiteboardOcrBlockHtml(wb) {
   if (!o || o.status === 'reading') {
     const stR = aiMarkerStatus();
     const loc = localReaderStatus();
+    const pr = (o && o.progress) || {};
+    const secs = Math.max(0, Math.round((Number(pr.elapsedMs) || 0) / 1000));
+    const chars = Number(pr.chars) || 0;
+    const still = pr.phase === 'streaming' || chars > 0 || secs >= 10;
     let readMsg;
     if (loc && loc.enabled) {
       readMsg = loc.available
@@ -784,7 +788,13 @@ function whiteboardOcrBlockHtml(wb) {
     } else {
       readMsg = stR && stR.configured ? 'The AI handwriting reader is reading your ink and your answer.' : 'No AI reader is set up, so the offline reader is reading your ink on this Mac. No internet is used. Add a local AI reader or an AI reader in Settings for handwriting in every subject.';
     }
-    return '<div class="wb-ocr wb-ocr-reading" data-wb-ocr-status="reading" role="status"><p class="eyebrow">' + icon('book', 14) + ' Reading handwriting…</p><p>' + readMsg + '</p></div>';
+    const stillLine = still
+      ? '<p class="wb-ocr-still" data-wb-ocr-still-note>' + (chars > 0
+        ? 'The small model is still reading (' + chars + ' characters after ' + secs + ' s). It is making progress, so OnTask keeps waiting.'
+        : 'Still reading: the small model is slow on this Mac (' + secs + ' s so far). It is still working, not frozen, so OnTask keeps waiting.') + '</p>'
+      : '';
+    const head = still ? 'Still reading handwriting…' : 'Reading handwriting…';
+    return '<div class="wb-ocr wb-ocr-reading' + (still ? ' is-still-reading' : '') + '" data-wb-ocr-status="reading"' + (still ? ' data-wb-ocr-still="true"' : '') + ' role="status"><p class="eyebrow">' + icon('book', 14) + ' ' + head + '</p><p>' + readMsg + '</p>' + stillLine + '</div>';
   }
   if (o.status === 'unsure') {
     return '<div class="wb-ocr wb-ocr-unsure" data-wb-ocr-status="unsure" role="status"><p class="eyebrow">' + icon('rotate', 14) + ' Could not read your handwriting with confidence</p><p>' + esc(o.reason || 'I am not sure I read all of your marks correctly. Please write it again clearly, or type the answer in the box.') + '</p><p class="form-hint">OnTask will not guess a mark. Write it again more clearly on the whiteboard, or type the answer below. Reader: ' + esc(o.engine || 'handwriting reader') + (o.fallbackNote ? '. ' + esc(o.fallbackNote) : '') + '.</p></div>';
@@ -803,7 +813,7 @@ function whiteboardOcrBlockHtml(wb) {
     '<p class="form-hint">Reader: ' + esc(o.engine || (localRead ? 'local AI' : 'tesseract.js offline')) + ' · confidence ' + Math.round(Number(o.confidence) || 0) + '%. ' + (localRead ? 'Read by the local AI model from the image. It only transcribes and explains; the mark still comes from the mark scheme. Check every word, number and symbol in the box below and fix any misread words before marking.' : (aiRead ? 'Read by AI from the image. Check every word, number and symbol in the box below and fix any misread words before marking.' : 'Handwriting can be misread: check every word and number in the box below and fix any misread words before marking.')) + '</p>' +
     (o.explanation ? '<p class="wb-ocr-explain" data-wb-ocr-explain>' + esc(o.explanation) + '</p>' : '') +
     (o.confidenceNote ? '<p class="wb-ocr-fallback" data-wb-confidence-note role="note">' + esc(o.confidenceNote) + '</p>' : '') +
-    (o.fallbackNote ? '<p class="wb-ocr-fallback" data-wb-ocr-fallback role="note">' + esc(o.fallbackNote) + '</p>' : '') +
+    (o.localSlow ? '<p class="wb-ocr-fallback wb-ocr-slow" data-wb-ocr-slow role="note">' + esc(o.fallbackNote || 'The small model was slow, so OnTask read your handwriting roughly with the offline Tesseract reader. Check the recognised text and fix any misread words before marking.') + '</p>' : (o.fallbackNote ? '<p class="wb-ocr-fallback" data-wb-ocr-fallback role="note">' + esc(o.fallbackNote) + '</p>' : '')) +
     (o.localFallback ? '<p class="wb-ocr-fallback" data-local-reader-unavailable role="note">Local AI reader not available. OnTask used its existing offline reader.</p>' : '') + '</div>';
 }
 function whiteboardDynamicHtml() {
@@ -871,25 +881,41 @@ function whiteboardFreebuffHtml() {
 }
 function runWhiteboardOcr(wb, ink) {
   const seq = ++whiteboardOcrSeq;
-  wb.ocr = { status: 'reading' };
+  wb.ocr = { status: 'reading', progress: { phase: 'waiting', elapsedMs: 0, chars: 0 } };
   renderWhiteboardDynamic();
+  let offProgress = null;
+  if (typeof api !== 'undefined' && api && typeof api.onWhiteboardReadProgress === 'function') {
+    offProgress = api.onWhiteboardReadProgress((p) => {
+      const cur = UI.whiteboard;
+      if (!cur || !cur.open || cur !== wb || seq !== whiteboardOcrSeq) return;
+      if (!cur.ocr || cur.ocr.status !== 'reading') return;
+      cur.ocr = Object.assign({}, cur.ocr, { progress: p || {} });
+      renderWhiteboardDynamic();
+    });
+  }
+  const stopProgress = function () { if (offProgress) { try { offProgress(); } catch (e) {} offProgress = null; } };
+  wb.stopReadProgress = stopProgress;
   api.readWhiteboard(ink.image, { strokes: ink.strokeData || ink.strokesData || [], maths: !!wb.maths }).then((res) => {
+    stopProgress();
+    if (wb.stopReadProgress === stopProgress) wb.stopReadProgress = null;
     const cur = UI.whiteboard;
     if (!cur || !cur.open || cur !== wb || seq !== whiteboardOcrSeq) return;
     if (res && res.ok && res.text) {
-      cur.ocr = { status: 'done', text: String(res.text || ''), confidence: Number(res.confidence) || 0, engine: res.engine || '', engineKind: res.engineKind || '', readBy: res.readBy || '', ms: Number(res.ms) || 0, fallbackNote: res.fallbackNote || '', explanation: res.explanation || '', confidenceNote: res.confidenceNote || '', localFallback: !!res.localFallback, label: res.label || '' };
+      cur.ocr = { status: 'done', text: String(res.text || ''), confidence: Number(res.confidence) || 0, engine: res.engine || '', engineKind: res.engineKind || '', readBy: res.readBy || '', ms: Number(res.ms) || 0, fallbackNote: res.fallbackNote || '', explanation: res.explanation || '', confidenceNote: res.confidenceNote || '', localFallback: !!res.localFallback, localSlow: !!res.localSlow, label: res.label || '' };
       cur.typed = cur.ocr.text;
       cur.ocrEdited = false;
     } else if (res && res.unsure) {
       cur.ocr = { status: 'unsure', reason: res.reason || res.error || 'I am not sure I read all of your marks. Please write it again clearly, or type the answer in the box.', engine: res.engine || '', confidence: Number(res.confidence) || 0, engineKind: res.engineKind || '', fallbackNote: res.fallbackNote || '' };
       cur.typed = '';
     } else {
-      cur.ocr = { status: 'error', error: (res && (res.error || res.reason || res.gap)) || 'The handwriting reader could not read this image.', fallbackNote: (res && res.fallbackNote) || '', localFallback: !!(res && res.localFallback) };
+      cur.ocr = { status: 'error', error: (res && (res.error || res.reason || res.gap)) || 'The handwriting reader could not read this image.', fallbackNote: (res && res.fallbackNote) || '', localFallback: !!(res && res.localFallback), localSlow: !!(res && res.localSlow) };
       cur.typed = '';
     }
     renderWhiteboardDynamic();
     const ta = document.getElementById('wb-typed'); if (ta) { try { ta.focus(); } catch (e) {} }
   }).catch((e) => {
+    stopProgress();
+    if (wb.stopReadProgress === stopProgress) wb.stopReadProgress = null;
     const cur = UI.whiteboard;
     if (!cur || cur !== wb || seq !== whiteboardOcrSeq) return;
     cur.ocr = { status: 'error', error: errText(e) || 'The handwriting reader could not read this image.' };
@@ -1447,8 +1473,9 @@ const actions = {
       if (typeInstead) setTimeout(() => { const ta = document.getElementById('wb-typed'); if (ta) { try { ta.focus(); } catch (e) {} } }, 80);
     } catch (e) { if (btn) busyButton(btn, false); toast(errText(e), 'error'); }
   },
-  whiteboardClose() { whiteboardOcrSeq++; UI.whiteboard = null; refreshWhiteboard(); },
+  whiteboardClose() { if (UI.whiteboard && UI.whiteboard.stopReadProgress) { try { UI.whiteboard.stopReadProgress(); } catch (e) {} } whiteboardOcrSeq++; UI.whiteboard = null; refreshWhiteboard(); },
   whiteboardRetry() {
+    if (UI.whiteboard && UI.whiteboard.stopReadProgress) { try { UI.whiteboard.stopReadProgress(); } catch (e) {} }
     whiteboardOcrSeq++; UI.whiteboard = null; refreshWhiteboard();
     setTimeout(() => { const el = document.getElementById('lesson-answer') || document.getElementById('mock-answer') || document.querySelector('[data-action="whiteboardOpen"]'); if (el) { try { el.focus(); } catch (e) {} } }, 80);
   },

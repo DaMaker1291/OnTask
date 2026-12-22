@@ -207,7 +207,7 @@ test('Round 27 local reader uses Ollama default, limits context, explains only a
   const chat = fake.calls.find(function (c) { return c.url.endsWith('/api/chat'); });
   assert.ok(chat, 'called Ollama chat');
   assert.equal(chat.body.model, 'qwen3.5:2b');
-  assert.equal(chat.body.stream, false);
+  assert.equal(chat.body.stream, true, 'reading streams tokens so the wait can adapt to progress on a slow Mac');
   assert.equal(chat.body.keep_alive, 0);
   assert.ok(chat.body.options.num_ctx >= 2048 && chat.body.options.num_ctx <= 4096, 'context clamped to 2048-4096');
   assert.equal(chat.body.options.num_ctx, 4096);

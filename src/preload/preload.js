@@ -39,6 +39,11 @@ api.onWhiteboard = (cb) => {
   ipcRenderer.on('ontask:whiteboard', listener);
   return () => ipcRenderer.removeListener('ontask:whiteboard', listener);
 };
+api.onWhiteboardReadProgress = (cb) => {
+  const listener = (_event, payload) => { try { cb(payload); } catch (e) { console.error(e); } };
+  ipcRenderer.on('ontask:whiteboard-read-progress', listener);
+  return () => ipcRenderer.removeListener('ontask:whiteboard-read-progress', listener);
+};
 api.whiteboardInfo = async () => {
   const res = await ipcRenderer.invoke('ontask:call', 'whiteboardInfo', []);
   if (!res || !res.ok) throw new Error((res && res.error) || 'The whiteboard is not ready.');

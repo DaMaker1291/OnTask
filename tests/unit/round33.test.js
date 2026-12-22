@@ -190,20 +190,20 @@ test('Round 33 point 3: availability badge uses the same reusable-memory rule as
     'Mach Virtual Memory Statistics: (page size of 16384 bytes)',
     'Pages free:                                1000.',
     'Pages active:                            120000.',
-    'Pages inactive:                           60000.',
+    'Pages inactive:                          200000.',
     'Pages speculative:                        20000.',
     'Pages throttled:                              0.',
     'Pages wired down:                         30000.',
     'Pages purgeable:                           5000.'
   ].join('\n');
-  // Reusable = free + inactive + speculative + purgeable = 86000 pages = 1344 MB; os.freemem is only 189 MB.
-  const reusableBytes = (1000 + 60000 + 20000 + 5000) * 16384;
+  // Reusable = free + inactive + speculative + purgeable = 226000 pages = 3531 MB; os.freemem is only 189 MB.
+  const reusableBytes = (1000 + 200000 + 20000 + 5000) * 16384;
   const st = LocalReader.status(CFG, { platform: 'darwin', freemem: 189 * 1048576, vmStat: vmStat, totalBytes: 8 * GB, probe: PROBE });
-  assert.equal(st.freeMb, 1344, 'status uses reusable memory, not 189 MB');
-  assert.equal(st.available, true);
+  assert.equal(st.freeMb, 3531, 'status uses reusable memory, not 189 MB');
+  assert.equal(st.available, true, 'enough reusable memory for qwen3.5:2b to load');
   const normCfg = LocalReader.normalizeConfig(CFG);
   const gate = LocalReader.memoryGate(normCfg, { platform: 'darwin', freemem: 189 * 1048576, vmStat: vmStat, totalBytes: 8 * GB });
-  assert.equal(gate.ok, true, 'memory gate accepts the same 1344 MB reusable memory');
+  assert.equal(gate.ok, true, 'memory gate accepts the same 3531 MB reusable memory');
   assert.equal(gate.requiredFreeMb, LocalReader.requiredFreeMbFor(normCfg));
 
   // Badge and button/check agree in the running service under the same memory fixture.

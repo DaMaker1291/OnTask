@@ -278,6 +278,11 @@ function registerIpc() {
         let aiFail = null;
         let localFail = null;
         const localStatus = status.localReader || LocalReader.status(settingsAi);
+        const sendReadProgress = function (p) {
+          if (win && !win.isDestroyed()) {
+            try { win.webContents.send('ontask:whiteboard-read-progress', p); } catch (e) {}
+          }
+        };
         if (localStatus && localStatus.enabled) {
           const lr = await LocalReader.read({
             image: payload.image,
@@ -286,7 +291,7 @@ function registerIpc() {
             title: activeMeta ? activeMeta.title : '',
             prompt: activeMeta ? activeMeta.prompt : '',
             strokeSummary: Array.isArray(payload.strokes) ? (payload.strokes.length + ' pen strokes') : ''
-          }, { settingsAi: settingsAi });
+          }, { settingsAi: settingsAi, onProgress: sendReadProgress });
           if (lr && lr.ok && !lr.unsure) return { ok: true, value: lr };
           if (lr && lr.ok && lr.unsure) {
             // The local model was not sure. Still offer existing reader rather than guessing a mark from ink.
@@ -317,7 +322,9 @@ function registerIpc() {
           result.localConfigured = true;
           result.localFallback = true;
           result.localReaderLabel = 'Local AI reader not available';
-          result.fallbackNote = 'Local AI reading did not run (' + (localFail.reason || 'it was not available') + '). OnTask used the existing offline handwriting reader instead.';
+          result.localSlow = !!(localFail.slowModel || localFail.skipped === 'timeout');
+          result.localReason = localFail.reason || '';
+          result.fallbackNote = LocalReader.fallbackNoteFor(localFail);
         }
         if (aiFail && status.configured) {
           result.aiConfigured = true;

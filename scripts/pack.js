@@ -104,6 +104,14 @@ function openOnMacText(arch, signed) {
   ].join('\n');
 }
 
+const MAC_EXTEND_INFO = {
+  CFBundleDisplayName: 'OnTask',
+  NSHumanReadableCopyright: 'OnTask for Shaurjesh. Local only. No sound.',
+  LSMinimumSystemVersion: '11.0',
+  NSHighResolutionCapable: true,
+  NSLocalNetworkUsageDescription: 'OnTask runs a local whiteboard page on your Wi-Fi so your Surface pen can write answers to this Mac. OnTask only uses your local network for this page.'
+};
+
 async function build(target) {
   const platform = target === 'mac' ? 'darwin' : 'linux';
   const arches = target === 'mac' ? ['arm64', 'x64'] : ['x64'];
@@ -117,12 +125,7 @@ async function build(target) {
       electronVersion: ELECTRON_VERSION, overwrite: true, asar: { unpackDir: 'vendor/ocr' }, prune: false, quiet: true,
       icon: platform === 'darwin' ? path.join(ROOT, 'assets', 'icon.icns') : path.join(ROOT, 'assets', 'icon.png'),
       appBundleId: 'com.ontask.app', appCategoryType: 'public.app-category.education',
-      extendInfo: {
-        CFBundleDisplayName: 'OnTask',
-        NSHumanReadableCopyright: 'OnTask for Shaurjesh. Local only. No sound.',
-        LSMinimumSystemVersion: '11.0',
-        NSHighResolutionCapable: true
-      },
+      extendInfo: MAC_EXTEND_INFO,
       ignore: IGNORE
     });
     const appPath = appPaths[0];
@@ -165,4 +168,4 @@ if (require.main === module) {
   const target = process.argv[2] || (process.platform === 'darwin' ? 'mac' : 'linux');
   build(target).catch((err) => { console.error('[pack] failed:', err); process.exit(1); });
 }
-module.exports = { build };
+module.exports = { build, MAC_EXTEND_INFO };

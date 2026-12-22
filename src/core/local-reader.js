@@ -15,11 +15,19 @@ const { execFileSync } = require('child_process');
 const AiMarking = require('./ai-marking');
 const LocalRubric = require('./local-rubric');
 const MARK_TIMEOUT_MS = 45000;
+// Reading handwriting waits while the local model makes progress. There is no
+// fixed 120 s cap: the idle timer resets on each streamed token, and a real
+// upper bound stops a stuck model from hanging forever.
+const READ_IDLE_TIMEOUT_MS = 180000;
+const READ_MAX_MS = 20 * 60 * 1000;
+const READ_PROGRESS_MS = 5000;
 
 const MODELS = [
-  { id: 'qwen3.5-2b-q4', label: 'Qwen3.5 2B Q4', ollamaTag: 'qwen3.5:2b', approxMb: 1200, recommended: true },
-  { id: 'qwen3.5-4b-q4', label: 'Qwen3.5 4B Q4 (opt-in, bigger)', ollamaTag: 'qwen3.5:4b', approxMb: 2800, optIn: true },
-  { id: 'llama3.2-3b-q4', label: 'Llama 3.2 3B Q4 (opt-in, bigger)', ollamaTag: 'llama3.2:3b', approxMb: 2100, optIn: true }
+  // approxMb is the download size; requiredFreeMb includes enough headroom to
+  // load the model into reusable memory (qwen3.5:2b needs about 3.2 GB).
+  { id: 'qwen3.5-2b-q4', label: 'Qwen3.5 2B Q4', ollamaTag: 'qwen3.5:2b', approxMb: 1200, requiredFreeMb: 3200, recommended: true },
+  { id: 'qwen3.5-4b-q4', label: 'Qwen3.5 4B Q4 (opt-in, bigger)', ollamaTag: 'qwen3.5:4b', approxMb: 2800, requiredFreeMb: 4800, optIn: true },
+  { id: 'llama3.2-3b-q4', label: 'Llama 3.2 3B Q4 (opt-in, bigger)', ollamaTag: 'llama3.2:3b', approxMb: 2100, requiredFreeMb: 4100, optIn: true }
 ];
 const DEFAULT_MODEL_ID = 'qwen3.5-2b-q4';
 const CONTEXT_MIN = 2048;
@@ -118,7 +126,9 @@ function memorySnapshot(opts) {
   return { freeMb: Math.max(0, Math.round(Number(freeBytes) / 1048576)), totalMb: Math.max(0, Math.round(Number(totalBytes) / 1048576)) };
 }
 function requiredFreeMbFor(cfg) {
-  return Math.max(600, cfg.model.approxMb);
+  const model = cfg && cfg.model ? cfg.model : MODELS[0];
+  if (model.requiredFreeMb != null) return Math.max(600, Number(model.requiredFreeMb));
+  return Math.max(600, Number(model.approxMb || 0) + 2000);
 }
 /* One memory rule for the badge, the Check button, reading and marking: the same
  * reusable-memory measure (vm_stat on macOS) and the same required amount. */
@@ -150,14 +160,21 @@ function modelPresent(probe, cfg) {
     return name === tag || name === tag + ':latest' || name.indexOf(tag) === 0;
   });
 }
-function fallback(skipped, reason, cfg) {
-  return {
+function fallback(skipped, reason, cfg, extra) {
+  return Object.assign({
     ok: false, skipped: skipped, localRead: false, engineKind: 'local-ai-unavailable',
     label: 'Local AI reader not available',
     reason: reason,
     fallbackNote: reason + ' OnTask used the existing offline reader instead.',
     model: cfg ? cfg.model.id : '', modelLabel: cfg ? cfg.model.label : ''
-  };
+  }, extra || {});
+}
+/* Plain on-screen note when the local model was slow and Tesseract read the ink. */
+function fallbackNoteFor(localFail) {
+  if (localFail && (localFail.slowModel || localFail.skipped === 'timeout')) {
+    return 'The small model was slow, so OnTask read your handwriting roughly with the offline Tesseract reader. Check the recognised text and fix any misread words before marking.';
+  }
+  return 'Local AI reading did not run (' + ((localFail && localFail.reason) || 'it was not available') + '). OnTask used the existing offline handwriting reader instead.';
 }
 function status(settingsAi, opts) {
   const o = opts || {};
@@ -182,9 +199,10 @@ function status(settingsAi, opts) {
     badge = 'Local AI on · model too big';
     reason = 'That model is too big for this Mac. OnTask only allows Qwen3.5 2B, Qwen3.5 4B or Llama 3.2 3B. Using the existing reader.';
   } else if (!memoryOk) {
+    const shortMb = Math.max(0, requiredFreeMb - mem.freeMb);
     state = 'low-memory';
     badge = 'Local AI on · low memory: ' + mem.freeMb + ' MB free, needs ' + requiredFreeMb + ' MB';
-    reason = 'Low memory: ' + mem.freeMb + ' MB free, but ' + cfg.model.label + ' needs about ' + requiredFreeMb + ' MB. Using the existing reader.';
+    reason = 'Low memory: ' + mem.freeMb + ' MB free, but ' + cfg.model.label + ' needs ' + requiredFreeMb + ' MB free to load. Free up about ' + shortMb + ' MB. Until then OnTask uses the existing offline reader.';
   } else if (backend === 'bundled') {
     state = 'ollama-off';
     badge = 'Local AI on · Ollama off';
@@ -211,7 +229,7 @@ function status(settingsAi, opts) {
     freeMb: mem.freeMb, totalMb: mem.totalMb, memoryOk: memoryOk, installed: installed,
     rejectedModel: cfg.rejectedModel, requestedModel: cfg.requestedModel,
     state: state, badge: badge, reason: reason, smallModelNote: SMALL_MODEL_NOTE, note: SMALL_MODEL_NOTE,
-    models: MODELS.map(function (m) { return { id: m.id, label: m.label, approxMb: m.approxMb, recommended: !!m.recommended, optIn: !!m.optIn }; })
+    models: MODELS.map(function (m) { return { id: m.id, label: m.label, approxMb: m.approxMb, requiredFreeMb: m.requiredFreeMb, recommended: !!m.recommended, optIn: !!m.optIn }; })
   };
 }
 
@@ -328,6 +346,123 @@ async function ollamaChat(cfg, prompt, imageData, ctx, opts) {
   }
   return parseOllamaText(res);
 }
+function positiveMs(value, fallbackMs) {
+  const n = Number(value);
+  return Number.isFinite(n) && n > 0 ? n : fallbackMs;
+}
+function slowModelError(kind, idleMs, maxMs, startedAt) {
+  const e = new Error(kind === 'max' ? 'The small model took too long.' : 'The small model stopped making progress.');
+  e.code = 'timeout';
+  e.slowModel = true;
+  e.slowKind = kind;
+  e.idleMs = idleMs;
+  e.maxMs = maxMs;
+  e.elapsedMs = Date.now() - startedAt;
+  return e;
+}
+/* Stream tokens from Ollama while reading. The wait adapts to the machine: every
+ * token resets the idle timer, and the absolute upper bound still stops a hang.
+ * Works with a normal fetch Response (web stream) and with simple test fakes. */
+async function ollamaReadChat(cfg, prompt, imageData, ctx, opts) {
+  const o = opts || {};
+  const idleMs = positiveMs(o.idleTimeoutMs, READ_IDLE_TIMEOUT_MS);
+  const maxMs = positiveMs(o.maxReadMs, READ_MAX_MS);
+  const startedAt = Date.now();
+  const onProgress = typeof o.onProgress === 'function' ? o.onProgress : null;
+  const body = {
+    model: cfg.model.ollamaTag, stream: true, format: 'json', keep_alive: 0,
+    options: { temperature: 0, num_ctx: ctx },
+    messages: [{ role: 'system', content: prompt.system }, { role: 'user', content: prompt.user }]
+  };
+  if (o.maxTokens) body.options.num_predict = Math.max(32, Number(o.maxTokens) || 400);
+  if (imageData) body.messages[1].images = [imageData];
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  let failSlow = null;
+  const slowPromise = new Promise(function (_, reject) { failSlow = reject; });
+  let idleTimer = null;
+  let maxTimer = null;
+  function abortSlow(kind) {
+    const err = slowModelError(kind, idleMs, maxMs, startedAt);
+    try { if (controller) controller.abort(); } catch (e) {}
+    try { failSlow(err); } catch (e) {}
+  }
+  function armIdle() {
+    if (idleTimer) clearTimeout(idleTimer);
+    idleTimer = setTimeout(function () { abortSlow('idle'); }, idleMs);
+    if (idleTimer.unref) idleTimer.unref();
+  }
+  maxTimer = setTimeout(function () { abortSlow('max'); }, maxMs);
+  if (maxTimer.unref) maxTimer.unref();
+  armIdle();
+  let content = '';
+  function noteProgress() {
+    armIdle();
+    if (onProgress) {
+      try { onProgress({ phase: 'streaming', elapsedMs: Date.now() - startedAt, chars: content.length, idleTimeoutMs: idleMs, maxReadMs: maxMs }); } catch (e) {}
+    }
+  }
+  function handleObject(j) {
+    if (j && j.error) throw new Error(String(j.error));
+    if (!j) return;
+    const piece = (j.message && j.message.content != null) ? String(j.message.content) : (j.response != null ? String(j.response) : '');
+    if (piece) { content += piece; noteProgress(); }
+  }
+  function handleLine(line) {
+    const t = String(line || '').trim();
+    if (!t) return;
+    let j = null;
+    try { j = JSON.parse(t); } catch (e) { return; }
+    handleObject(j);
+  }
+  try {
+    const init = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
+    if (controller) init.signal = controller.signal;
+    const fetcher = o.fetchImpl || (typeof fetch === 'function' ? fetch : null);
+    if (!fetcher) throw new Error('No fetch is available in this runtime.');
+    const res = await Promise.race([fetcher(cfg.ollamaUrl + '/api/chat', init), slowPromise]);
+    const statusCode = Number(res && res.status) || (res && res.ok ? 200 : 0);
+    if (!res || !res.ok) {
+      let detail = 'HTTP ' + statusCode;
+      try { if (res && typeof res.json === 'function') { const j = await res.json(); if (j && j.error) detail = String(j.error); } } catch (e) {}
+      const err = new Error(detail); err.statusCode = statusCode; throw err;
+    }
+    if (res.body && typeof res.body.getReader === 'function') {
+      const reader = res.body.getReader();
+      const decoder = typeof TextDecoder === 'function' ? new TextDecoder() : null;
+      let buf = '';
+      while (true) {
+        const step = await Promise.race([reader.read(), slowPromise]);
+        if (step && step.value != null) {
+          buf += decoder ? decoder.decode(step.value, { stream: true }) : Buffer.from(step.value).toString('utf8');
+        }
+        let nl;
+        while ((nl = buf.indexOf('\n')) >= 0) {
+          const line = buf.slice(0, nl);
+          buf = buf.slice(nl + 1);
+          handleLine(line);
+        }
+        if (!step || step.done) break;
+      }
+      if (decoder) buf += decoder.decode();
+      if (buf.trim()) handleLine(buf);
+    } else if (typeof res.text === 'function') {
+      const txt = await Promise.race([res.text(), slowPromise]);
+      const trimmed = String(txt || '').trim();
+      if (trimmed) {
+        if (trimmed.indexOf('\n') < 0) handleLine(trimmed);
+        else trimmed.split('\n').forEach(handleLine);
+      }
+    } else if (typeof res.json === 'function') {
+      const j = await Promise.race([res.json(), slowPromise]);
+      handleObject(j);
+    }
+    if (!content) throw new Error('The local reader returned an empty reply.');
+    return content;
+  } finally {
+    if (idleTimer) clearTimeout(idleTimer);
+    if (maxTimer) clearTimeout(maxTimer);
+  }
+}
 async function unloadOllama(cfg, opts) {
   // Explicitly unload after each read so the model is not kept in memory on an 8 GB Mac.
   try {
@@ -376,7 +511,7 @@ async function read(input, opts) {
   const gate = memoryGate(cfg, o);
   const mem = gate.mem;
   const requiredFreeMb = gate.requiredFreeMb;
-  if (!gate.ok) return fallback('low-memory', 'Low memory: ' + mem.freeMb + ' MB free, but ' + cfg.model.label + ' needs about ' + requiredFreeMb + ' MB.', cfg);
+  if (!gate.ok) return fallback('low-memory', 'Low memory: ' + mem.freeMb + ' MB free, but ' + cfg.model.label + ' needs ' + requiredFreeMb + ' MB free to load. Free up about ' + Math.max(0, requiredFreeMb - mem.freeMb) + ' MB.', cfg);
   if (busy) return fallback('busy', 'The local AI reader is already reading one answer. OnTask dropped this request to the existing reader instead of stacking it.', cfg);
   const isTyped = x.mode === 'typed' || (!x.image && x.text != null);
   let probeNow = o.probe;
@@ -395,18 +530,29 @@ async function read(input, opts) {
     if (!parts) return fallback('no-image', 'No readable handwriting image was supplied.', cfg);
     imageData = parts.data;
   }
+  const onProgressIn = typeof o.onProgress === 'function' ? o.onProgress : null;
+  const progress = function (p) { if (onProgressIn) { try { onProgressIn(p); } catch (e) {} } };
+  const readStarted = Date.now();
+  let heartbeat = null;
+  if (onProgressIn) {
+    const everyMs = positiveMs(o.progressEveryMs, READ_PROGRESS_MS);
+    heartbeat = setInterval(function () {
+      progress({ phase: 'waiting', elapsedMs: Date.now() - readStarted, chars: 0 });
+    }, everyMs);
+    if (heartbeat.unref) heartbeat.unref();
+  }
   busy = true;
   const started = Date.now();
   try {
     let raw = '';
     if (backend === 'ollama') {
       try {
-        raw = await ollamaChat(cfg, prompt, imageData, cfg.context, o);
+        raw = await ollamaReadChat(cfg, prompt, imageData, cfg.context, Object.assign({}, o, { onProgress: progress }));
       } finally {
         await unloadOllama(cfg, o);
       }
     } else {
-      raw = await llamaChat(cfg, prompt, isTyped ? '' : 'data:image/png;base64,' + imageData, cfg.context, o);
+      raw = await llamaChat(cfg, prompt, isTyped ? '' : 'data:image/png;base64,' + imageData, cfg.context, Object.assign({}, o, { timeoutMs: positiveMs(o.maxReadMs || o.timeoutMs, READ_MAX_MS) }));
     }
     const parsed = parseReadReply(raw);
     if (!parsed.ok) return fallback('bad-reply', parsed.error, cfg);
@@ -421,8 +567,19 @@ async function read(input, opts) {
       ms: Date.now() - started, markedBy: 'rules'
     };
   } catch (err) {
+    if (err && err.slowModel) {
+      const secs = Math.max(1, Math.round((err.elapsedMs || (Date.now() - started)) / 1000));
+      const why = err.slowKind === 'max'
+        ? 'The small model was slow and took longer than ' + Math.round(err.maxMs / 60000) + ' minutes (' + secs + ' s).'
+        : 'The small model was slow and made no progress for ' + Math.round(err.idleMs / 1000) + ' seconds after ' + secs + ' s.';
+      return fallback('timeout', why + ' OnTask stopped waiting and read the handwriting roughly with the offline Tesseract reader.', cfg, {
+        slowModel: true, roughRead: true, slowKind: err.slowKind, elapsedMs: err.elapsedMs || (Date.now() - started),
+        idleTimeoutMs: err.idleMs, maxReadMs: err.maxMs
+      });
+    }
     return fallback('error', classifyError(err, cfg, backend), cfg);
   } finally {
+    if (heartbeat) clearInterval(heartbeat);
     busy = false;
   }
 }
@@ -448,7 +605,7 @@ async function mark(input, opts) {
   const gate = memoryGate(cfg, o);
   const mem = gate.mem;
   const requiredFreeMb = gate.requiredFreeMb;
-  if (!gate.ok) return markFallback('low-memory', 'Low memory: ' + mem.freeMb + ' MB free, but ' + cfg.model.label + ' needs about ' + requiredFreeMb + ' MB. OnTask did not start the local model.', cfg);
+  if (!gate.ok) return markFallback('low-memory', 'Low memory: ' + mem.freeMb + ' MB free, but ' + cfg.model.label + ' needs ' + requiredFreeMb + ' MB free to load. Free up about ' + Math.max(0, requiredFreeMb - mem.freeMb) + ' MB. OnTask did not start the local model.', cfg);
   if (busy) return markFallback('busy', 'The local AI is already marking or reading one answer. OnTask dropped this request to the built-in rules instead of stacking it.', cfg);
   let probeNow = o.probe;
   if (!probeNow) {
@@ -523,6 +680,7 @@ async function testConnection(input, opts) {
 module.exports = {
   MODELS: MODELS, DEFAULT_MODEL_ID: DEFAULT_MODEL_ID, CONTEXT_MIN: CONTEXT_MIN, CONTEXT_MAX: CONTEXT_MAX,
   SMALL_MODEL_NOTE: SMALL_MODEL_NOTE, DEFAULT_OLLAMA_URL: DEFAULT_OLLAMA_URL, DEFAULT_LLAMA_URL: DEFAULT_LLAMA_URL,
+  READ_IDLE_TIMEOUT_MS: READ_IDLE_TIMEOUT_MS, READ_MAX_MS: READ_MAX_MS, fallbackNoteFor: fallbackNoteFor,
   normalizeConfig: normalizeConfig, clampContext: clampContext, getModel: getModel, isAllowedModel: isAllowedModel,
   memorySnapshot: memorySnapshot, requiredFreeMbFor: requiredFreeMbFor, memoryGate: memoryGate, selectBackend: selectBackend, modelPresent: modelPresent,
   status: status, probe: probe, getProbe: getProbe, read: read, readTyped: readTyped, mark: mark, testConnection: testConnection,

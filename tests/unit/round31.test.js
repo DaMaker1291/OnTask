@@ -22,17 +22,18 @@ test('Round 31: status uses vm_stat reusable memory when os.freemem is small', (
     'Mach Virtual Memory Statistics: (page size of 16384 bytes)',
     'Pages free:                                1000.',
     'Pages active:                            120000.',
-    'Pages inactive:                           60000.',
-    'Pages speculative:                        20000.',
+    'Pages inactive:                          150000.',
+    'Pages speculative:                        50000.',
     'Pages throttled:                              0.',
     'Pages wired down:                         30000.',
-    'Pages purgeable:                           5000.'
+    'Pages purgeable:                          10000.'
   ].join('\n');
-  // Reusable pages: free + inactive + speculative + purgeable = 86000 pages.
-  const reusableBytes = (1000 + 60000 + 20000 + 5000) * 16384;
+  // Reusable pages: free + inactive + speculative + purgeable = 211000 pages.
+  const reusableBytes = (1000 + 150000 + 50000 + 10000) * 16384;
   const reusableMb = Math.round(reusableBytes / 1048576);
-  assert.equal(reusableMb, 1344);
-  assert.ok(189 < 1200, 'the old os.freemem number would look too low');
+  assert.equal(reusableMb, 3297);
+  assert.ok(reusableMb >= 3200, 'enough reusable memory for qwen3.5:2b to load');
+  assert.ok(189 < 3200, 'the old os.freemem number would look too low');
 
   const st = LocalReader.status(CFG, {
     platform: 'darwin', freemem: 189 * 1048576, vmStat: vmStat,
@@ -77,10 +78,19 @@ test('Round 32: test memory hook wins over the macOS vm_stat path, and the vm_st
     'Pages purgeable:                           5000.'
   ].join('\n');
   // Real vm_stat path (no test hook): uses the reusable measure, not 189 MB.
+  // 1344 MB reusable is still below the 3200 MB qwen3.5:2b needs to load, so the gate is low memory.
   const real = LocalReader.status(CFG, { platform: 'darwin', freemem: 189 * 1048576, vmStat: vmStat, totalBytes: 8 * GB, probe: PROBE });
   assert.equal(real.freeMb, 1344);
-  assert.equal(real.available, true);
-  assert.equal(real.state, 'ready');
+  assert.equal(real.memoryOk, false);
+  assert.equal(real.available, false);
+  assert.equal(real.state, 'low-memory');
+  assert.match(real.reason, /needs 3200 MB free to load/i);
+  // With enough reusable pages the same vm_stat measure says ready.
+  const bigVmStat = vmStat.replace('Pages inactive:                           60000.', 'Pages inactive:                          220000.');
+  const ready = LocalReader.status(CFG, { platform: 'darwin', freemem: 189 * 1048576, vmStat: bigVmStat, totalBytes: 8 * GB, probe: PROBE });
+  assert.equal(ready.memoryOk, true);
+  assert.equal(ready.available, true);
+  assert.equal(ready.state, 'ready');
   // Test hook set: the supplied fixture wins even when darwin vm_stat is present.
   LocalReader._setMemoryForTests(function () { return 200 * 1048576; });
   try {
@@ -132,15 +142,17 @@ test('Round 31: Settings badge status and Check result agree for ready, low memo
   assert.equal(ready.check.reason, ready.badge.reason, 'badge and Check use the same reason string');
   assert.equal(ready.check.badge, ready.badge.badge, 'badge and Check use the same badge text');
 
-  // Low memory: 200 MB free, needs about 1200 MB.
+  // Low memory: 200 MB free, needs 3200 MB free to load qwen3.5:2b.
   const low = await badgeAndCheck(CFG, 200 * 1048576, true, ['qwen3.5:2b']);
   assert.equal(low.badge.available, false, 'badge says not available');
   assert.equal(low.badge.state, 'low-memory');
-  assert.match(low.badge.badge, /low memory: 200 MB free, needs 1200 MB/i);
+  assert.match(low.badge.badge, /low memory: 200 MB free, needs 3200 MB/i);
   assert.equal(low.check.ok, false, 'Check button says not available');
   assert.equal(low.check.available, false);
   assert.equal(low.check.reason, low.badge.reason, 'low memory reason matches exactly');
   assert.match(low.check.reason, /Low memory: 200 MB free/i);
+  assert.match(low.check.reason, /needs 3200 MB free to load/i);
+  assert.match(low.check.reason, /Free up about 3000 MB/i);
   assert.equal(low.check.badge, low.badge.badge);
 
   // Model missing: Ollama is on but qwen3.5:2b is not installed.
