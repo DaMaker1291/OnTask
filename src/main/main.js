@@ -264,7 +264,9 @@ function registerIpc() {
       if (method === 'getSnapshot') return { ok: true, value: service.getSnapshot() };
       if (method === 'whiteboardInfo') {
         if (!wbServer) throw new Error('The local whiteboard is not ready yet.');
-        return { ok: true, value: { url: wbServer.url, lanUrls: wbServer.lanUrls, urls: wbServer.urls, port: wbServer.port, host: wbServer.host, reachable: wbServer.lanUrls.length > 0 } };
+        // Re-read the Mac's Wi-Fi addresses each time so a Wi-Fi change after launch still works.
+        const lanUrls = whiteboardServer.lanAddresses().map(function (ip) { return 'http://' + ip + ':' + wbServer.port + '/whiteboard?token=' + wbServer.token; });
+        return { ok: true, value: { url: wbServer.url, lanUrls: lanUrls, urls: [wbServer.url].concat(lanUrls), port: wbServer.port, host: wbServer.host, reachable: lanUrls.length > 0 } };
       }
       if (method === 'readWhiteboard') {
         const payload = a[0] || {};

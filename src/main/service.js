@@ -858,9 +858,10 @@ class OnTaskService {
     const localCfg = LocalReader.normalizeConfig(aiCfg);
     if (localCfg.enabled && meta && meta.questionType !== 'choice') {
       const original = String(x.answerText == null ? (x.answer == null ? '' : x.answer) : x.answerText).trim();
-      const subjectText = String(meta.subject || '') + ' ' + String(meta.track || '');
-      const mathsish = /math|physic|chem|fsmq|further/i.test(subjectText) || (/[=^+*/\\]/.test(original) && /[a-zA-Z]/.test(original));
-      if (original && mathsish) {
+      // Round 33: the local AI reader reads typed and written answers in every
+      // subject, including handwritten maths and formulae. It never decides a
+      // mark; the mark still comes from the mark-scheme marker below.
+      if (original) {
         const lr = await LocalReader.readTyped(original, { subject: meta.subject || '', title: meta.title || '', prompt: meta.prompt || '' }, { settingsAi: aiCfg });
         if (lr.ok && lr.text) {
           const trust = !lr.unsure && Number(lr.confidence) >= 60;

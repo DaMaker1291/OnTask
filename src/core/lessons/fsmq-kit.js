@@ -74,11 +74,24 @@
     if (q.type === 'numeric') return q.display != null && String(q.display).trim() ? String(q.display) : String(q.answer);
     return (q.accept && q.accept[0]) || '';
   }
+  function normLoose(s) { return String(s == null ? '' : s).toLowerCase().replace(/[−–—]/g, '-').replace(/\s+/g, ''); }
+  function exampleRevealsWrittenAnswer(ex, q) {
+    if (!q || q.type !== 'written') return false;
+    var exN = normLoose(ex);
+    var core = normLoose(String(q.prompt || '').replace(/^(explain how to|rationalise|simplify|solve|find|show how to|write|calculate|expand)\s+/i, '').replace(/\b(show all steps|show each step|show the square factor|give the final answer[^.]*|describe the method)\b/gi, ''));
+    if (core.length >= 8 && exN.indexOf(core) >= 0) return true;
+    return false;
+  }
   function chooseExample(examples, idx, q) {
     var ans = canonicalAnswer(answerForQuestion(q));
     for (var k = 0; k < examples.length; k++) {
       var ex = examples[(idx + k) % examples.length];
+      if (exampleRevealsWrittenAnswer(ex, q)) continue;
       if (!ans || exampleFinalAnswer(ex) !== ans) return ex;
+    }
+    for (var k2 = 0; k2 < examples.length; k2++) {
+      var ex2 = examples[(idx + k2) % examples.length];
+      if (!exampleRevealsWrittenAnswer(ex2, q)) return ex2;
     }
     return examples[idx % examples.length];
   }

@@ -1030,11 +1030,19 @@ function settingsView() {
   const theme = '<section class="card settings-card"><div class="card-head"><div><p class="eyebrow">Appearance</p><h2 class="section-title">Light, dark or match this Mac</h2></div></div><div class="theme-options" role="group" aria-label="Theme">' + [['system', 'Match Mac', 'monitor'], ['light', 'Light', 'sun'], ['dark', 'Dark', 'moon']].map(t => '<button type="button" class="theme-option' + (st.theme === t[0] ? ' is-active' : '') + '" data-action="setTheme" data-theme="' + t[0] + '" aria-pressed="' + (st.theme === t[0]) + '">' + icon(t[2], 20) + '<span>' + t[1] + '</span></button>').join('') + '</div></section>';
   const aiStatus = S.snap.aiStatus || {};
   const aiCfg = st.ai || {};
+  const localEarly = aiStatus.localReader || {};
+  const localAiOnNow = !!(localEarly.enabled && localEarly.available);
+  const aiOnNow = !!(aiStatus.configured || localAiOnNow);
   const aiProviderOptions = [['', 'Off — use the offline fallback'], ['ollama', 'Ollama (local model, free, no key)'], ['openai', 'OpenAI'], ['anthropic', 'Anthropic (Claude)'], ['compatible', 'OpenAI-compatible (custom base URL)']].map(o => '<option value="' + attr(o[0]) + '"' + ((aiCfg.provider || '') === o[0] ? ' selected' : '') + '>' + esc(o[1]) + '</option>').join('');
   const aiDefaultResult = aiStatus.configured
     ? 'AI is on: ' + aiStatus.providerLabel + ' · ' + aiStatus.model + (aiStatus.visionModel && aiStatus.visionModel !== aiStatus.model ? ' · handwriting: ' + aiStatus.visionModel : '') + (aiStatus.source === 'env' ? ' (set by environment variables)' : '') + '.'
-    : 'AI is off: ' + (aiStatus.reason || 'no model is set up') + '. Every mark uses the offline fallback and says so.';
-  const aiCard = '<section class="card settings-card ai-card" id="ai-settings" data-ai-card><div class="card-head"><div><p class="eyebrow">AI marking and handwriting</p><h2 class="section-title">Mark answers with a real AI model</h2></div><span class="badge ' + (aiStatus.configured ? 'is-done' : 'is-warn') + '" data-ai-badge>' + (aiStatus.configured ? 'AI on · ' + esc(aiStatus.providerLabel) : 'Not set up · offline fallback') + '</span></div>' +
+    : (localAiOnNow
+      ? 'Local AI is on: ' + (localEarly.modelLabel || 'Qwen3.5 2B Q4') + ' reads and marks answers on this Mac. ' + (localEarly.reason || '')
+      : 'AI is off: ' + (aiStatus.reason || 'no model is set up') + '. Every mark uses the offline fallback and says so.');
+  const aiBadgeText = aiStatus.configured
+    ? 'AI on · ' + esc(aiStatus.providerLabel)
+    : (localAiOnNow ? 'AI on · ' + esc(localEarly.badge || ('Local AI on · ' + (localEarly.modelLabel || 'Qwen3.5 2B Q4'))) : 'Not set up · offline fallback');
+  const aiCard = '<section class="card settings-card ai-card" id="ai-settings" data-ai-card><div class="card-head"><div><p class="eyebrow">AI marking and handwriting</p><h2 class="section-title">Mark answers with a real AI model</h2></div><span class="badge ' + (aiOnNow ? 'is-done' : 'is-warn') + '" data-ai-badge data-ai-available="' + (aiOnNow ? 'true' : 'false') + '">' + aiBadgeText + '</span></div>' +
     '<p class="section-copy">When AI is set up, OnTask sends each written, short or numeric answer — typed or handwritten on the whiteboard — with the question and mark scheme to the AI model. The model reads the learner’s actual words, awards marks point by point, says what was hit and missed, and gives short feedback and a re-teach step. Without a model, OnTask uses the offline key-point fallback and labels every mark as fallback.</p>' +
     (aiStatus.source === 'env' ? '<p class="form-hint">AI is currently set by environment variables on this Mac (' + esc(aiStatus.providerLabel) + ' · ' + esc(aiStatus.model) + '). These settings are kept as a local backup.</p>' : '') +
     '<form class="ai-settings-form" data-form="aiSettings" novalidate>' +
@@ -1062,7 +1070,7 @@ function settingsView() {
   const localFree = localStatus.freeMb != null ? localStatus.freeMb + ' MB free' : 'free memory not checked yet';
   const localModelMb = localStatus.requiredFreeMb != null ? localStatus.requiredFreeMb : 1200;
   const localModelLabel = localStatus.modelLabel || 'Qwen3.5 2B Q4';
-  const localBadge = localStatus.badge || (localOn ? (localStatus.available ? 'Local AI on · ' + localModelLabel : 'Local AI on · not available') : 'Off · existing reader');
+  const localBadge = localStatus.badge || (localOn ? (localStatus.available ? 'Local AI on · ' + localModelLabel : 'Local AI on · check the reason below') : 'Off · existing reader');
   const localStatusLine = localStatus.reason || (localOn ? 'Local AI reading and marking is on, but it has not been checked yet. OnTask uses the existing reader and built-in rules until a model is ready.' : 'Local AI reading and marking is off. OnTask uses the existing online/offline reader and built-in rules.');
   const localNote = localStatus.smallModelNote || 'A small model makes more mistakes than a big one. It can read your writing and mark each point against the mark scheme, but the app calculates the final score from the mark-scheme points.';
   const localCard = '<section class="card settings-card local-reader-card" id="local-reader-settings" data-local-reader-card><div class="card-head"><div><p class="eyebrow">Local AI reading</p><h2 class="section-title">Read handwriting and typed maths with a small local model</h2></div><span class="badge ' + (localOn && localStatus.available ? 'is-done' : 'is-warn') + '" data-local-reader-badge data-local-reader-state="' + attr(localStatus.state || '') + '" title="' + attr(localStatus.reason || '') + '">' + esc(localBadge) + '</span></div>' +

@@ -387,16 +387,16 @@
       ],
       choice: ['Which angle is a solution of 2 sin^2 theta - sin theta - 1 = 0 for 0° ≤ theta ≤ 360°?', ['90°', '60°', '120°', '180°'], 0, 'The equation factorises to (2 sin theta + 1)(sin theta - 1) = 0. sin theta = 1 gives 90°; sin theta = -1/2 gives 210° and 330°. Only 90° is in the options.'],
       written: {
-        p: 'Explain how to solve 2 sin^2 theta - sin theta - 1 = 0 for 0° ≤ theta ≤ 360°.',
+        p: 'Explain how to solve 2 cos^2 theta + cos theta - 1 = 0 for 0° ≤ theta ≤ 360°.',
         kp: [
-          ['substitute u = sin theta and factorise', ['u = sin', 'factorise', '(2u + 1)(u - 1)', '2u^2 - u - 1']],
-          ['solve for sin theta and reject invalid roots', ['sin theta = -1/2', 'sin theta = 1', 'reject', 'valid', 'range']],
-          ['find all solutions in the interval', ['90', '210', '330', 'quadrant']]
+          ['substitute u = cos theta and factorise', ['u = cos', 'factorise', '(2u - 1)(u + 1)', '2u^2 + u - 1']],
+          ['solve for cos theta and reject invalid roots', ['cos theta = 1/2', 'cos theta = -1', 'reject', 'valid', 'range']],
+          ['find all solutions in the interval', ['60', '180', '300', 'quadrant']]
         ],
         min: 2,
-        model: 'Let u = sin theta. Then 2u^2 - u - 1 = (2u + 1)(u - 1) = 0, so sin theta = -1/2 or sin theta = 1. Both are valid. sin theta = 1 gives 90°; sin theta = -1/2 gives 210° and 330°. The solutions are 90°, 210° and 330°.',
-        w: 'Substitute, factorise, solve each sin equation and collect all valid angles in the interval.',
-        h: 'Treat it like a quadratic in sin theta, then use the sine graph for each value.'
+        model: 'Let u = cos theta. Then 2u^2 + u - 1 = (2u - 1)(u + 1) = 0, so cos theta = 1/2 or cos theta = -1. Both are valid. cos theta = 1/2 gives 60° and 300°; cos theta = -1 gives 180°. The solutions are 60°, 180° and 300°.',
+        w: 'Substitute, factorise, solve each cos equation and collect all valid angles in the interval.',
+        h: 'Treat it like a quadratic in cos theta, then use the cosine graph for each value.'
       }
     },
     {

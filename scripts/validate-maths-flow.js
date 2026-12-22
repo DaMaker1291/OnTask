@@ -23,6 +23,25 @@ function finalAnswerOfExample(text) {
   if (m) return m[1].trim().replace(/[.!?]+$/, '');
   return tail.replace(/[.!?]+$/, '').trim();
 }
+function normLoose(s) { return String(s == null ? '' : s).toLowerCase().replace(/[−–—]/g, '-').replace(/\s+/g, ''); }
+function exampleRevealsWritten(ex, q) {
+  const exN = normLoose(ex);
+  const core = normLoose(String((q && q.prompt) || '').replace(/^(explain how to|rationalise|simplify|solve|find|show how to|write|calculate|expand)\s+/i, '').replace(/\b(show all steps|show each step|show the square factor|give the final answer[^.]*|describe the method)\b/gi, ''));
+  if (core.length >= 8 && exN.indexOf(core) >= 0) return 'the same question';
+  return '';
+}
+function numericShowsAnswer(ex, q) {
+  const ans = String(Lesson.displayAnswer(q)).trim();
+  if (!/^\d+(?:\.\d+)?$/.test(ans)) return '';
+  const exFinal = finalAnswerOfExample(ex);
+  if (exFinal && sameAnswer(exFinal, ans)) return ans;
+  if (!/sqrt|√/.test(String(q.prompt || ''))) return '';
+  const exN = normLoose(ex);
+  const roots = (String(q.prompt || '').match(/(?:sqrt\([^)]*\)|√\d+)/g) || []).map(normLoose);
+  if (!roots.some(function (r) { return r.length >= 4 && exN.indexOf(r) >= 0; })) return '';
+  const re = new RegExp('(^|[^0-9.])' + ans.replace('.', '\\.') + '($|[^0-9.])');
+  return re.test(ex) ? ans : '';
+}
 function sameAnswer(a, b) {
   var x = String(a == null ? '' : a).trim();
   var y = String(b == null ? '' : b).trim();
@@ -46,7 +65,21 @@ audited.forEach(function (l) {
     if (!s.question || !s.question.prompt || !s.question.why || !s.question.reteach) fail('step ' + (i + 1) + ' not a complete question/feedback step');
     var exAns = finalAnswerOfExample(s.example);
     if (exAns && sameAnswer(exAns, Lesson.displayAnswer(s.question))) fail('step ' + (i + 1) + ' question repeats worked-example answer: ' + exAns);
+    if (s.question.type === 'written') {
+      var revealed = exampleRevealsWritten(s.example, s.question);
+      if (revealed) fail('step ' + (i + 1) + ' worked example reveals written ' + revealed);
+    }
+    if (s.question.type === 'numeric') {
+      var shownNum = numericShowsAnswer(s.example, s.question);
+      if (shownNum) fail('step ' + (i + 1) + ' worked example shows the numeric answer ' + shownNum);
+    }
   });
+  if (l.finalCheck.type === 'written') {
+    l.steps.forEach(function (s, i) {
+      var revealedFinal = exampleRevealsWritten(s.example, l.finalCheck);
+      if (revealedFinal) fail('step ' + (i + 1) + ' worked example reveals final written ' + revealedFinal);
+    });
+  }
   if (!qs.every(function (q) { return q.why && q.reteach; })) fail('question missing reteach/feedback');
   qs.slice(-3).forEach(function (q, i) { if (q.hard !== true) fail('hard tail missing at ' + (i + 8)); });
   if (!l.recap || !l.recap.points || l.recap.points.length < 2) fail('missing end-of-lesson recap/teach-back');
@@ -67,6 +100,10 @@ legacy.forEach(function (l) {
   l.steps.forEach(function (s, i) {
     var exAns = finalAnswerOfExample(s.example);
     if (exAns && sameAnswer(exAns, Lesson.displayAnswer(s.question))) fail('step ' + (i + 1) + ' question repeats worked-example answer: ' + exAns);
+    if (s.question.type === 'written') {
+      var revealed = exampleRevealsWritten(s.example, s.question);
+      if (revealed) fail('step ' + (i + 1) + ' worked example reveals written ' + revealed);
+    }
   });
   var pp = PastPapers.questionsForLesson(l);
   var real = pp.filter(function (q) { return q.real === true && q.markSchemeUrl; });

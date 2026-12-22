@@ -315,6 +315,27 @@
     return '';
   }
 
+  // Mark scheme for any question type, used by the whiteboard and by tests.
+  function markSchemeFor(raw) {
+    const q = normalizeQuestion(raw);
+    const marks = Number(q.marks) > 0 ? Math.round(Number(q.marks)) : 1;
+    if (q.type === 'choice') return [{ label: 'Correct option: ' + displayAnswer(q), marks: marks, expected: displayAnswer(q) }];
+    if (q.type === 'typed') return [{ label: 'Correct answer: ' + displayAnswer(q), marks: marks, accept: q.accept.slice() }];
+    if (q.type === 'numeric') {
+      const value = q.display || String(q.answer);
+      if (q.unit && marks >= 2) {
+        return [
+          { label: 'Correct value (' + value + ')', marks: 1 },
+          { label: 'Correct unit (' + q.unit + ')', marks: 1 }
+        ];
+      }
+      return [{ label: 'Correct value (' + value + ')' + (q.unit ? ' with unit ' + q.unit : ''), marks: marks }];
+    }
+    const kp = q.keyPoints || [];
+    if (kp.length) return kp.map(function (k) { return { label: k.label, marks: k.marks || 1, accept: k.any.slice() }; });
+    return [{ label: 'Correct answer', marks: marks, expected: q.model }];
+  }
+
   function normalizeQuestion(raw, fallbackTitle) {
     const q = raw || {};
     const type = ['numeric', 'typed', 'choice', 'written'].includes(q.type) ? q.type : 'typed';
@@ -359,6 +380,7 @@
     if (!out.reteach) out.reteach = 'Let us try that a different way. Go back to the worked example and take it one step at a time.';
     if (!out.display) out.display = displayAnswer(out);
     out.hard = q.hard === true;
+    if (Number(q.marks) > 0) out.marks = Math.max(1, Math.round(Number(q.marks)));
     if (q.misconceptionId) out.misconceptionId = str(q.misconceptionId, 80);
     if (q.masteryKey) out.masteryKey = str(q.masteryKey, 80);
     if (q.listening && typeof q.listening === 'object') { try { out.listening = clone(q.listening); } catch (e) {} }
@@ -1277,10 +1299,18 @@
     const answer = raw == null ? '' : String(raw);
     if (aiMark && aiMark.ok && aiMark.result && q.type !== 'choice') return aiLessonResult(q, answer, aiMark);
     if (q.type === 'numeric') {
+      const total = Number(q.marks) > 0 ? Math.round(Number(q.marks)) : 1;
+      const shownValue = q.display && String(q.display).trim() ? String(q.display) : (q.answer != null ? String(q.answer) : '');
+      const label = 'Correct value' + (shownValue ? ' (' + shownValue + ')' : '') + (q.unit ? ' with unit ' + q.unit : '');
       const num = parseNumber(answer);
-      if (num == null) return { correct: false, result: { correct: false, given: answer, expected: q.display, summary: 'That is not a number the app can read. Type a number, for example 12 or 0.5.', reason: q.reteach, reteach: q.reteach } };
+      if (num == null) {
+        const pts0 = [{ label: label, earned: false, marks: total, reason: 'That is not a number the app can read.' }];
+        return { correct: false, result: { correct: false, given: answer, expected: q.display, summary: 'That is not a number the app can read. Type a number, for example 12 or 0.5.', reason: q.reteach, reteach: q.reteach, points: pts0, pointsHit: [], pointsMissed: [label], pointsTotal: 1, pointsNeeded: 1, pointMarks: { [label]: total }, awardedMarks: 0, totalMarks: total, feedback: 'Type a number the app can check against the mark scheme.', teachPoints: [{ label: label, tip: q.reteach || ('The mark scheme answer is ' + String(q.display || q.answer) + '.') }] } };
+      }
       const ok = Math.abs(num - q.answer) <= Math.max(q.tolerance, 0.0000001) + 1e-12;
-      return { correct: ok, givenNumber: num, result: { correct: ok, given: answer, expected: q.display, summary: ok ? 'Correct.' : 'Not quite.', why: q.why, reteach: q.reteach } };
+      const pts = [{ label: label, earned: ok, marks: total, reason: ok ? 'The value matches the mark-scheme answer.' : 'The mark-scheme answer is ' + String(q.display || q.answer) + '.' }];
+      const teachPoints = ok ? [] : [{ label: label, tip: q.reteach || ('Check the working and get ' + String(q.display || q.answer) + '.') }];
+      return { correct: ok, givenNumber: num, result: { correct: ok, given: answer, expected: q.display, summary: ok ? 'Correct.' : 'Not quite.', feedback: ok ? 'Your value matches the mark scheme.' : 'Check the calculation against the mark scheme.', why: q.why, reteach: q.reteach, points: pts, pointsHit: ok ? [label] : [], pointsMissed: ok ? [] : [label], pointsTotal: 1, pointsNeeded: 1, pointMarks: { [label]: total }, awardedMarks: ok ? total : 0, totalMarks: total, teachPoints: teachPoints } };
     }
     if (q.type === 'choice') {
       const rawTrim = String(answer).trim();
@@ -1295,11 +1325,20 @@
         if (Number.isInteger(asNumber) && asNumber >= 0 && asNumber < q.options.length) idx = asNumber;
       }
       const ok = idx === q.answer;
-      return { correct: ok, result: { correct: ok, given: idx >= 0 ? q.options[idx] : answer, expected: q.options[q.answer], why: q.why, reteach: q.reteach } };
+      const total = Number(q.marks) > 0 ? Math.round(Number(q.marks)) : 1;
+      const want = q.options[q.answer];
+      const label = 'Correct option: ' + want;
+      const pts = [{ label: label, earned: ok, marks: total, reason: ok ? 'You chose the correct option.' : 'The correct option is: ' + want }];
+      return { correct: ok, result: { correct: ok, given: idx >= 0 ? q.options[idx] : answer, expected: want, why: q.why, reteach: q.reteach, summary: ok ? 'Correct.' : 'Not quite.', feedback: ok ? 'Your choice matches the mark scheme.' : 'Compare your choice with the correct option in the mark scheme.', points: pts, pointsHit: ok ? [label] : [], pointsMissed: ok ? [] : [label], pointsTotal: 1, pointsNeeded: 1, pointMarks: { [label]: total }, awardedMarks: ok ? total : 0, totalMarks: total, teachPoints: ok ? [] : [{ label: label, tip: q.reteach || ('The correct option is ' + want + '.') }] } };
     }
     if (q.type === 'typed') {
       const given = stripPunctTight(answer);
-      if (!given) return { correct: false, result: { correct: false, given: answer, expected: q.accept[0], summary: 'Type an answer first.', why: q.why, reteach: q.reteach } };
+      const total = Number(q.marks) > 0 ? Math.round(Number(q.marks)) : 1;
+      const label = 'Correct answer: ' + q.accept[0];
+      if (!given) {
+        const pts0 = [{ label: label, earned: false, marks: total, reason: 'No answer was entered.' }];
+        return { correct: false, result: { correct: false, given: answer, expected: q.accept[0], summary: 'Type an answer first.', why: q.why, reteach: q.reteach, points: pts0, pointsHit: [], pointsMissed: [label], pointsTotal: 1, pointsNeeded: 1, pointMarks: { [label]: total }, awardedMarks: 0, totalMarks: total, feedback: 'Type the answer you want marked.', teachPoints: [{ label: label, tip: q.reteach || ('The mark scheme answer is ' + q.accept[0] + '.') }] } };
+      }
       const ok = q.accept.some(function (a) { return stripPunctTight(a) === given; }) ||
         q.accept.some(function (a) { const n = normalizeText(a); return n && normalizeText(answer) === n; }) ||
         !!(MathAnswer && q.accept.some(function (a) { try { return MathAnswer.equivalent(answer, a); } catch (e) { return false; } }));
@@ -1312,7 +1351,8 @@
           if (note) why = (why ? why + ' ' : '') + note;
         }
       }
-      return { correct: ok, nearMiss: near, result: { correct: ok, nearMiss: near, given: answer, expected: q.accept[0], why: why, reteach: q.reteach } };
+      const pts = [{ label: label, earned: ok, marks: total, reason: ok ? 'Your answer matches the mark scheme.' : 'The mark scheme answer is ' + q.accept[0] + '.' }];
+      return { correct: ok, nearMiss: near, result: { correct: ok, nearMiss: near, given: answer, expected: q.accept[0], why: why, reteach: q.reteach, summary: ok ? 'Correct.' : (near ? 'Not quite — check the spelling.' : 'Not quite.'), feedback: ok ? 'Your answer matches the mark scheme.' : 'Compare your answer with the mark-scheme answer.', points: pts, pointsHit: ok ? [label] : [], pointsMissed: ok ? [] : [label], pointsTotal: 1, pointsNeeded: 1, pointMarks: { [label]: total }, awardedMarks: ok ? total : 0, totalMarks: total, teachPoints: ok ? [] : [{ label: label, tip: q.reteach || ('The mark scheme answer is ' + q.accept[0] + '.') }] } };
     }
     // written: mark scheme key points (negation-aware since Round 16)
     const text = normalizeText(answer);
@@ -1348,10 +1388,14 @@
     const totalMarks = q.keyPoints.reduce(function (s, k) { return s + pointMarks[k.label]; }, 0);
     const awardedMarks = hit.reduce(function (s, l) { return s + (pointMarks[l] || 1); }, 0);
     const doubt = showsDoubt(answer);
+    const pointRows = q.keyPoints.map(function (k) {
+      const isHit = hit.indexOf(k.label) >= 0;
+      return { label: k.label, earned: isHit, marks: pointMarks[k.label] || 1, reason: isHit ? 'Your answer includes this mark-scheme point.' : 'This mark-scheme point is missing or not clear enough.' };
+    });
     return {
       correct: ok, result: {
-        correct: ok, given: answer, expected: q.model, why: q.why, reteach: q.reteach, pointsHit: hit, pointsMissed: missed, pointsTotal: q.keyPoints.length, pointsNeeded: needed,
-        pointMarks: pointMarks, awardedMarks: awardedMarks, totalMarks: totalMarks, teachPoints: teachPointsFor(q, missed),
+        correct: ok, given: answer, expected: q.model, why: q.why, reteach: q.reteach, points: pointRows, pointsHit: hit, pointsMissed: missed, pointsTotal: q.keyPoints.length, pointsNeeded: needed,
+        pointMarks: pointMarks, awardedMarks: awardedMarks, totalMarks: totalMarks, teachPoints: teachPointsFor(q, missed), feedback: ok ? 'Your answer covers the mark-scheme points.' : 'Use the mark-scheme points above and the re-teach step.',
         markingUnsure: doubt, markingNote: doubt ? 'Some words say you are not sure. OnTask only credits clear statements that state the idea.' : '',
         reasoningMissing: logicRequired && !reasoningPresent,
         summary: ok ? 'Correct: you included ' + hit.length + ' of ' + q.keyPoints.length + ' key points.' : (logicRequired && !reasoningPresent ? 'Showing the final answer is not enough here. This question checks your reasoning: link each step with because, suppose, therefore, a calculation or a clear if-then argument.' : 'You included ' + hit.length + ' of ' + q.keyPoints.length + ' key points. This question needs ' + needed + '. ' + (words < wordFloor ? 'Write a fuller sentence or show your steps.' : ''))
@@ -1744,7 +1788,7 @@
     effectiveSteps: effectiveSteps, finalQuestionFor: finalQuestionFor, lessonForSession: lessonForSession, progressInfo: progressInfo, questionHard: questionHard,
     totalSteps: totalSteps, baseTotalSteps: baseTotalSteps, pastPaperCount: pastPaperCount, pathProgress: pathProgress, currentStepNumber: currentStepNumber, stepLabelFor: stepLabelFor, currentQuestion: currentQuestion, currentStep: currentStep,
     ensurePastPaper: ensurePastPaper, pastPaperSummary: pastPaperSummary, pastPaperView: pastPaperView, cleanPastPaperRecord: cleanPastPaperRecord,
-    createSession: createSession, markAnswer: markAnswer, submitAnswer: submitAnswer, advance: advance, summary: summary, cleanHistoryRecord: cleanHistoryRecord,
+    createSession: createSession, markAnswer: markAnswer, markSchemeFor: markSchemeFor, submitAnswer: submitAnswer, advance: advance, summary: summary, cleanHistoryRecord: cleanHistoryRecord,
     displayAnswer: displayAnswer, diagnose: diagnose, teachBackCheck: teachBackCheck,
     sourceTextHtml: sourceTextHtml, sourceLinkHtml: sourceLinkHtml, keyPointsAsserted: keyPointsAsserted,
     assertedRawClauses: assertedRawClauses, showsDoubt: showsDoubt, teachPointsFor: teachPointsFor

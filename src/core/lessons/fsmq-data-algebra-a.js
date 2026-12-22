@@ -194,7 +194,7 @@
         ['Factorise 8x^3 - 12x^2.', '4x^2(2x-3)', 'The HCF is 4x^2, leaving 2x - 3 inside the bracket.', 'Take out the largest common number and power of x.']
       ],
       calcs: [
-        ['The positive solution of x^2 - 49 = 0 is x = k. Find k.', 7, 'x^2 - 49 = (x - 7)(x + 7), so x = 7 or x = -7. The positive value is 7.', 0.001, '7', 'Factorise the difference of two squares.'],
+        ['The positive solution of x^2 - 64 = 0 is x = k. Find k.', 8, 'x^2 - 64 = (x - 8)(x + 8), so x = 8 or x = -8. The positive value is 8.', 0.001, '8', 'Factorise the difference of two squares.'],
         ['x^2 - 81 factorises as (x - k)(x + k). Find the positive value of k.', 9, '81 = 9^2, so x^2 - 81 = (x - 9)(x + 9) and k = 9.', 0.001, '9', 'What number squared gives 81?']
       ],
       choice: ['Factorise 3x^2 - 12x fully.', ['3x(x - 4)', '3x(x - 12)', '3(x^2 - 4x)', 'x(3x - 12)'], 0, 'The HCF of 3x^2 and 12x is 3x, giving 3x(x - 4).'],
@@ -475,7 +475,7 @@
         ['Simplify sqrt(8) × sqrt(2).', '4', 'sqrt(8) × sqrt(2) = sqrt(16) = 4.', 'Multiply under one root.']
       ],
       calcs: [
-        ['sqrt(72) = k sqrt(2). Find the positive value of k.', 6, '72 = 36 × 2, so sqrt(72) = sqrt(36) × sqrt(2) = 6sqrt(2). Thus k = 6.', 0.001, '6', 'Find the largest square factor of 72.'],
+        ['sqrt(98) = k sqrt(2). Find the positive value of k.', 7, '98 = 49 × 2, so sqrt(98) = sqrt(49) × sqrt(2) = 7sqrt(2). Thus k = 7.', 0.001, '7', 'Find the largest square factor of 98.'],
         ['sqrt(180) = k sqrt(5). Find the positive value of k.', 6, '180 = 36 × 5, so sqrt(180) = 6sqrt(5). Thus k = 6.', 0.001, '6', '180 = 36 × 5.']
       ],
       choice: ['Simplify sqrt(32).', ['4sqrt(2)', '2sqrt(8)', '8sqrt(2)', '16sqrt(2)'], 0, '32 = 16 × 2, so sqrt(32) = 4sqrt(2). 2sqrt(8) is not fully simplified.'],
@@ -539,7 +539,7 @@
       teach: 'To multiply expressions with surds, expand as usual and use (sqrt(a))^2 = a. To rationalise a denominator means to rewrite a fraction so no surd remains on the bottom. For a single surd such as 12/sqrt(3), multiply top and bottom by sqrt(3): 12sqrt(3)/3 = 4sqrt(3). For a denominator of the form a + sqrt(b) or sqrt(b) - a, multiply top and bottom by its conjugate with the opposite sign, because (a + sqrt(b))(a - sqrt(b)) = a^2 - b.',
       examples: [
         'Expand (3 + sqrt(2))^2. Step 1 write (3 + sqrt(2))(3 + sqrt(2)). Step 2 expand: 9 + 3sqrt(2) + 3sqrt(2) + 2. Step 3 collect: 11 + 6sqrt(2).',
-        'Rationalise 1/(sqrt(5) - 2). Step 1 multiply top and bottom by the conjugate sqrt(5) + 2. Step 2 denominator: (sqrt(5))^2 - 2^2 = 5 - 4 = 1. Step 3 the fraction becomes (sqrt(5) + 2)/1 = sqrt(5) + 2.',
+        'Rationalise 1/(sqrt(7) - 2). Step 1 multiply top and bottom by the conjugate sqrt(7) + 2. Step 2 denominator: (sqrt(7))^2 - 2^2 = 7 - 4 = 3. Step 3 the fraction becomes (sqrt(7) + 2)/3.',
         'Simplify (sqrt(7) + sqrt(3))^2. Step 1 expand: 7 + 2sqrt(21) + 3. Step 2 collect: 10 + 2sqrt(21).'
       ],
       terms: [

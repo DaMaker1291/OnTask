@@ -117,6 +117,16 @@ function memorySnapshot(opts) {
   if (totalBytes == null) totalBytes = os.totalmem();
   return { freeMb: Math.max(0, Math.round(Number(freeBytes) / 1048576)), totalMb: Math.max(0, Math.round(Number(totalBytes) / 1048576)) };
 }
+function requiredFreeMbFor(cfg) {
+  return Math.max(600, cfg.model.approxMb);
+}
+/* One memory rule for the badge, the Check button, reading and marking: the same
+ * reusable-memory measure (vm_stat on macOS) and the same required amount. */
+function memoryGate(cfg, opts) {
+  const mem = memorySnapshot(opts);
+  const requiredFreeMb = requiredFreeMbFor(cfg);
+  return { mem: mem, requiredFreeMb: requiredFreeMb, ok: mem.freeMb >= requiredFreeMb };
+}
 function backendLabel(backend, cfg) {
   if (backend === 'ollama') return 'Ollama';
   if (backend === 'llama.cpp') return 'llama.cpp';
@@ -152,11 +162,12 @@ function fallback(skipped, reason, cfg) {
 function status(settingsAi, opts) {
   const o = opts || {};
   const cfg = normalizeConfig(settingsAi);
-  const mem = memorySnapshot(o);
+  const gate = memoryGate(cfg, o);
+  const mem = gate.mem;
   const probe = o.probe || lastProbe || {};
   const backend = selectBackend(cfg, probe);
-  const requiredFreeMb = Math.max(600, cfg.model.approxMb);
-  const memoryOk = mem.freeMb >= requiredFreeMb;
+  const requiredFreeMb = gate.requiredFreeMb;
+  const memoryOk = gate.ok;
   const installed = backend !== 'ollama' || modelPresent(probe, cfg);
   let reason = '';
   let badge = 'Off · existing reader';
@@ -263,7 +274,7 @@ function buildReadPrompt(input, typed) {
   if (x.title) context.push('Lesson: ' + x.title);
   if (x.prompt) context.push('Question: ' + String(x.prompt).slice(0, 700));
   if (x.strokeSummary) context.push('Ink: ' + String(x.strokeSummary).slice(0, 120));
-  const system = 'You are a careful handwriting and school maths transcriber. Transcribe exactly what the learner wrote. Do not solve it, do not correct mistakes, and do not award marks. Return ONLY JSON: {"text":"clean plain text or formula","latex":"LaTeX if it is maths, else empty string","confidence":0-100,"unsure":true or false,"explanation":"one short plain sentence saying what you read"}. If you cannot read a mark with confidence, set unsure true.';
+  const system = 'You are a careful handwriting and school maths transcriber. Transcribe exactly what the learner wrote, including numbers, algebra and formulae. Do not solve it, do not correct mistakes, and do not award marks. A written X or x between two factors means multiply, for example P = I² X R; keep it as written. Preserve superscripts such as I². Return ONLY JSON: {"text":"clean plain text or formula","latex":"LaTeX if it is maths, else empty string","confidence":0-100,"unsure":true or false,"explanation":"one short plain sentence saying what you read"}. If you cannot read a mark with confidence, set unsure true.';
   const user = typed
     ? 'Clean this typed maths into plain text or LaTeX without changing its meaning or solving it.\n' + context.join('\n') + '\nTyped answer: ' + String(x.text != null ? x.text : x.typedText || '').slice(0, 2000) + '\nReturn ONLY the JSON object.'
     : 'Read the handwriting in the image and return the JSON object.\n' + context.join('\n');
@@ -362,9 +373,10 @@ async function read(input, opts) {
   const cfg = normalizeConfig(o.settingsAi || o.config || {});
   if (!cfg.enabled) return fallback('disabled', 'Local AI reading is off. OnTask used the existing reader.', cfg);
   if (cfg.rejectedModel) return fallback('model-too-big', 'That model is too big for this Mac. OnTask only allows Qwen3.5 2B, Qwen3.5 4B or Llama 3.2 3B. It did not use or download a bigger model.', cfg);
-  const mem = memorySnapshot(o);
-  const requiredFreeMb = Math.max(600, cfg.model.approxMb);
-  if (mem.freeMb < requiredFreeMb) return fallback('low-memory', 'Low memory: ' + mem.freeMb + ' MB free, but ' + cfg.model.label + ' needs about ' + requiredFreeMb + ' MB.', cfg);
+  const gate = memoryGate(cfg, o);
+  const mem = gate.mem;
+  const requiredFreeMb = gate.requiredFreeMb;
+  if (!gate.ok) return fallback('low-memory', 'Low memory: ' + mem.freeMb + ' MB free, but ' + cfg.model.label + ' needs about ' + requiredFreeMb + ' MB.', cfg);
   if (busy) return fallback('busy', 'The local AI reader is already reading one answer. OnTask dropped this request to the existing reader instead of stacking it.', cfg);
   const isTyped = x.mode === 'typed' || (!x.image && x.text != null);
   let probeNow = o.probe;
@@ -433,9 +445,10 @@ async function mark(input, opts) {
   const cfg = normalizeConfig(o.settingsAi || o.config || {});
   if (!cfg.enabled) return markFallback('disabled', 'Local AI marking is off. OnTask used the built-in rules instead.', cfg);
   if (cfg.rejectedModel) return markFallback('model-too-big', 'That model is too big for this Mac. OnTask only allows Qwen3.5 2B, Qwen3.5 4B or Llama 3.2 3B. It did not use or download a bigger model.', cfg);
-  const mem = memorySnapshot(o);
-  const requiredFreeMb = Math.max(600, cfg.model.approxMb);
-  if (mem.freeMb < requiredFreeMb) return markFallback('low-memory', 'Low memory: ' + mem.freeMb + ' MB free, but ' + cfg.model.label + ' needs about ' + requiredFreeMb + ' MB. OnTask did not start the local model.', cfg);
+  const gate = memoryGate(cfg, o);
+  const mem = gate.mem;
+  const requiredFreeMb = gate.requiredFreeMb;
+  if (!gate.ok) return markFallback('low-memory', 'Low memory: ' + mem.freeMb + ' MB free, but ' + cfg.model.label + ' needs about ' + requiredFreeMb + ' MB. OnTask did not start the local model.', cfg);
   if (busy) return markFallback('busy', 'The local AI is already marking or reading one answer. OnTask dropped this request to the built-in rules instead of stacking it.', cfg);
   let probeNow = o.probe;
   if (!probeNow) {
@@ -511,7 +524,7 @@ module.exports = {
   MODELS: MODELS, DEFAULT_MODEL_ID: DEFAULT_MODEL_ID, CONTEXT_MIN: CONTEXT_MIN, CONTEXT_MAX: CONTEXT_MAX,
   SMALL_MODEL_NOTE: SMALL_MODEL_NOTE, DEFAULT_OLLAMA_URL: DEFAULT_OLLAMA_URL, DEFAULT_LLAMA_URL: DEFAULT_LLAMA_URL,
   normalizeConfig: normalizeConfig, clampContext: clampContext, getModel: getModel, isAllowedModel: isAllowedModel,
-  memorySnapshot: memorySnapshot, selectBackend: selectBackend, modelPresent: modelPresent,
+  memorySnapshot: memorySnapshot, requiredFreeMbFor: requiredFreeMbFor, memoryGate: memoryGate, selectBackend: selectBackend, modelPresent: modelPresent,
   status: status, probe: probe, getProbe: getProbe, read: read, readTyped: readTyped, mark: mark, testConnection: testConnection,
   buildReadPrompt: buildReadPrompt, parseReadReply: parseReadReply, fallback: fallback, _resetForTests: _resetForTests, _setMemoryForTests: _setMemoryForTests
 };

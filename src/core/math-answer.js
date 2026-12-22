@@ -477,7 +477,8 @@ s = s.replace(/λ/g, 'lambda');
     return s;
   }
   function isOperandEnd(tok) {
-    return tok != null && !/^(?:<=|>=|!=|==|[+\-*\/^()<>=,])$/.test(tok);
+    // A closing bracket ends an operand, so X after I² (written I^(2)) is still multiplication.
+    return tok != null && !/^(?:<=|>=|!=|==|[+\-*\/^(<>=,])$/.test(tok);
   }
   function isOperandStart(tok) {
     return tok != null && !/^(?:<=|>=|!=|==|[+\-*\/^)<>=,])$/.test(tok);

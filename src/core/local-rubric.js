@@ -8,6 +8,7 @@
  * above the real mark scheme.
  */
 const AiMarking = require('./ai-marking');
+const MathAnswer = require('./math-answer');
 
 function str(v, max) {
   return String(v == null ? '' : v).replace(/\r\n/g, '\n').trim().slice(0, max || 2000);
@@ -98,6 +99,7 @@ function buildLocalMarkPrompt(input) {
   const system = [
     'You are a careful human examiner marking one school answer against ONLY the mark-scheme points below.',
     'Award each point only if the student answer earns it. Give partial credit. Accept correct alternatives, equivalent forms, reordered working, correct units and notation. Ignore small spelling slips when the meaning is right.',
+    'For maths and physics formulae, equivalent notation is the same answer: P = I²R, P = I² × R, P = I² X R, P = I^2 * R, P = R I² and P = I^2 R all count. A letter X or x between two factors means multiply, so never reject an X as a wrong letter or an unknown. Accept Unicode superscripts, √ and LaTeX forms when they mean the same thing.',
     'Do not award a point the student denies, contradicts or does not state. Do not invent points, marks or a total. The app calculates the final score from your per-point decisions.',
     'Return ONLY valid JSON with this exact shape: {"points":[{"index":1,"earned":true,"reason":"one line citing the student answer"}],"nextStep":"one short next step if any mark was lost, else empty string"}.',
     'Give exactly ' + canonical.length + ' point' + (canonical.length === 1 ? '' : 's') + ', one for each listed point, with real JSON booleans for earned and a one-line reason citing the answer. If any mark is lost, nextStep must be one short, specific next step.'
@@ -131,6 +133,33 @@ function buildLocalMarkPrompt(input) {
   return { system: system, user: lines.join('\n') };
 }
 
+function isMathLike(s) {
+  return /[0-9=^√]|[+*/]|sqrt|frac/i.test(String(s == null ? '' : s));
+}
+function equivalentCandidate(answer, candidates) {
+  if (!MathAnswer) return '';
+  const a = str(answer, 1000);
+  if (!a) return '';
+  const list = Array.isArray(candidates) ? candidates : [];
+  for (let i = 0; i < list.length; i++) {
+    const c = str(list[i], 400);
+    if (!c || !isMathLike(c)) continue;
+    let ok = false;
+    try { ok = MathAnswer.equivalent(a, c); } catch (e) { ok = false; }
+    if (ok) return c;
+  }
+  return '';
+}
+function candidatesForPoint(q, cp) {
+  const out = [];
+  function add(v) { const s = str(v, 400); if (s && out.indexOf(s) < 0) out.push(s); }
+  if (cp && cp.expected) add(cp.expected);
+  (cp && Array.isArray(cp.accept) ? cp.accept : []).forEach(add);
+  if (q && q.expected != null) add(q.expected);
+  if (q && Array.isArray(q.accept)) q.accept.forEach(add);
+  return out;
+}
+
 function oneLine(v, max) {
   const s = str(v, (max || 240) + 120).replace(/\s+/g, ' ');
   return s.length > (max || 240) ? s.slice(0, (max || 240) - 1).replace(/\s+\S*$/, '') + '…' : s;
@@ -161,6 +190,19 @@ function normaliseLocalMark(rawOrText, input, meta) {
     if (typeof rp.reason !== 'string' || !rp.reason.trim()) return { ok: false, reason: 'Mark-scheme point ' + (i + 1) + ' has no reason.' };
     points.push({ label: cp.label, earned: rp.earned, marks: cp.marks, reason: oneLine(rp.reason, 240) });
   }
+  // Deterministic equivalence guard: an answer that is mathematically the same
+  // as the mark-scheme answer (for example P = I² X R and P = I^2 R) must never
+  // lose the point because a small model misread X or a superscript.
+  const answerText = str(q.answer, 4000);
+  points.forEach(function (p, i) {
+    if (p.earned) return;
+    const cp = canonical[i] || {};
+    const matched = equivalentCandidate(answerText, candidatesForPoint(q, cp));
+    if (matched) {
+      p.earned = true;
+      p.reason = oneLine('Equivalent form accepted: the answer means the same as ' + matched + '.', 240);
+    }
+  });
   const total = canonical.reduce(function (s, p) { return s + p.marks; }, 0);
   let awarded = points.reduce(function (s, p) { return s + (p.earned ? p.marks : 0); }, 0);
   if (awarded > total) awarded = total;
@@ -205,5 +247,6 @@ module.exports = {
   buildLocalMarkPrompt: buildLocalMarkPrompt,
   normaliseLocalMark: normaliseLocalMark,
   parseReply: parseReply,
-  oneLine: oneLine
+  oneLine: oneLine,
+  equivalentCandidate: equivalentCandidate
 };

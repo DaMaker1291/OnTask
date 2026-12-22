@@ -111,7 +111,7 @@
         ['For x_(n+1)=sqrt(x_n+1) with x0=1, what is x2 to 3 decimal places?', '1.554', 'x1=1.414214 and x2=sqrt(2.414214)=1.553774, which is 1.554 to 3 d.p.', 'Use the unrounded x1.']
       ],
       calcs: [
-        ['For x_(n+1)=sqrt(x_n+1) with x0=1, calculate x1 to 3 decimal places.', 1.414, 'x1=sqrt(2)=1.414213... so x1=1.414 to 3 d.p.', 0.0005, '1.414', 'Square root of 2.'],
+        ['For x_(n+1)=sqrt(x_n+1) with x0=2, calculate x1 to 3 decimal places.', 1.732, 'x1=sqrt(3)=1.732050... so x1=1.732 to 3 d.p.', 0.0005, '1.732', 'Square root of 3.'],
         ['For x_(n+1)=sqrt(x_n+1) with x0=1, calculate x2 to 3 decimal places.', 1.554, 'x2=sqrt(1.4142136+1)=sqrt(2.4142136)=1.553774..., so x2=1.554 to 3 d.p.', 0.0005, '1.554', 'Use the unrounded value of x1.']
       ],
       choice: ['If |g\'(x)|>1 near a fixed point of x=g(x), what usually happens to the iteration?', ['It converges faster to the root', 'It moves away from the fixed point', 'It becomes exact after one step', 'It always gives zero'], 1, 'When the magnitude of the gradient exceeds 1, small errors grow, so the iteration typically diverges.'],
@@ -392,7 +392,7 @@
       ],
       calcs: [
         ['For y=x^2 on [0,2], calculate the trapezium estimate T8 with 8 strips.', 2.6875, 'h=0.25; interior sum=8.75; T8=0.25/2[0+4+2(8.75)]=2.6875.', 0.0001, '2.6875', 'Use 8 strips, h=0.25.'],
-        ['For y=x^2 on [0,2], T4=2.75 and T8=2.6875. Use (4T8-T4)/3 to calculate the improved estimate to 4 decimal places.', 2.6667, '(4(2.6875)-2.75)/3=(10.75-2.75)/3=8/3=2.666666..., which is 2.6667 to 4 d.p.', 0.00005, '2.6667', 'Multiply 2.6875 by 4, subtract 2.75, then divide by 3.']
+        ['For y=x^2 on [0,1], T4=0.34375 and T8=0.3359375. Use (4T8-T4)/3 to calculate the improved estimate to 4 decimal places.', 0.3333, '(4(0.3359375)-0.34375)/3=(1.34375-0.34375)/3=1/3=0.333333..., which is 0.3333 to 4 d.p.', 0.00005, '0.3333', 'Multiply 0.3359375 by 4, subtract 0.34375, then divide by 3.']
       ],
       choice: ['For y=x^2 on [0,2], T4=2.75 and T8=2.6875. What is the extrapolated estimate (4T8-T4)/3?', ['2.75', '2.6875', '2.6667', '2.5'], 2, '(4(2.6875)-2.75)/3=(10.75-2.75)/3=8/3=2.6667 to 4 d.p.'],
       written: {

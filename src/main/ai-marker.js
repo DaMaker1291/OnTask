@@ -56,9 +56,14 @@ function status(settingsAi, env) {
   const r = resolveConfig(settingsAi, env);
   const out = AiMarking.safeStatus(r.config, r.envConfigured);
   try {
-    // Same memory measure as the Check button: no os.freemem() override, so
-    // memorySnapshot uses availableFreeBytes() (vm_stat reusable memory on macOS).
+    // Same memory rule as the Check button, reading and marking: LocalReader.status
+    // uses the shared reusable-memory gate (vm_stat on macOS).
     out.localReader = LocalReader.status(settingsAi);
+    const lr = out.localReader;
+    out.aiAvailable = !!(out.configured || (lr && lr.enabled && lr.available));
+    if (lr && lr.enabled && lr.available && !out.configured) {
+      out.providerLabel = out.providerLabel || 'Local AI';
+    }
   } catch (e) {
     try {
       out.localReader = LocalReader.status(settingsAi, { freeBytes: 0, totalBytes: 0 });
@@ -70,6 +75,7 @@ function status(settingsAi, env) {
       };
     }
   }
+  if (out.aiAvailable == null) out.aiAvailable = !!out.configured;
   return out;
 }
 

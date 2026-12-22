@@ -2173,3 +2173,8 @@ html[data-theme="dark"] .ll-marker.is-local-ai { background: rgba(61, 175, 148, 
 .local-reader-card .card-head > div { min-width: 0; }
 .local-reader-card [data-local-reader-badge] { white-space: normal; height: auto; min-height: 24px; padding: 3px 10px; border-radius: 12px; overflow-wrap: anywhere; max-width: 100%; text-align: start; line-height: 1.35; }
 [dir="rtl"] .local-reader-card [data-local-reader-badge] { text-align: right; }
+
+/* Round 33: worked answer on the whiteboard result */
+.wb-worked { margin: 12px 0; padding: 12px 14px; border-radius: 12px; background: #f4f8f6; border: 1px solid #d5e2dc; }
+.wb-worked p { margin: 4px 0 0; }
+.wb-worked-why { color: #3d554d; }
