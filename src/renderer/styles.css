@@ -2154,3 +2154,17 @@ html[data-theme="dark"] .ll-marker.is-ai { background: rgba(61, 175, 148, 0.14);
 html[data-theme="dark"] .ll-marker.is-fallback, html[data-theme="dark"] .wb-ocr-fallback { background: #3a2f15; color: #f1d38f; border-color: #6b5522; }
 html[data-theme="dark"] .ai-test-result.is-ok { color: #7fd3bf; }
 html[data-theme="dark"] .ai-test-result.is-bad { color: #f2a3a3; }
+
+/* Round 30: local AI marker label and per-point reasons, wrapping at 320 px in all languages. */
+.ll-marker.is-local-ai { background: rgba(31, 111, 92, 0.09); border: 1px solid rgba(31, 111, 92, 0.28); color: #174f42; }
+html[data-theme="dark"] .ll-marker.is-local-ai { background: rgba(61, 175, 148, 0.14); color: #b8e6da; border-color: rgba(61, 175, 148, 0.4); }
+.ll-point-body { display: block; min-width: 0; overflow-wrap: anywhere; }
+.ll-point-reason { display: block; margin-top: 2px; font-size: 12.5px; line-height: 1.4; color: var(--muted); overflow-wrap: anywhere; }
+.wb-point-reason { flex: 1 0 100%; min-width: 0; font-size: 0.78rem; line-height: 1.4; color: var(--ink-2); overflow-wrap: anywhere; }
+.ll-marker, .wb-marker, .pp-marker, .mock-marker { overflow-wrap: anywhere; min-width: 0; }
+@media (max-width: 360px) {
+  .ll-points li, .wb-points li, .wb-history-points li { flex-wrap: wrap; }
+  .ll-point-body, .wb-point-reason, .ll-point-reason { max-width: 100%; }
+  .ll-marker, .wb-marker, .pp-marker, .mock-marker { font-size: 13px; line-height: 1.45; }
+}
+[dir="rtl"] .ll-points li, [dir="rtl"] .wb-points li { text-align: right; }

@@ -27,6 +27,15 @@ function persistDrafts() { try { localStorage.setItem('ontask:drafts', JSON.stri
 function formVal(form, name) { const el = form.elements[name]; return el ? String(el.value || '') : ''; }
 function busyButton(btn, on, label) { if (!btn) return; if (on) { btn.dataset.label = btn.innerHTML; btn.disabled = true; btn.classList.add('is-busy'); if (label) btn.textContent = label; } else { btn.disabled = false; btn.classList.remove('is-busy'); if (btn.dataset.label) { btn.innerHTML = btn.dataset.label; delete btn.dataset.label; } } }
 async function syncSnapshot() { const snap = await api.getSnapshot(); if (snap) handleState(snap); return snap; }
+function currentLanguage() { try { return (window.OnTaskI18n && window.OnTaskI18n.normalise(localStorage.getItem('ontask:language') || 'en')) || 'en'; } catch (e) { return 'en'; } }
+function tr(key, vars) { const I = window.OnTaskI18n; const lang = currentLanguage(); if (!I) return ''; try { return I.t(key, lang, vars); } catch (e) { return ''; } }
+function tOr(key, fallback) { const s = tr(key); return s && s !== key ? s : fallback; }
+function applyLanguageDir() {
+  const lang = currentLanguage();
+  const I = window.OnTaskI18n;
+  const info = (I && I.LANGUAGES || []).find(function (l) { return l.code === lang; }) || { dir: 'ltr' };
+  try { document.documentElement.lang = lang; document.documentElement.dir = info.dir || 'ltr'; } catch (e) {}
+}
 
 /* ---------- modal and focus helpers ---------- */
 function getFocusable(root) {
@@ -587,10 +596,22 @@ function aiMarkerStatus() { return (typeof S !== 'undefined' && S.snap && S.snap
 function localReaderStatus() { const st = aiMarkerStatus(); return st && st.localReader ? st.localReader : null; }
 function markerNoteHtml(marker, extraClass) {
   const m = marker || null;
-  if (m && m.mode === 'ai') {
-    return '<p class="ll-marker is-ai' + (extraClass ? ' ' + extraClass : '') + '" data-marker="ai" role="note">' + icon('spark', 14) + ' Marked by AI' + (m.provider ? ' · ' + esc(m.provider) : '') + (m.model ? ' · ' + esc(m.model) : '') + '. AI marking can still make mistakes; check each point.</p>';
+  if (m && (m.mode === 'ai' || m.mode === 'local-ai')) {
+    const isLocal = m.mode === 'local-ai';
+    const label = isLocal ? tOr('marker.markedByLocalAI', 'Marked by local AI') : tOr('marker.markedByAI', 'Marked by AI');
+    const provider = !isLocal && m.provider ? ' · ' + esc(m.provider) : (isLocal ? ' · on this Mac' : '');
+    const model = m.model ? ' · ' + esc(m.model) : '';
+    return '<p class="ll-marker ' + (isLocal ? 'is-local-ai' : 'is-ai') + (extraClass ? ' ' + extraClass : '') + '" data-marker="' + (isLocal ? 'local-ai' : 'ai') + '" role="note">' + icon('spark', 14) + ' ' + label + provider + model + (isLocal ? '. The app calculated the score from the mark-scheme points; check each point and reason.' : '. AI marking can still make mistakes; check each point.') + '</p>';
   }
   const st = aiMarkerStatus();
+  const localFallback = !!(m && (m.provider === 'local' || /local AI/i.test(String(m.reason || ''))));
+  if (localFallback) {
+    const localRuleLabel = currentLanguage() !== 'en' ? tOr('marker.markedByRules', '') : '';
+    const localFallbackText = currentLanguage() !== 'en'
+      ? localRuleLabel + ' (' + esc((m && m.reason) || 'not available') + ').'
+      : 'Offline fallback used: the local AI could not mark this answer (' + esc((m && m.reason) || 'not available') + '). Marked by the built-in rules instead.';
+    return '<p class="ll-marker is-fallback' + (extraClass ? ' ' + extraClass : '') + '" data-marker="fallback" role="note">' + icon('book', 14) + ' ' + localFallbackText + '</p>';
+  }
   const reason = m && m.reason ? ' (' + esc(m.reason) + ')' : (st && !st.configured && st.reason ? ' (' + esc(st.reason) + ')' : '');
   const setup = st && st.configured ? '' : ' Set up AI marking in Settings.';
   return '<p class="ll-marker is-fallback' + (extraClass ? ' ' + extraClass : '') + '" data-marker="fallback" role="note">' + icon('book', 14) + ' Offline fallback used: no AI model marked this answer' + reason + '.' + setup + '</p>';
@@ -598,15 +619,21 @@ function markerNoteHtml(marker, extraClass) {
 function lessonPointsHtml(fb, isMaths, isCs) {
   const hit = fb.pointsHit || [];
   const missed = fb.pointsMissed || [];
-  if (!hit.length && !missed.length) return '';
+  const hasPts = Array.isArray(fb.points) && fb.points.length > 0;
+  if (!hasPts && !hit.length && !missed.length) return '';
   const me = v => isCs ? csHtml(v) : (isMaths ? mathHtml(v) : esc(v));
   const pm = fb.pointMarks || {};
   const hasScore = fb.awardedMarks != null && fb.totalMarks != null;
-  const label = (v) => {
-    const n = Number(pm[v]);
-    return me(v) + (n > 0 ? ' <span class="ll-point-ms">(' + n + ' mark' + (n === 1 ? '' : 's') + ')</span>' : '');
+  const row = function (label, earned, marks, reason) {
+    const n = marks != null ? Number(marks) : Number(pm[label]);
+    return '<li class="' + (earned ? 'is-hit' : 'is-miss') + '">' + (earned ? icon('check', 14) : '<span class="ll-point-dot" aria-hidden="true"></span>') +
+      '<span class="ll-point-body"><span class="ll-point-label">' + me(label) + (n > 0 ? ' <span class="ll-point-ms">(' + n + ' mark' + (n === 1 ? '' : 's') + ')</span>' : '') + '</span>' +
+      (reason ? '<span class="ll-point-reason">' + (currentLanguage() !== 'en' ? esc(tOr('marker.reason', 'Reason:')) + ' ' : '') + esc(reason) + '</span>' : '') + '</span></li>';
   };
-  return '<div class="ll-points"><p class="eyebrow">Mark scheme' + (hasScore ? ' — ' + Number(fb.awardedMarks) + ' / ' + Number(fb.totalMarks) + ' marks' : '') + '</p><ul>' + hit.map(x => '<li class="is-hit">' + icon('check', 14) + '<span>' + label(x) + '</span></li>').join('') + missed.map(x => '<li class="is-miss"><span class="ll-point-dot" aria-hidden="true"></span><span>' + label(x) + '</span></li>').join('') + '</ul></div>';
+  const rows = hasPts
+    ? fb.points.map(function (p) { return row(p.label, !!p.earned, p.marks, p.reason || ''); }).join('')
+    : hit.map(x => row(x, true, null, '')).join('') + missed.map(x => row(x, false, null, '')).join('');
+  return '<div class="ll-points"><p class="eyebrow">Mark scheme' + (hasScore ? ' — ' + Number(fb.awardedMarks) + ' / ' + Number(fb.totalMarks) + ' marks' : '') + '</p><ul>' + rows + '</ul></div>';
 }
 function lessonFeedbackHtml(lesson, view, session, isFinal) {
   const fb = view.lastFeedback || {};
@@ -619,12 +646,13 @@ function lessonFeedbackHtml(lesson, view, session, isFinal) {
   const nextLabel = (fb.correct || fb.revealed) ? (isFinal ? 'See my summary' : 'Next step') : 'Re-teach this step and try a fresh question';
   const isChoiceQ = q && q.type === 'choice';
   const markerHtml = isChoiceQ ? '<p class="ll-marker is-rules" data-marker="exact">' + icon('check', 14) + ' Multiple-choice answers are checked exactly against the correct option.</p>' : markerNoteHtml(fb.marker);
-  const matchNote = q && q.type === 'written' && (q.keyPoints || []).length && !(fb.marker && fb.marker.mode === 'ai') ? '<p class="ll-mark-note" data-mark-note>Marking is key-point matching. It can miss nuance; it is not examiner-level marking.</p>' : '';
+  const matchNote = q && q.type === 'written' && (q.keyPoints || []).length && !(fb.marker && (fb.marker.mode === 'ai' || fb.marker.mode === 'local-ai')) ? '<p class="ll-mark-note" data-mark-note>Marking is key-point matching. It can miss nuance; it is not examiner-level marking.</p>' : '';
   const whyWrongHtml = (!fb.correct && !fb.revealed && fb.why) ? '<div class="ll-why ll-why-wrong" data-why-wrong><p class="eyebrow">Why this is not right yet</p><p>' + mh(fb.why) + '</p></div>' : '';
   const diagHtml = fb.diagnosis ? '<div class="ll-diagnosis" data-misconception="' + attr(fb.misconceptionId || '') + '"><p class="eyebrow">' + icon('target', 14) + ' Misconception check</p><p>' + mh(fb.diagnosis) + '</p></div>' : '';
   const teachPointsHtml = (fb.teachPoints && fb.teachPoints.length) ? '<div class="ll-teach-points" data-teach-points><p class="eyebrow">' + icon('book', 14) + ' Targeted re-teach</p><ul>' + fb.teachPoints.map(t => '<li><strong>' + me(t.label) + '</strong><span>' + me(t.tip || '') + '</span></li>').join('') + '</ul></div>' : '';
   const markingUnsureHtml = fb.markingNote ? '<p class="ll-mark-unsure" data-mark-unsure role="note">' + esc(fb.markingNote) + '</p>' : '';
-  const aiFeedbackHtml = (fb.marker && fb.marker.mode === 'ai' && fb.feedback) ? '<p class="ll-ai-feedback" data-ai-feedback><strong>AI feedback:</strong> ' + esc(fb.feedback) + '</p>' : '';
+  const aiFeedbackLabel = fb.marker ? (fb.marker.mode === 'local-ai' ? (currentLanguage() !== 'en' ? tOr('marker.nextStep', 'Next step:') : 'Next step:') : tOr('marker.aiFeedback', 'AI feedback:')) : '';
+  const aiFeedbackHtml = (fb.marker && (fb.marker.mode === 'ai' || fb.marker.mode === 'local-ai') && fb.feedback) ? '<p class="ll-ai-feedback" data-ai-feedback><strong>' + aiFeedbackLabel + '</strong> ' + esc(fb.feedback) + '</p>' : '';
   if (fb.correct) {
     return '<section class="ll-card ll-feedback is-correct" aria-labelledby="ll-feedback-title"><div class="ll-feedback-mark">' + icon('check', 30) + '</div><p class="eyebrow">' + (isFinal ? 'Final check' : 'Marked') + ' · correct</p><h1 class="ll-heading" id="ll-feedback-title">' + (fb.firstTry ? 'Right first time.' : 'That is it.') + '</h1>' +
       (fb.summary && fb.summary !== 'Correct.' ? '<p class="ll-feedback-sum">' + esc(fb.summary) + '</p>' : '') + aiFeedbackHtml +
@@ -722,15 +750,22 @@ function whiteboardMethodLine(rec) {
   const m = rec.marker || null;
   const hand = r.method === 'ocr' || r.method === 'ocr-edited';
   const lr = rec.localReader || null;
+  const localMark = !!(m && m.mode === 'local-ai');
   const localLine = lr
     ? (lr.read
-      ? ' Local AI read the answer (' + (lr.label || 'read by local AI') + (lr.explanation ? ': ' + lr.explanation : '') + '). The mark still came from the mark-scheme rules.'
+      ? ' Local AI read the answer (' + (lr.label || 'read by local AI') + (lr.explanation ? ': ' + lr.explanation : '') + '). The mark came from ' + (localMark ? 'the local AI marker against the mark scheme; the app calculated the score.' : 'the mark-scheme rules.')
       : ' Local AI reader was not available (' + (lr.reason || 'not available') + '), so OnTask used its existing reader.')
     : '';
+  if (m && m.mode === 'local-ai') {
+    return tOr('marker.markedByLocalAI', 'Marked by local AI') + (m.model ? ' · ' + m.model : '') + (hand ? ' from the recognised handwriting text.' : ' from the typed answer.') + (r.method === 'ocr-edited' ? ' You fixed the recognised text before marking.' : '') + ' Ink attached.' + localLine;
+  }
   if (m && m.mode === 'ai') {
     return 'Marked by AI' + (m.provider ? ' · ' + m.provider : '') + (m.model ? ' · ' + m.model : '') + (hand ? ' from the recognised handwriting text.' : ' from the typed answer.') + (r.method === 'ocr-edited' ? ' You fixed the recognised text before marking.' : '') + ' Ink attached.' + localLine;
   }
-  if (m && m.mode === 'fallback') return 'Offline fallback used: the AI marker was not available (' + (m.reason || 'not available') + '). Marked by key-point matching' + (hand ? ' from the recognised handwriting text' : ' from the typed answer') + '. Check each point against your handwriting.' + localLine;
+  if (m && m.mode === 'fallback') {
+    if (m.provider === 'local' || /local AI/i.test(String(m.reason || ''))) return (currentLanguage() !== 'en' ? tOr('marker.markedByRules', 'Offline fallback used: marked by built-in rules') : 'Offline fallback used: the local AI marker was not available') + (currentLanguage() !== 'en' ? '' : ' (' + (m.reason || 'not available') + ')') + '. ' + (currentLanguage() !== 'en' ? '' : 'Marked by the built-in rules') + (hand ? ' from the recognised handwriting text' : ' from the typed answer') + '. Check each point against your handwriting.' + localLine;
+    return 'Offline fallback used: the AI marker was not available (' + (m.reason || 'not available') + '). Marked by key-point matching' + (hand ? ' from the recognised handwriting text' : ' from the typed answer') + '. Check each point against your handwriting.' + localLine;
+  }
   if (r.method === 'ocr') return 'Marked from the recognised handwriting text (OCR, no edits). Ink attached. Check any misread words in the recognised text below.' + localLine;
   if (r.method === 'ocr-edited') return 'Marked from the recognised text after you fixed misread words. Ink attached.' + localLine;
   return 'Marked from the typed fallback; check each point against your handwriting. Ink attached.' + localLine;
@@ -787,11 +822,11 @@ function whiteboardDynamicHtml() {
   const ocrBlock = whiteboardOcrBlockHtml(wb);
   let result = '';
   if (rec) {
-    const pts = (rec.points || []).map(p => '<li class="' + (p.earned ? 'is-earned' : 'is-missed') + '">' + (p.earned ? icon('check', 14) : icon('x', 14)) + '<span>' + esc(p.label) + '</span><span class="wb-point-mark">' + (p.earned ? 'earned' : 'missing') + (p.marks ? ' · ' + p.marks : '') + '</span></li>').join('');
+    const pts = (rec.points || []).map(p => '<li class="' + (p.earned ? 'is-earned' : 'is-missed') + '">' + (p.earned ? icon('check', 14) : icon('x', 14)) + '<span>' + esc(p.label) + '</span><span class="wb-point-mark">' + (p.earned ? 'earned' : 'missing') + (p.marks ? ' · ' + p.marks : '') + '</span>' + (p.reason ? '<span class="wb-point-reason">' + esc(p.reason) + '</span>' : '') + '</li>').join('');
     const missing = (rec.missingPoints && rec.missingPoints.length) ? '<div class="wb-missing"><h4>Missing mark-scheme points</h4><ul>' + rec.missingPoints.map(m => '<li>' + esc(m) + '</li>').join('') + '</ul></div>' : '';
     const teachList = (rec.teachPoints && rec.teachPoints.length) ? rec.teachPoints : (rec.missingPoints || []).map(m => ({ label: m, tip: 'Include this point clearly in a full-mark answer.' }));
     const teach = teachList.length ? '<div class="wb-teach"><p class="eyebrow">' + icon('book', 14) + ' Teach the missing points</p><ul>' + teachList.map(t => '<li><strong>' + esc(t.label) + '</strong><span>' + esc(t.tip || 'Include this point clearly in a full-mark answer.') + '</span></li>').join('') + '</ul>' + (rec.model ? '<p class="wb-model"><strong>Model answer:</strong> ' + nl2br(rec.model) + '</p>' : '') + (rec.reteach ? '<p class="wb-reteach">' + nl2br(rec.reteach) + '</p>' : '') + '<button type="button" class="btn btn-primary btn-lg" data-action="whiteboardRetry">' + icon('rotate', 17) + ' Try this question again</button></div>' : '<p class="wb-full-marks">' + icon('spark', 15) + ' Every mark-scheme point earned.</p>';
-    const aiMark = rec.marker && rec.marker.mode === 'ai';
+    const aiMark = rec.marker && (rec.marker.mode === 'ai' || rec.marker.mode === 'local-ai');
     const markNote = (rec.points && rec.points.length && !aiMark) ? '<p class="wb-mark-note" data-mark-note>Marking is key-point matching. It can miss nuance; it is not examiner-level marking.</p>' : '';
     const markerLine = markerNoteHtml(rec.marker, 'wb-marker');
     const markUnsure = rec.markingUnsure && rec.markingNote ? '<p class="wb-mark-unsure" data-wb-mark-unsure role="note">' + icon('rotate', 14) + ' ' + esc(rec.markingNote) + '</p>' : '';
@@ -920,7 +955,7 @@ function mockLockHtml() {
   const timer = '<div class="mock-timer-box' + timeClass + '" aria-live="polite"><span class="mock-timer-label">' + icon('clock', 14) + 'Time left</span><strong class="mock-timer" data-mock-timer aria-label="Mock paper time left">' + minutesToClock(remaining) + '</strong><span class="mock-timer-sub">' + esc(view.paperCode || '') + ' · ' + (view.durationMin || 0) + ' min · ' + (view.marksTotal || 0) + ' marks</span></div>';
   let qbody = '';
   if (submitted && result) {
-    const pts = current.kind === 'written' && result.points && result.points.length ? '<div class="ll-points mock-points-live"><p class="eyebrow">Mark scheme — key points</p><ul>' + result.points.map(p => '<li class="' + (p.earned ? 'is-hit' : 'is-miss') + '">' + (p.earned ? icon('check', 14) : '<span class="ll-point-dot" aria-hidden="true"></span>') + '<span>' + esc(p.label) + ' (' + p.marks + ' mark' + (p.marks === 1 ? '' : 's') + ' · ' + (p.earned ? 'earned' : 'missed') + ')</span></li>').join('') + '</ul></div>' : '';
+    const pts = current.kind === 'written' && result.points && result.points.length ? '<div class="ll-points mock-points-live"><p class="eyebrow">Mark scheme — key points</p><ul>' + result.points.map(p => '<li class="' + (p.earned ? 'is-hit' : 'is-miss') + '">' + (p.earned ? icon('check', 14) : '<span class="ll-point-dot" aria-hidden="true"></span>') + '<span class="ll-point-body"><span class="ll-point-label">' + esc(p.label) + ' (' + p.marks + ' mark' + (p.marks === 1 ? '' : 's') + ' · ' + (p.earned ? 'earned' : 'missed') + ')</span>' + (p.reason ? '<span class="ll-point-reason">' + esc(p.reason) + '</span>' : '') + '</span></li>').join('') + '</ul></div>' : '';
     const isChoiceMock = current.kind !== 'written' && current.inputType === 'choice';
     const mockMarker = isChoiceMock ? '<p class="ll-marker is-rules" data-marker="exact">' + icon('check', 14) + ' Multiple-choice answers are checked exactly against the correct option.</p>' : markerNoteHtml(result.marker, 'mock-marker');
     const mockUnsure = result.markingNote ? '<p class="ll-mark-unsure" data-mark-unsure role="note">' + esc(result.markingNote) + '</p>' : '';
@@ -1029,7 +1064,7 @@ function pastPaperPanelHtml(lesson, view, payload) {
       '<p class="form-hint">Worked answers and mark points stay hidden until you try. You can retry on the whiteboard, or type instead if you have no pen.</p>' +
       '<div class="ll-actions"><button type="button" class="btn btn-primary btn-lg" data-action="whiteboardOpen" data-autofocus>' + icon('book', 18) + ' Answer on whiteboard</button><button type="button" class="btn btn-secondary btn-lg" data-action="whiteboardOpen" data-mode="type">' + icon('edit', 17) + ' Type instead</button></div>';
   } else {
-    const pts = (res.points || []).map(p => '<li class="' + (p.earned ? 'is-earned' : 'is-missed') + '">' + (p.earned ? icon('check', 14) : icon('x', 14)) + '<span>' + esc(p.label) + '</span><span class="wb-point-mark">' + (p.earned ? 'earned' : 'missing') + (p.marks ? ' · ' + p.marks : '') + '</span></li>').join('');
+    const pts = (res.points || []).map(p => '<li class="' + (p.earned ? 'is-earned' : 'is-missed') + '">' + (p.earned ? icon('check', 14) : icon('x', 14)) + '<span>' + esc(p.label) + '</span><span class="wb-point-mark">' + (p.earned ? 'earned' : 'missing') + (p.marks ? ' · ' + p.marks : '') + '</span>' + (p.reason ? '<span class="wb-point-reason">' + esc(p.reason) + '</span>' : '') + '</li>').join('');
     const missing = (res.missingPoints && res.missingPoints.length) ? '<div class="wb-missing"><h4>Missing mark-scheme points</h4><ul>' + res.missingPoints.map(m => '<li>' + esc(m) + '</li>').join('') + '</ul></div>' : '';
     const ppUnsure = res.markingNote ? '<p class="ll-mark-unsure" data-mark-unsure role="note">' + esc(res.markingNote) + '</p>' : '';
     const ppTeach = (res.teachPoints && res.teachPoints.length) ? '<div class="ll-teach-points" data-teach-points><p class="eyebrow">' + icon('book', 14) + ' Targeted re-teach</p><ul>' + res.teachPoints.map(t => '<li><strong>' + esc(t.label) + '</strong><span>' + esc(t.tip || 'Include this point clearly.') + '</span></li>').join('') + '</ul></div>' : '';
@@ -1474,7 +1509,7 @@ const actions = {
     try {
       const res = await api.testLocalReaderConfig({ localRead: enabled, localModel: model });
       const msg = res && res.ok
-        ? 'Local reader is ready · ' + (res.modelLabel || '') + ' via ' + (res.backendLabel || 'local') + ' · ' + (res.freeMb != null ? res.freeMb + ' MB free' : '')
+        ? 'Local reader and marker are ready · ' + (res.modelLabel || '') + ' via ' + (res.backendLabel || 'local') + ' · ' + (res.freeMb != null ? res.freeMb + ' MB free' : '')
         : 'Local reader is not available: ' + ((res && (res.reason || res.error)) || 'unknown reason') + ' The existing reader still works.';
       UI.localReaderTest = msg;
       if (out) { out.textContent = msg; out.className = 'ai-test-result ' + (res && res.ok ? 'is-ok' : 'is-bad'); }
@@ -2089,7 +2124,7 @@ const forms = {
     if (btn) busyButton(btn, true, 'Saving…');
     try {
       await api.saveLocalReaderConfig({ localRead: enabled, localModel: model });
-      UI.localReaderTest = enabled ? 'Local reader settings saved. OnTask checked this Mac for Ollama, llama.cpp and the model.' : 'Local AI reading is off. OnTask uses the existing offline reader.';
+      UI.localReaderTest = enabled ? 'Local reader and marker settings saved. OnTask checked this Mac for Ollama, llama.cpp and the model.' : 'Local AI reading and marking is off. OnTask uses the existing offline reader and built-in rules.';
       await syncSnapshot();
       toast('Local reader settings saved.');
     } catch (e) { if (btn) busyButton(btn, false); setFormError(form, errText(e)); }
@@ -2244,6 +2279,12 @@ function closeAllOverlays() {
 
 /* ---------- changes and inputs ---------- */
 const changes = {
+  languageSetting(el) {
+    const lang = (window.OnTaskI18n && window.OnTaskI18n.normalise(el.value)) || 'en';
+    try { localStorage.setItem('ontask:language', lang); } catch (e) {}
+    applyLanguageDir();
+    if (typeof renderApp === 'function') renderApp();
+  },
   listeningCheck(el) {
     const qid = el.dataset.qid || '';
     const idx = Number(el.dataset.idx);
@@ -2428,6 +2469,8 @@ document.addEventListener('input', (e) => {
   if (fn) fn(el);
 });
 document.addEventListener('keydown', handleKeydown);
+
+applyLanguageDir();
 
 /* ---------- boot ---------- */
 async function boot() {

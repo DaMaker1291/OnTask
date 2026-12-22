@@ -89,11 +89,12 @@
       const r = aiMark.result;
       const unsure = !!r.unsure;
       const correct = !!r.correct && !unsure;
-      const pts = Array.isArray(r.points) ? r.points.map(function (p) { return { label: p.label, earned: !!p.earned, marks: Number(p.marks) || 1 }; }) : [];
+      const pts = Array.isArray(r.points) ? r.points.map(function (p) { return { label: p.label, earned: !!p.earned, marks: Math.min(total, Number(p.marks) > 0 ? Math.round(Number(p.marks)) : 1), reason: p && typeof p.reason === 'string' ? p.reason.trim() : '' }; }) : [];
       const missed = pts.filter(function (p) { return !p.earned; }).map(function (p) { return p.label; });
-      const answerTotal = pts.reduce(function (s, p) { return s + p.marks; }, 0);
+      const answerTotal = pts.filter(function (p) { return p.earned; }).reduce(function (s, p) { return s + p.marks; }, 0);
+      const awarded = correct ? Math.min(total, Math.max(total, answerTotal)) : 0;
       return {
-        awarded: correct ? (answerTotal > 1 ? answerTotal : total) : 0, total: total, correct: correct, unitOk: correct,
+        awarded: awarded, total: total, correct: correct, unitOk: correct,
         expected: expectedAnswer(question), given: String(raw == null ? '' : raw).slice(0, 4000),
         summary: r.summary || (correct ? 'Correct.' : 'Not quite.'), why: nq.why || '', reteach: r.reteach || nq.reteach || '', points: pts,
         pointsHit: pts.filter(function (p) { return p.earned; }).map(function (p) { return p.label; }), pointsMissed: missed,
@@ -134,11 +135,13 @@
         const src = byLabel[label] || (aiPts.length === kp.length ? aiPts[i] : null);
         const earned = !!(src && src.earned) && !unsure;
         if (earned) awarded += marks;
-        return { label: label, earned: earned, marks: marks };
+        const reason = src && typeof src.reason === 'string' ? src.reason.trim() : '';
+        return { label: label, earned: earned, marks: marks, reason: reason };
       });
       const missed = points.filter(function (p) { return !p.earned; });
       const missedLabels = missed.map(function (p) { return p.label; });
-      const totalMarks = Math.max(total, sumMarks);
+      const totalMarks = total > 0 ? Math.min(total, sumMarks || total) : (sumMarks || 1);
+      if (awarded > totalMarks) awarded = totalMarks;
       const correct = awarded >= totalMarks && cleanedLen(raw) > 0 && !unsure;
       const rawTeach = Array.isArray(r.teachPoints) ? r.teachPoints : [];
       const teachPoints = missed.map(function (p) {

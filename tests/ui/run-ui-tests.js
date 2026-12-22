@@ -3230,6 +3230,49 @@ async function main() {
     } finally { await rApp.close(); }
   });
 
+  await test('Round 30 UI: local AI fallback says built-in rules, marking language selector works in Arabic RTL, and feedback wraps at 320 px', async () => {
+    const { app: mApp, page: mPage, errors: mErrors } = await launch({ seed: true });
+    try {
+      const I18n = require(path.join(ROOT, 'src', 'core', 'i18n'));
+      await waitText(mPage, 'An Inspector Calls');
+      await click(mPage, '[data-action="go"][data-view="settings"]');
+      await mPage.waitForSelector('[data-local-reader-card]', { timeout: 10000 });
+      const langOpts = await mPage.locator('#marking-language option').allTextContents();
+      assert.equal(langOpts.length, 7, 'seven marking language options');
+      assert.ok(langOpts.some(function (t) { return /draft/i.test(t); }), 'draft packs are marked as drafts');
+      await mPage.selectOption('#marking-language', 'ar');
+      await mPage.waitForFunction(() => document.documentElement.dir === 'rtl', null, { timeout: 5000 });
+      await mPage.waitForSelector('#local-read-enabled', { timeout: 5000 });
+      await mPage.locator('#local-read-enabled').check();
+      await click(mPage, 'form[data-form="localReaderSettings"] button[type="submit"]');
+      await waitText(mPage, 'Local reader settings saved.', 10000);
+      const snap = await mPage.evaluate(async () => await window.ontask.getSnapshot());
+      assert.equal(snap.data.settings.ai.localRead, true, 'local AI switch is on');
+      await mPage.evaluate(() => window.ontask.startLesson({ topic: 'moles', level: 'GCSE' }));
+      await mPage.waitForSelector('.lesson-lock', { timeout: 12000 });
+      let cur = await lessonCurrent(mPage);
+      let guard = 0;
+      while (cur && guard++ < 12) {
+        if (cur.stage === 'teach' || cur.stage === 'recap') { await click(mPage, '[data-action="lessonAdvance"]'); cur = await lessonCurrent(mPage); continue; }
+        if (cur.stage === 'question') break;
+        break;
+      }
+      assert.ok(cur && cur.stage === 'question' && cur.q, 'reached a lesson question');
+      await answerLessonQuestion(mPage, cur.q, 'wrong');
+      await mPage.waitForSelector('.ll-feedback [data-marker="fallback"]', { timeout: 8000 });
+      await waitText(mPage, I18n.t('marker.markedByRules', 'ar'), 5000);
+      const fbText = await mPage.locator('.ll-feedback').innerText();
+      assert.match(fbText, new RegExp(I18n.t('marker.markedByRules', 'ar').slice(0, 16)), 'fallback label is translated in Arabic');
+      assert.ok(!/Marked by AI/i.test(fbText), 'fallback is never labelled as AI marking');
+      await resize(mApp, 320, 760);
+      await mPage.waitForTimeout(200);
+      const overflow = await mPage.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+      assert.ok(overflow <= 2, 'marking feedback has no horizontal overflow at 320 px in Arabic, got ' + overflow + ' px');
+      await shot(mPage, '146-round30-local-fallback-arabic-320');
+      assert.deepEqual(mErrors, []);
+    } finally { await mApp.close(); }
+  });
+
   const failed = results.filter(r => !r.ok);
   fs.writeFileSync(path.join(ROOT, 'out', 'ui-test-results.json'), JSON.stringify({ when: new Date().toISOString(), total: results.length, passed: results.length - failed.length, failed: failed.length, results }, null, 2));
   console.log('\n' + (results.length - failed.length) + ' passed, ' + failed.length + ' failed, ' + results.length + ' total');

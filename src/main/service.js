@@ -93,6 +93,15 @@ class OnTaskService {
     return data;
   }
   _aiReady() { return aiMarker.status(this.engine.state.settings.ai).configured; }
+  _localMarkingOn() { return LocalReader.normalizeConfig(this.engine.state.settings.ai).enabled; }
+  _localMarkInput(meta, answer, markingMode) {
+    const input = Object.assign({}, meta || {});
+    if (meta && meta.answer != null && String(meta.answer).trim() !== '') input.expected = String(meta.answer);
+    input.answer = String(answer == null ? '' : answer);
+    input.markingMode = markingMode || 'full';
+    if (input.minPoints == null) input.minPoints = 1;
+    return input;
+  }
   saveAiConfig(patch) {
     const p = patch && typeof patch === 'object' ? patch : {};
     const aiPatch = {};
@@ -711,11 +720,22 @@ class OnTaskService {
     if (active.kind === 'mock') throw new Error('A mock paper is running. Submit your mock answer instead.');
     let meta = null;
     try { meta = this.engine.whiteboardQuestionMeta(); } catch (e) { meta = null; }
-    if (this._aiReady() && meta && meta.questionType !== 'choice') return this._submitLessonAnswerAI(answer, meta);
+    if (meta && meta.questionType !== 'choice') {
+      if (this._localMarkingOn()) return this._submitLessonAnswerLocal(answer, meta);
+      if (this._aiReady()) return this._submitLessonAnswerAI(answer, meta);
+    }
     this.engine.submitLessonAnswer(answer, this.now());
     this._persist(true);
     this._broadcastState();
     return { ok: true };
+  }
+  async _submitLessonAnswerLocal(answer, meta) {
+    const localMark = await LocalReader.mark(this._localMarkInput(meta, answer, 'lesson'), { settingsAi: this.engine.state.settings.ai });
+    if (localMark.ok) this.engine.submitLessonAnswer(answer, this.now(), localMark, null);
+    else this.engine.submitLessonAnswer(answer, this.now(), null, localMark);
+    this._persist(true);
+    this._broadcastState();
+    return { ok: true, ai: localMark.ok ? 'local-ai' : 'fallback' };
   }
   async _submitLessonAnswerAI(answer, meta) {
     const aiMark = await aiMarker.mark(Object.assign({}, meta, { answer: String(answer == null ? '' : answer), markingMode: 'lesson' }), { settingsAi: this.engine.state.settings.ai });
@@ -751,11 +771,23 @@ class OnTaskService {
     if (!active || active.mode !== 'lesson' || active.kind !== 'mock') throw new Error('No mock paper is running.');
     let meta = null;
     try { meta = this.engine.whiteboardQuestionMeta(); } catch (e) { meta = null; }
-    if (this._aiReady() && meta && meta.questionType !== 'choice') return this._submitMockAnswerAI(answer, meta);
+    if (meta && meta.questionType !== 'choice') {
+      if (this._localMarkingOn()) return this._submitMockAnswerLocal(answer, meta);
+      if (this._aiReady()) return this._submitMockAnswerAI(answer, meta);
+    }
     const marked = this.engine.submitMockAnswer(answer, this.now());
     this._persist(true);
     this._broadcastState();
     return { ok: true, marked: marked };
+  }
+  async _submitMockAnswerLocal(answer, meta) {
+    const localMark = await LocalReader.mark(this._localMarkInput(meta, answer, 'full'), { settingsAi: this.engine.state.settings.ai });
+    let marked;
+    if (localMark.ok) marked = this.engine.submitMockAnswer(answer, this.now(), localMark, null);
+    else marked = this.engine.submitMockAnswer(answer, this.now(), null, localMark);
+    this._persist(true);
+    this._broadcastState();
+    return { ok: true, marked: marked, ai: localMark.ok ? 'local-ai' : 'fallback' };
   }
   async _submitMockAnswerAI(answer, meta) {
     const aiMark = await aiMarker.mark(Object.assign({}, meta, { answer: String(answer == null ? '' : answer), markingMode: 'full' }), { settingsAi: this.engine.state.settings.ai });
@@ -839,9 +871,28 @@ class OnTaskService {
         }
       }
     }
+    if (localCfg.enabled && meta && meta.questionType !== 'choice') {
+      const answer = String(x.answerText == null ? (x.answer == null ? '' : x.answer) : x.answerText).trim();
+      if (answer) return this._markWhiteboardLocal(x, meta);
+      const r0 = this.engine.markWhiteboard(x, this.now());
+      if (r0 && x.localReaderInfo) r0.localReader = x.localReaderInfo;
+      if (r0 && r0.marked) { this._persist(true); this._broadcastState(); }
+      return r0;
+    }
     if (this._aiReady() && meta) {
       return this._markWhiteboardAI(x, meta);
     }
+    const r = this.engine.markWhiteboard(x, this.now());
+    if (r && x.localReaderInfo) r.localReader = x.localReaderInfo;
+    if (r && r.marked) { this._persist(true); this._broadcastState(); }
+    return r;
+  }
+  async _markWhiteboardLocal(x, meta) {
+    const answer = String(x.answerText == null ? (x.answer == null ? '' : x.answer) : x.answerText).trim();
+    const input = this._localMarkInput(meta, answer, (meta.kind === 'lesson' && meta.questionType === 'written') ? 'lesson' : 'full');
+    const localMark = await LocalReader.mark(input, { settingsAi: this.engine.state.settings.ai });
+    if (localMark.ok) x.aiMark = localMark;
+    else x.aiFail = localMark;
     const r = this.engine.markWhiteboard(x, this.now());
     if (r && x.localReaderInfo) r.localReader = x.localReaderInfo;
     if (r && r.marked) { this._persist(true); this._broadcastState(); }

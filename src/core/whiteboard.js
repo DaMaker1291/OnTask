@@ -60,25 +60,45 @@
     const labels = [];
     const marks = {};
     (q.keyPoints || []).forEach(function (k) { labels.push(k.label); marks[k.label] = Number(k.marks) > 0 ? Math.round(Number(k.marks)) : 1; });
-    if (!labels.length) return { points: [], hit: hit, missed: missed, awardedMarks: 0, totalMarks: 0 };
-    const points = labels.map(function (l) { return { label: l, earned: hit.indexOf(l) >= 0, marks: marks[l] }; });
+    if (!labels.length) {
+      const aiPts = Array.isArray(marked.points) ? marked.points : [];
+      if (!aiPts.length) return { points: [], hit: hit, missed: missed, awardedMarks: 0, totalMarks: 0 };
+      const points = aiPts.map(function (p) {
+        return { label: p.label || 'Correct answer', earned: !!p.earned, marks: Number(p.marks) > 0 ? Math.round(Number(p.marks)) : 1, reason: p.reason ? String(p.reason) : '' };
+      });
+      const awardedMarks = points.filter(function (p) { return p.earned; }).reduce(function (s, p) { return s + p.marks; }, 0);
+      const totalMarks = points.reduce(function (s, p) { return s + p.marks; }, 0);
+      return { points: points, hit: points.filter(function (p) { return p.earned; }).map(function (p) { return p.label; }), missed: points.filter(function (p) { return !p.earned; }).map(function (p) { return p.label; }), awardedMarks: awardedMarks, totalMarks: totalMarks };
+    }
+    const reasons = {};
+    (Array.isArray(marked.points) ? marked.points : []).forEach(function (p) { if (p && p.label != null) reasons[String(p.label)] = p.reason ? String(p.reason) : ''; });
+    const points = labels.map(function (l) { return { label: l, earned: hit.indexOf(l) >= 0, marks: marks[l], reason: reasons[l] || '' }; });
     const awardedMarks = points.filter(function (p) { return p.earned; }).reduce(function (s, p) { return s + p.marks; }, 0);
     const totalMarks = points.reduce(function (s, p) { return s + p.marks; }, 0);
     return { points: points, hit: hit, missed: missed, awardedMarks: awardedMarks, totalMarks: totalMarks };
   }
-  function aiRecordFields(aiMark, baseFallback) {
+  function aiRecordFields(aiMark, baseFallback, schemeTotal) {
     const r = aiMark.result || {};
-    const pts = Array.isArray(r.points) ? r.points.map(function (p) { return { label: p.label, earned: !!p.earned, marks: Number(p.marks) || 1 }; }) : [];
-    const total = pts.reduce(function (s, p) { return s + p.marks; }, 0) || (Number(r.total) || 0);
-    const awarded = pts.filter(function (p) { return p.earned; }).reduce(function (s, p) { return s + p.marks; }, 0);
+    const cap = Number(schemeTotal) > 0 ? Math.round(Number(schemeTotal)) : 0;
+    const rawPts = Array.isArray(r.points) ? r.points : [];
+    const pts = rawPts.map(function (p) {
+      const m = Number(p.marks) > 0 ? Math.round(Number(p.marks)) : 1;
+      return { label: p.label || 'Correct answer', earned: !!p.earned, marks: cap > 0 ? Math.min(cap, m) : m, reason: p && typeof p.reason === 'string' ? p.reason.trim() : '' };
+    });
+    let total = pts.reduce(function (s, p) { return s + p.marks; }, 0) || (Number(r.total) || 0);
+    if (cap > 0) total = Math.min(cap, total || cap);
+    if (total <= 0) total = cap || 1;
+    let awarded = pts.filter(function (p) { return p.earned; }).reduce(function (s, p) { return s + p.marks; }, 0);
+    if (awarded > total) awarded = total;
     const missing = pts.filter(function (p) { return !p.earned; }).map(function (p) { return p.label; });
     const unsure = !!r.unsure;
+    const correct = !unsure && (pts.length ? awarded >= total : !!r.correct);
     return Object.assign({}, baseFallback || {}, {
-      marked: true, correct: !!r.correct && !unsure, awarded: awarded, total: total, maxMarks: total,
+      marked: true, correct: correct, awarded: awarded, total: total, maxMarks: total,
       summary: r.summary || ('You earned ' + awarded + ' of ' + total + ' marks.'),
       why: r.feedback || (baseFallback && baseFallback.why) || '', reteach: r.reteach || (baseFallback && baseFallback.reteach) || '', expected: baseFallback && baseFallback.model ? baseFallback.model : '',
       points: pts, missingPoints: missing, teachMissing: missing.join('; '),
-      teachPoints: Array.isArray(r.teachPoints) ? r.teachPoints : missing.map(function (l) { return { label: l, tip: r.reteach || 'Include this point clearly.' }; }),
+      teachPoints: Array.isArray(r.teachPoints) && r.teachPoints.length ? r.teachPoints : missing.map(function (l) { return { label: l, tip: r.reteach || 'Include this point clearly.' }; }),
       model: baseFallback && baseFallback.model ? baseFallback.model : '', retry: true,
       marker: aiMark.marker || { mode: 'ai' },
       markingUnsure: unsure, markingNote: unsure ? 'The AI marker was not sure about this answer' + (r.unsureReason ? ': ' + r.unsureReason + '.' : '.') + ' Check the wording or write it again.' : ''
@@ -144,7 +164,7 @@
         if (aiOk) {
           const aiRec = aiRecordFields(aiMark, {
             model: String(nq.display || nq.answer) + (nq.unit ? ' ' + nq.unit : ''), reteach: nq.reteach || '', why: nq.why || ''
-          });
+          }, nq.unit ? 2 : 1);
           return { ok: true, marked: true, needsTyped: false, record: Object.assign(pqBase, doubt, aiRec, {
             marker: aiMark.marker || { mode: 'ai' },
             markingUnsure: !!(aiRec.markingUnsure || doubt.markingUnsure), markingNote: doubt.markingNote || aiRec.markingNote || ''
@@ -195,8 +215,8 @@
     if (aiOk && q.type !== 'choice') {
       const markedAi = Lesson.markAnswer(q, text, aiMark);
       const pts = pointsFromLesson(q, markedAi.result);
-      const total = q.type === 'written' ? Math.max(1, pts.totalMarks || q.keyPoints.length) : Math.max(1, Number(aiMark.result.total) || pts.totalMarks || 1);
-      const awarded = q.type === 'written' ? pts.awardedMarks : (Number(aiMark.result.awarded) || 0);
+      const total = Math.max(1, Number(markedAi.result.totalMarks) || pts.totalMarks || (q.type === 'written' ? q.keyPoints.length : 1));
+      const awarded = Math.max(0, Math.min(total, Number(markedAi.result.awardedMarks) || pts.awardedMarks || 0));
       const missing = pts.points.filter(function (p) { return !p.earned; }).map(function (p) { return p.label; });
       if (!pts.points.length && q.type !== 'written') {
         const okAi = !!markedAi.correct;

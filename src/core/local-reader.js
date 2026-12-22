@@ -1,16 +1,20 @@
 'use strict';
 /*
  * OnTask local reader (Round 27).
- * A small optional local model transcribes and explains handwriting or typed
- * maths. It NEVER awards a mark: the mark-scheme rules and MathAnswer.equivalence
- * decide the mark. Default Qwen3.5 2B Q4 via Ollama, else llama.cpp, else the
- * existing bundled offline reader. Never allows a 7B+ model, never pulls a
- * model, runs one request at a time, unloads Ollama after each read, and stops
- * if free memory is low. Safe to import in Node tests with mocked fetch/memory.
+ * A small optional local model reads handwriting or typed maths and, from Round
+ * 30, marks answers point by point against the real mark scheme. The app still
+ * calculates the final score from the canonical mark-scheme points, so the model
+ * can never invent marks. If the model is unavailable, slow or gives a bad
+ * reply, OnTask silently falls back to the built-in rules. Default Qwen3.5 2B Q4
+ * via Ollama, else llama.cpp. Never allows a 7B+ model, never pulls a model,
+ * runs one request at a time, unloads Ollama after each call, and stops if free
+ * memory is low. Safe to import in Node tests with mocked fetch/memory.
  */
 const os = require('os');
 const { execFileSync } = require('child_process');
 const AiMarking = require('./ai-marking');
+const LocalRubric = require('./local-rubric');
+const MARK_TIMEOUT_MS = 45000;
 
 const MODELS = [
   { id: 'qwen3.5-2b-q4', label: 'Qwen3.5 2B Q4', ollamaTag: 'qwen3.5:2b', approxMb: 1200, recommended: true },
@@ -23,7 +27,7 @@ const CONTEXT_MAX = 4096;
 const CONTEXT_DEFAULT = 2048;
 const DEFAULT_OLLAMA_URL = 'http://127.0.0.1:11434';
 const DEFAULT_LLAMA_URL = 'http://127.0.0.1:8080';
-const SMALL_MODEL_NOTE = 'A small model makes more mistakes than a big one. It only reads and explains your writing; the mark still comes from the mark scheme.';
+const SMALL_MODEL_NOTE = 'A small model makes more mistakes than a big one. It can read your writing and mark each point against the mark scheme, but the app calculates the final score from the mark-scheme points, not from the model.';
 const BIG_MODEL_RE = /(?:^|[^0-9])(?:7|8|9|1[0-9]|2[0-9]|3[0-9]|[4-9]0)b(?:[^a-z]|$)|70b|mixtral|qwen.*(?:7|14|32|72)b|llama.*(?:7|8|13|70)b/i;
 
 let busy = false;
@@ -143,7 +147,7 @@ function status(settingsAi, opts) {
   let reason = '';
   let available = false;
   if (!cfg.enabled) {
-    reason = 'Local AI reading is off. OnTask uses the existing offline reader.';
+    reason = 'Local AI reading and marking is off. OnTask uses the existing offline reader or built-in rules.';
   } else if (cfg.rejectedModel) {
     reason = 'That model is too big for this Mac. OnTask only allows Qwen3.5 2B, Qwen3.5 4B or Llama 3.2 3B. Using the existing reader.';
   } else if (!memoryOk) {
@@ -154,7 +158,7 @@ function status(settingsAi, opts) {
     reason = 'The model ' + cfg.model.label + ' is not installed in Ollama. In a terminal run: ollama pull ' + cfg.model.ollamaTag + '. Until then OnTask uses the existing offline reader.';
   } else {
     available = true;
-    reason = 'Local AI reading is on: ' + cfg.model.label + ' via ' + backendLabel(backend, cfg) + ' is ready. It only reads and explains; the mark still comes from the mark scheme.';
+    reason = 'Local AI reading and marking is on: ' + cfg.model.label + ' via ' + backendLabel(backend, cfg) + ' is ready. It reads and marks each point against the mark scheme; the app calculates the final score from the mark-scheme points.';
   }
   if (o.busy != null ? o.busy : busy) reason = 'The local AI reader is already reading one answer. A second request is dropped back to the existing reader, not stacked.';
   return {
@@ -266,6 +270,7 @@ async function ollamaChat(cfg, prompt, imageData, ctx, opts) {
     options: { temperature: 0, num_ctx: ctx },
     messages: [{ role: 'system', content: prompt.system }, { role: 'user', content: prompt.user }]
   };
+  if (opts.maxTokens) body.options.num_predict = Math.max(32, Number(opts.maxTokens) || 400);
   if (imageData) body.messages[1].images = [imageData];
   const res = await fetchJson(cfg.ollamaUrl + '/api/chat', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
@@ -373,6 +378,85 @@ async function read(input, opts) {
     busy = false;
   }
 }
+
+function markFallback(skipped, reason, cfg) {
+  return {
+    ok: false, skipped: skipped, localMark: false, engineKind: 'local-ai-unavailable',
+    provider: 'local', label: 'Local AI marker not available',
+    reason: reason,
+    fallbackNote: reason + ' OnTask used the built-in rules instead.',
+    model: cfg ? cfg.model.id : '', modelLabel: cfg ? cfg.model.label : ''
+  };
+}
+
+/* Mark one answer point by point with the local model. Never throws; the app
+ * always computes the final score from the canonical mark-scheme points. */
+async function mark(input, opts) {
+  const o = opts || {};
+  const x = input || {};
+  const cfg = normalizeConfig(o.settingsAi || o.config || {});
+  if (!cfg.enabled) return markFallback('disabled', 'Local AI marking is off. OnTask used the built-in rules instead.', cfg);
+  if (cfg.rejectedModel) return markFallback('model-too-big', 'That model is too big for this Mac. OnTask only allows Qwen3.5 2B, Qwen3.5 4B or Llama 3.2 3B. It did not use or download a bigger model.', cfg);
+  const mem = memorySnapshot(o);
+  const requiredFreeMb = Math.max(600, cfg.model.approxMb);
+  if (mem.freeMb < requiredFreeMb) return markFallback('low-memory', 'Low memory: ' + mem.freeMb + ' MB free, but ' + cfg.model.label + ' needs about ' + requiredFreeMb + ' MB. OnTask did not start the local model.', cfg);
+  if (busy) return markFallback('busy', 'The local AI is already marking or reading one answer. OnTask dropped this request to the built-in rules instead of stacking it.', cfg);
+  let probeNow = o.probe;
+  if (!probeNow) {
+    if (lastProbe.checkedAt) probeNow = lastProbe;
+    else probeNow = await probe({ settingsAi: o.settingsAi || o.config, fetchImpl: o.fetchImpl, timeoutMs: o.probeTimeoutMs || 900 });
+  }
+  const backend = selectBackend(cfg, probeNow);
+  if (backend === 'bundled') return markFallback('bundled', 'Ollama and llama.cpp were not found. The local AI marker needs Ollama (or llama.cpp) and the model. OnTask used the built-in rules instead.', cfg);
+  if (backend === 'ollama' && !modelPresent(probeNow, cfg)) return markFallback('model-missing', 'The model ' + cfg.model.label + ' is not installed in Ollama. In a terminal run: ollama pull ' + cfg.model.ollamaTag + '. OnTask did not download it automatically.', cfg);
+  const prompt = LocalRubric.buildLocalMarkPrompt(x);
+  const timeoutMs = Math.max(20, Number(o.timeoutMs) || MARK_TIMEOUT_MS);
+  busy = true;
+  const started = Date.now();
+  let timedOut = false;
+  let timer = null;
+  try {
+    const work = backend === 'ollama'
+      ? ollamaChat(cfg, prompt, '', cfg.context, Object.assign({}, o, { timeoutMs: timeoutMs, maxTokens: o.maxTokens || 400 }))
+      : llamaChat(cfg, prompt, '', cfg.context, Object.assign({}, o, { timeoutMs: timeoutMs }));
+    const timeoutPromise = new Promise(function (_, reject) {
+      timer = setTimeout(function () {
+        timedOut = true;
+        const e = new Error('Local AI marking timed out.');
+        e.code = 'timeout';
+        reject(e);
+      }, timeoutMs);
+      if (timer.unref) timer.unref();
+    });
+    let raw;
+    try {
+      raw = await Promise.race([work, timeoutPromise]);
+    } finally {
+      if (timer) clearTimeout(timer);
+      if (backend === 'ollama') await unloadOllama(cfg, o);
+    }
+    const out = LocalRubric.normaliseLocalMark(raw, x, { model: cfg.model.id, modelLabel: cfg.model.label });
+    if (!out.ok) return markFallback('bad-reply', out.reason, cfg);
+    return {
+      ok: true, localMark: true, engineKind: 'local-ai', readBy: 'local-ai', markedBy: 'local-ai',
+      provider: 'local', backend: backend, engineLabel: backendLabel(backend, cfg),
+      engine: 'Local AI marker (' + cfg.model.label + ' via ' + backendLabel(backend, cfg) + ')',
+      model: cfg.model.id, modelLabel: cfg.model.label, context: cfg.context,
+      result: out.result, marker: out.marker,
+      points: out.result.points, awarded: out.result.awarded, total: out.result.total,
+      ms: Date.now() - started
+    };
+  } catch (err) {
+    const msg = String((err && err.message) || err || '');
+    if (timedOut || (err && (err.code === 'timeout' || err.name === 'AbortError')) || /abort|timed out|timeout/i.test(msg)) {
+      return markFallback('timeout', 'The local AI marker took too long and was stopped after ' + Math.round(timeoutMs / 1000) + ' seconds. OnTask used the built-in rules instead.', cfg);
+    }
+    return markFallback('error', classifyError(err, cfg, backend), cfg);
+  } finally {
+    busy = false;
+  }
+}
+
 async function readTyped(text, input, opts) {
   const payload = Object.assign({ mode: 'typed', text: String(text == null ? '' : text) }, input || {});
   return read(payload, opts);
@@ -392,6 +476,6 @@ module.exports = {
   SMALL_MODEL_NOTE: SMALL_MODEL_NOTE, DEFAULT_OLLAMA_URL: DEFAULT_OLLAMA_URL, DEFAULT_LLAMA_URL: DEFAULT_LLAMA_URL,
   normalizeConfig: normalizeConfig, clampContext: clampContext, getModel: getModel, isAllowedModel: isAllowedModel,
   memorySnapshot: memorySnapshot, selectBackend: selectBackend, modelPresent: modelPresent,
-  status: status, probe: probe, getProbe: getProbe, read: read, readTyped: readTyped, testConnection: testConnection,
+  status: status, probe: probe, getProbe: getProbe, read: read, readTyped: readTyped, mark: mark, testConnection: testConnection,
   buildReadPrompt: buildReadPrompt, parseReadReply: parseReadReply, fallback: fallback, _resetForTests: _resetForTests
 };

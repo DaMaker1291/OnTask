@@ -1208,7 +1208,7 @@
       if (x.localReaderInfo) rec.localReader = Object.assign({}, x.localReaderInfo);
       if (x.aiFail) {
         rec.marker = { mode: 'fallback', provider: x.aiFail.provider || '', model: x.aiFail.model || '', reason: x.aiFail.reason || 'AI marking was not available.' };
-        rec.markingNote = ((rec.markingNote ? rec.markingNote + ' ' : '') + 'Offline fallback used: the AI marker could not mark this answer (' + (x.aiFail.reason || 'not available') + ').');
+        rec.markingNote = ((rec.markingNote ? rec.markingNote + ' ' : '') + 'Offline fallback used: the AI marker could not mark this answer (' + (x.aiFail.reason || 'not available') + '). Marked by the built-in rules instead.');
       }
       if (rec.ink && rec.ink.image && rec.ink.image.length > 500000) rec.ink.image = rec.ink.image.slice(0, 500000);
       const record = Object.assign({ id: uid('wb'), at: t, studentName: this.studentName() }, rec);
@@ -1482,7 +1482,7 @@
       const marked = MockPapers.markQuestion(q, text, aiMark);
       if (aiFail) {
         marked.marker = { mode: 'fallback', provider: aiFail.provider || '', model: aiFail.model || '', reason: aiFail.reason || 'AI marking was not available.' };
-        marked.markingNote = ((marked.markingNote ? marked.markingNote + ' ' : '') + 'Offline fallback used: the AI marker could not mark this answer (' + (aiFail.reason || 'not available') + ').');
+        marked.markingNote = ((marked.markingNote ? marked.markingNote + ' ' : '') + 'Offline fallback used: the AI marker could not mark this answer (' + (aiFail.reason || 'not available') + '). Marked by the built-in rules instead.');
       }
       mock.answers[q.id] = { answer: text.slice(0, 8000), at: t, marked: marked };
       mock.submittedCount = Object.keys(mock.answers).length;
@@ -1600,7 +1600,7 @@
       const s = pair.active.lesson, fb = s.lastFeedback || {};
       if (aiFail && s.lastFeedback) {
         s.lastFeedback.marker = { mode: 'fallback', provider: aiFail.provider || '', model: aiFail.model || '', reason: aiFail.reason || 'AI marking was not available.' };
-        s.lastFeedback.markingNote = ((s.lastFeedback.markingNote ? s.lastFeedback.markingNote + ' ' : '') + 'Offline fallback used: the AI marker could not mark this answer (' + (aiFail.reason || 'not available') + ').');
+        s.lastFeedback.markingNote = ((s.lastFeedback.markingNote ? s.lastFeedback.markingNote + ' ' : '') + 'Offline fallback used: the AI marker could not mark this answer (' + (aiFail.reason || 'not available') + '). Marked by the built-in rules instead.');
       }
       const attempts = s.attempts || [];
       const entry = attempts[attempts.length - 1] || {};
