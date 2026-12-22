@@ -64,6 +64,35 @@ test('Round 31: aiMarker.status does not pass os.freemem as freeBytes', () => {
   }
 });
 
+test('Round 32: test memory hook wins over the macOS vm_stat path, and the vm_stat path still uses its own measure', () => {
+  LocalReader._resetForTests();
+  const vmStat = [
+    'Mach Virtual Memory Statistics: (page size of 16384 bytes)',
+    'Pages free:                                1000.',
+    'Pages active:                            120000.',
+    'Pages inactive:                           60000.',
+    'Pages speculative:                        20000.',
+    'Pages throttled:                              0.',
+    'Pages wired down:                         30000.',
+    'Pages purgeable:                           5000.'
+  ].join('\n');
+  // Real vm_stat path (no test hook): uses the reusable measure, not 189 MB.
+  const real = LocalReader.status(CFG, { platform: 'darwin', freemem: 189 * 1048576, vmStat: vmStat, totalBytes: 8 * GB, probe: PROBE });
+  assert.equal(real.freeMb, 1344);
+  assert.equal(real.available, true);
+  assert.equal(real.state, 'ready');
+  // Test hook set: the supplied fixture wins even when darwin vm_stat is present.
+  LocalReader._setMemoryForTests(function () { return 200 * 1048576; });
+  try {
+    const hooked = LocalReader.status(CFG, { platform: 'darwin', vmStat: vmStat, totalBytes: 8 * GB, probe: PROBE });
+    assert.equal(hooked.freeMb, 200, 'test fixture wins over vm_stat');
+    assert.equal(hooked.memoryOk, false);
+    assert.equal(hooked.state, 'low-memory');
+  } finally {
+    LocalReader._setMemoryForTests(null);
+  }
+});
+
 async function badgeAndCheck(settingsAi, memoryBytes, ollamaOn, models) {
   LocalReader._resetForTests();
   LocalReader._setMemoryForTests(function () { return memoryBytes; });

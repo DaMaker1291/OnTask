@@ -90,6 +90,12 @@ function availableFreeBytes(opts) {
   // sits in inactive/speculative pages. Use vm_stat so the free-memory guard is
   // realistic on an 8 GB M1 Mac, while still stopping when memory is really low.
   const o = opts || {};
+  // Test hook only: a supplied test memory value always wins over the real
+  // vm_stat/os.freemem read, so tests give the same result on macOS and Linux.
+  // memoryForTests is null in the app, so real macOS behaviour is unchanged.
+  if (typeof memoryForTests === 'function') {
+    try { const v = memoryForTests(o); if (typeof v === 'number' && Number.isFinite(v)) return v; } catch (e) {}
+  }
   const platform = o.platform || process.platform;
   if (platform === 'darwin') {
     try {
@@ -99,9 +105,6 @@ function availableFreeBytes(opts) {
     } catch (e) {}
   }
   if (typeof o.freemem === 'number' && Number.isFinite(o.freemem)) return o.freemem;
-  if (typeof memoryForTests === 'function') {
-    try { const v = memoryForTests(o); if (typeof v === 'number' && Number.isFinite(v)) return v; } catch (e) {}
-  }
   return os.freemem();
 }
 function memorySnapshot(opts) {

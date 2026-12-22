@@ -232,7 +232,15 @@ test('Round 30: timeout aborts cleanly, does not hang the lesson, and resets the
   LocalReader._resetForTests();
   const fake = fakeOllama({ hang: true });
   const started = Date.now();
-  const res = await LocalReader.mark(writtenQ, { settingsAi: CFG, probe: PROBE, freeBytes: FREE, fetchImpl: fake.fetchImpl, timeoutMs: 40 });
+  // The app's timeout timer is unref'd, so it does not keep Node alive on its own.
+  // Hold the event loop open for this test only, until the timeout fires.
+  const keepAlive = setTimeout(function () {}, 1000);
+  let res;
+  try {
+    res = await LocalReader.mark(writtenQ, { settingsAi: CFG, probe: PROBE, freeBytes: FREE, fetchImpl: fake.fetchImpl, timeoutMs: 40 });
+  } finally {
+    clearTimeout(keepAlive);
+  }
   const elapsed = Date.now() - started;
   assert.equal(res.ok, false);
   assert.equal(res.skipped, 'timeout');
