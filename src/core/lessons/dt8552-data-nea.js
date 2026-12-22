@@ -4,7 +4,7 @@
   else root.OnTaskDt8552Nea = factory();
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
-  return [
+  var lessons = [
     {
       id: 'nea-overview-8552', sec: 'nea', sp: 'NEA', diff: 'foundation',
       title: 'NEA Overview and Assessment',
@@ -228,4 +228,26 @@
       recap: 'Judge every specification point with evidence, discuss strengths, limits and process, and propose specific, realistic next steps.'
     }
   ];
+  // Round 29: checkable NEA milestones across research, specification, design ideas, development, making and evaluation.
+  var MILESTONES = {
+    'nea-overview-8552': { stage: 'research', title: 'Set up the NEA portfolio and assessment map', evidence: 'Portfolio contents page, assessment objective map and project timeline', doneWhen: ['Contents page lists research, brief, specification, ideas, development, making, testing and evaluation', 'Timeline shows at least 6 dated milestones from research to final evaluation'] },
+    'robot-design-brief-client': { stage: 'research', title: 'Research the user and write the design brief', evidence: 'Client interview notes, sports hall measurements and a one-paragraph design brief', doneWhen: ['Brief names the user, task, environment and at least 3 constraints', 'At least 5 primary or secondary research notes are dated and referenced in the brief'] },
+    'robot-specification': { stage: 'specification', title: 'Write a measurable specification', evidence: 'Numbered specification table with criterion, target value, test method and priority', doneWhen: ['At least 8 numbered criteria are measurable', 'Each criterion has a target value and a test method'] },
+    'robot-ideas-and-design-strategies': { stage: 'design ideas', title: 'Generate and evaluate design ideas', evidence: 'At least 6 annotated concept sketches plus a scored decision matrix', doneWhen: ['At least 6 distinct concepts are sketched and annotated', 'A decision matrix scores concepts against the specification and justifies the chosen idea'] },
+    'robot-materials-and-components': { stage: 'design ideas', title: 'Select materials and components with justification', evidence: 'Materials and component table with properties, cost, availability and sustainability notes', doneWhen: ['Every material and component choice is linked to a specification criterion', 'Costs are totalled and checked against the budget'] },
+    'robot-structure-and-drive': { stage: 'development', title: 'Develop chassis, drive and steering', evidence: 'CAD or dimensioned drawings, gear ratio calculation and a tested chassis prototype', doneWhen: ['Dimensioned drawings show chassis size, wheelbase and ground clearance', 'Drive speed or gear ratio is calculated and checked by a physical test'] },
+    'robot-ball-collection-mechanism': { stage: 'development', title: 'Develop the ball collection mechanism', evidence: 'Mechanism sketches, intake test video or photos and measured collection data', doneWhen: ['Mechanism is tested on at least 3 ball positions or densities', 'Test data records balls collected out of 20 and a design change made in response'] },
+    'robot-control-electronics-programming': { stage: 'development', title: 'Develop control electronics and program', evidence: 'Circuit diagram, annotated code listing and sensor test log', doneWhen: ['Circuit diagram matches the built circuit and labels inputs and outputs', 'Code is tested for forward, turn, stop and sensor conditions with recorded results'] },
+    'robot-prototype-making-tolerances': { stage: 'making', title: 'Make and assemble the prototype', evidence: 'Making diary with dated photos, tools list, tolerance checks and safety notes', doneWhen: ['Making diary has at least 6 dated entries with photos', 'Critical dimensions are measured against drawings and out-of-tolerance parts are corrected'] },
+    'robot-testing-and-evaluation': { stage: 'evaluation', title: 'Run structured tests and evaluate against specification', evidence: 'Test table with at least 3 repeat trials, results and evaluation against numbered criteria', doneWhen: ['At least 3 repeat trials are recorded with mean results', 'Every numbered specification criterion is marked met, exceeded or not met with evidence'] },
+    'nea-documentation-and-evidence': { stage: 'making', title: 'Complete portfolio documentation and evidence trail', evidence: 'Portfolio contents check, labelled photos, test data and decision log', doneWhen: ['Every portfolio section has a page number and labelled evidence', 'All design changes are dated and linked to test evidence'] },
+    'nea-final-evaluation-and-improvements': { stage: 'evaluation', title: 'Write final evaluation and next steps', evidence: 'Final evaluation page and a specific improvement plan', doneWhen: ['Strengths, limitations and process are judged with test evidence', 'At least 3 specific next-step improvements are proposed with expected effects'] }
+  };
+  var order = ['research', 'specification', 'design ideas', 'development', 'making', 'evaluation'];
+  lessons.forEach(function (l) {
+    var m = MILESTONES[l.id];
+    if (m) l.neaMilestones = [Object.assign({ id: 'nea-milestone-' + l.id, stageOrder: order.indexOf(m.stage) + 1 }, m)];
+  });
+  lessons.MILESTONES = lessons.reduce(function (acc, l) { return acc.concat(l.neaMilestones || []); }, []);
+  return lessons;
 });

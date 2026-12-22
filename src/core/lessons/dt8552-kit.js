@@ -267,7 +267,8 @@
       trialNote: 'On the January trial list for AQA GCSE Design and Technology 8552/8555 (Thu 14 Jan 2027, 13:30). No school DT revision list was supplied, so the whole published AQA 8552 specification is marked for the January trial; the NEA guidance lessons support the autonomous ball-collecting robot project and the written paper.',
       glossary: terms.map(function (t) { return { term: t.term, definition: t.definition }; }),
       steps: steps,
-      recap: { points: (spec.recap ? [spec.recap] : [terms[0].term + ': ' + terms[0].definition]).concat(['AQA GCSE Design and Technology 8552/8555 · ' + sp + ' · ' + diff + ' · ' + paperLabel + ' · January trial list.']) },
+      recap: { points: (spec.recap ? [spec.recap] : [terms[0].term + ': ' + terms[0].definition]).concat(spec.neaMilestones && spec.neaMilestones.length ? spec.neaMilestones.reduce(function (acc, m) { return acc.concat(['NEA milestone (' + m.stage + '): ' + m.title, 'Done when: ' + m.doneWhen.join('; ') + '. Evidence: ' + m.evidence + '.']); }, []) : []).concat(['AQA GCSE Design and Technology 8552/8555 · ' + sp + ' · ' + diff + ' · ' + paperLabel + ' · January trial list.']) },
+      neaMilestones: spec.neaMilestones || [],
       finalCheck: finalCheck
     };
   }

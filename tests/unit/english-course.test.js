@@ -2,7 +2,7 @@ const PP = require('./past-paper-helpers');
 'use strict';
 /*
  * Round 9: full Edexcel IGCSE English Language A (4EA1) and English Literature (4ET1)
- * January trial mastery courses. Checks 140 lessons, all 11 section references,
+ * January trial mastery courses. Checks 142 lessons, all 11 section references,
  * anthology texts, set texts, poetry, subject and difficulty badges, 4 key terms,
  * quotation recognition and 20 mixed questions per lesson, engine metadata and planner links.
  */
@@ -91,10 +91,10 @@ const POEMS = [
   'do-not-go-gentle', 'remember-rossetti'
 ];
 
-test('English courses have 140 lessons covering all 11 Edexcel 4EA1/4ET1 spec references, both subjects and every named text', () => {
-  assert.equal(lang.length, 56, 'English Language has 56 lessons');
+test('English courses have 142 lessons covering all 11 Edexcel 4EA1/4ET1 spec references, both subjects and every named text', () => {
+  assert.equal(lang.length, 58, 'English Language has 58 lessons');
   assert.equal(lit.length, 84, 'English Literature has 84 lessons');
-  assert.equal(eng.length, 140, 'both English courses together have 140 lessons');
+  assert.equal(eng.length, 142, 'both English courses together have 142 lessons');
   const covered = new Set();
   const papers = { 1: 0, 2: 0, 3: 0 };
   const diff = { Foundation: 0, Core: 0, Stretch: 0 };
@@ -132,8 +132,8 @@ test('English courses have 140 lessons covering all 11 Edexcel 4EA1/4ET1 spec re
   });
   SPEC_REFS.forEach(function (r) { assert.ok(covered.has(r), 'spec reference covered: ' + r); });
   assert.equal(covered.size, 11, 'all 11 section references covered');
-  assert.deepEqual(papers, { 1: 72, 2: 66, 3: 2 }, 'lesson counts by paper');
-  assert.deepEqual(diff, { Foundation: 26, Core: 74, Stretch: 40 }, 'difficulty spread');
+  assert.deepEqual(papers, { 1: 72, 2: 66, 3: 4 }, 'lesson counts by paper');
+  assert.deepEqual(diff, { Foundation: 26, Core: 75, Stretch: 41 }, 'difficulty spread');
   assert.equal(rich, 67, '67 rich lessons');
   assert.ok(Bank.CATEGORY_LABELS['english-language'] && Bank.CATEGORY_LABELS['english-literature'], 'category labels exist');
   assert.ok(Bank.SUBJECT_LABELS.includes('English Language') && Bank.SUBJECT_LABELS.includes('English Literature'), 'subject labels exist');

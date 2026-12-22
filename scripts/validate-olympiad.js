@@ -7,6 +7,7 @@
  */
 const assert = require('node:assert/strict');
 const Data = require('../src/core/olympiad-proof-data');
+const ExtraData = require('../src/core/lessons/olympiad-shortlist-extra');
 const Lesson = require('../src/core/lesson');
 const Bank = require('../src/core/lesson-bank');
 const Tutor = require('../src/core/ask-tutor');
@@ -38,6 +39,20 @@ Data.PROBLEMS.forEach(p => {
   check(/^OnTask worked outline \(not the official solution\)/.test(p.model), p.id + ' worked outline clearly not official');
 });
 check(['P1', 'P2', 'P3', 'P4', 'P5', 'P6'].every(b => bands[b] === 4), 'four real problems in every P1–P6 band');
+const EXTRA = Array.isArray(ExtraData.PROBLEMS) ? ExtraData.PROBLEMS : [];
+check(EXTRA.length === 12, '12 extra real IMO Shortlist problems (2020–2022)');
+const extraAreas = {};
+EXTRA.forEach(p => {
+  extraAreas[p.area] = (extraAreas[p.area] || 0) + 1;
+  check([2020, 2021, 2022].includes(p.year), p.id + ' official 2020–2022 year');
+  check(/^https:\/\/www\.imo-official\.org\/problems\/IMO20(20|21|22)SL\.pdf$/.test(p.url), p.id + ' official 2020–2022 Shortlist PDF URL');
+  check(p.statement && p.answer && p.sourceLabel && p.sourceLabel.includes(String(p.year)), p.id + ' real statement, answer and source label');
+  check(Array.isArray(p.hints) && p.hints.length >= 2, p.id + ' hint ladder has at least 2 hints');
+  check(Array.isArray(p.rubric) && p.rubric.length >= 3, p.id + ' reasoning rubric');
+  check(/^OnTask worked outline \(not the official solution\)/.test(p.model), p.id + ' worked outline clearly not official');
+  check(/not the official/i.test(p.officialNote || ''), p.id + ' official solution disclaimer');
+});
+check(['Algebra', 'Combinatorics', 'Geometry', 'Number theory'].every(a => extraAreas[a] === 3), '3 extra problems in each of algebra, combinatorics, geometry and number theory');
 
 check(Data.HANDOUTS.length === 6, 'six real handout lessons');
 Data.HANDOUTS.forEach(h => {
@@ -55,8 +70,18 @@ Data.HANDOUTS.forEach(h => {
 check(Planner.CHECKLISTS.imo.length >= 12 && Data.HANDOUTS.every(h => Planner.CHECKLISTS.imo.some(it => it.lessonId === h.id || it.id === h.id)), 'IMO checklist includes Shortlist and handout topics');
 check(Data.PROBLEMS.length === 24, 'IMO checklist covers all 24 Shortlist problems');
 
-const proofLessons = ALL.filter(l => l.track === 'imo' && l.proofTrack);
-check(proofLessons.length === 6, 'six proof-track Shortlist lessons');
+const allProofLessons = ALL.filter(l => l.track === 'imo' && l.proofTrack);
+const proofLessons = allProofLessons.filter(l => !/^imo-sl-extra-/.test(l.id));
+const extraProofLessons = allProofLessons.filter(l => /^imo-sl-extra-/.test(l.id));
+check(proofLessons.length === 6, 'six core proof-track Shortlist lessons');
+check(extraProofLessons.length === 4, 'four extra proof-track Shortlist lessons (2000s–2020s bank: algebra, combinatorics, geometry, number theory)');
+extraProofLessons.forEach(l => {
+  check(l.minQuestions === 3 && qs(l).length === 3, l.id + ' has 3 written proof questions');
+  check(qs(l).every(q => q.type === 'written' && q.requiresReasoning === true), l.id + ' written reasoning questions');
+  check(qs(l).every(q => /40–60%/.test(q.prompt) && /whiteboard/i.test(q.prompt) && /rubric/i.test(q.prompt)), l.id + ' proof cycle instruction');
+  check(qs(l).every(q => /IMO20(20|21|22)SL\.pdf/.test(q.prompt)), l.id + ' official source URL in prompt');
+  check(Planner.CHECKLISTS.imo.some(it => it.id === l.id || it.lessonId === l.id), l.id + ' extra bank tied to IMO checklist');
+});
 proofLessons.forEach(l => {
   check(l.minQuestions === 4 && l.steps.length === 3 && qs(l).length === 4, l.id + ' has 4 written proof questions');
   check(qs(l).every(q => q.type === 'written'), l.id + ' proof questions are written');
@@ -79,9 +104,10 @@ uk.forEach(l => {
   check(qs(l).every(q => /^Real UKChO 2024 Round 1 Q\d/.test(q.prompt) && /official RSC mark scheme/i.test(q.prompt)), l.id + ' real parts labelled with official mark-scheme source');
 });
 
-const bbo = ALL.filter(l => l.track === 'bbo');
-check(bbo.length === 8, 'eight BBO lessons');
-check(bbo.reduce((n, l) => n + qs(l).length, 0) === 32, '32 official BBO sample questions');
+const bbo = ALL.filter(l => l.track === 'bbo' && !/^bbo-depth-/.test(l.id));
+const bboDepth = ALL.filter(l => l.track === 'bbo' && /^bbo-depth-/.test(l.id));
+check(bbo.length === 8, 'eight core BBO lessons');
+check(bbo.reduce((n, l) => n + qs(l).length, 0) === 32, '32 official BBO sample questions in the core bank');
 const bboNums = new Set();
 bbo.forEach(l => {
   check(l.sourceOnly && qs(l).length === 4, l.id + ' four real sample questions, no invented practice');
@@ -94,6 +120,29 @@ bbo.forEach(l => {
   check(/no official mark scheme|does not publish mark schemes/i.test(l.sourceNote), l.id + ' honest BBO 2024 no-mark-scheme note');
 });
 check(bboNums.size === 32, 'BBO sample questions Q1–Q32 are all present without duplicates');
+check(bboDepth.length === 16, '16 BBO depth lessons');
+check(bboDepth.reduce((n, l) => n + qs(l).length, 0) === 48, '48 BBO depth reasoning questions (real sample Q33–Q80)');
+const bboDepthNums = new Set();
+bboDepth.forEach(l => {
+  check(l.sourceOnly && l.minQuestions === 3 && l.track === 'bbo', l.id + ' BBO depth source-only metadata');
+  check(qs(l).every(q => q.type === 'written' && q.requiresReasoning === true), l.id + ' BBO depth written reasoning questions');
+  check(/no official mark scheme|does not publish mark schemes/i.test(l.sourceNote), l.id + ' BBO depth honest no-mark-scheme note');
+  qs(l).forEach(q => {
+    const m = /^Real BBO sample paper Q(\d+) \[official UKBC answer key - OnTask reasoning task\]:/.exec(q.prompt);
+    check(m, l.id + ' real BBO sample question label in reasoning task');
+    if (m) {
+      const n = Number(m[1]);
+      check(n >= 33 && n <= 80, l.id + ' real sample question Q33–Q80');
+      check(!bboDepthNums.has(n), 'duplicate BBO depth question Q' + n);
+      bboDepthNums.add(n);
+    }
+    check(Array.isArray(q.keyPoints) && q.keyPoints.length >= 2, l.id + ' reasoning key points');
+    check(/^Answer: [A-E]\. Because /.test(q.model || ''), l.id + ' model gives letter plus biological reasoning');
+    check(Lesson.markAnswer(q, q.model).correct === true, l.id + ' reasoning model marks correct');
+    check(Lesson.markAnswer(q, 'Answer: ' + String(q.model).charAt(8) + '.').correct === false, l.id + ' bare letter fails reasoning marking');
+  });
+});
+check(bboDepthNums.size === 48, 'BBO depth questions Q33–Q80 are all present without duplicates');
 
 const plan = Planner.buildPlan({ now: NOW });
 const rm = plan.olympiadRoadmap;
@@ -101,8 +150,12 @@ check(rm && rm.totalHours === 112 && rm.totalSessions === 112, 'roadmap has 112 
 check(rm.allBeforeBmo2 === true && rm.sessions.every(s => s.at < new Date(2028, 0, 25, 9, 0).getTime()), 'all roadmap work is before BMO2 (25 Jan 2028)');
 check(rm.sessions.every(s => BY[s.lessonId] && (Planner.CHECKLISTS[s.checklistSubject] || []).some(it => it.id === s.checklistId)), 'every roadmap session has a real lesson and checklist topic');
 check(rm.sessions.filter(s => /^ukcho-/.test(s.lessonId)).every(s => s.dateKey < '2027-01-21'), 'UKChO roadmap work before 21 Jan 2027');
-check(rm.sessions.filter(s => /^bbo-/.test(s.lessonId)).every(s => s.dateKey >= '2027-01-01' && s.dateKey <= '2027-01-31'), 'BBO roadmap work in January 2027');
+check(rm.sessions.filter(s => /^bbo-/.test(s.lessonId) && !/^bbo-depth-/.test(s.lessonId)).every(s => s.dateKey >= '2027-01-01' && s.dateKey <= '2027-01-31'), 'BBO sample roadmap work in January 2027');
 check(rm.sessions.filter(s => s.spacedReview).length >= 8, 'spaced review sessions in the roadmap');
+check(rm.sessions.some(s => s.dateKey >= '2027-01-22' && /^icho-prep-/.test(s.lessonId)), 'IChO prep sessions after UKChO Round 1');
+check(rm.sessions.some(s => s.dateKey >= '2027-01-22' && /^bbo-depth-/.test(s.lessonId)), 'BBO depth sessions after UKChO Round 1');
+check(rm.sessions.some(s => s.dateKey >= '2027-01-22' && /^imo-sl-extra-/.test(s.lessonId)), 'extra IMO Shortlist sessions after UKChO Round 1');
+check(rm.sessions.filter(s => s.dateKey >= '2027-01-22' && /^icho-prep-/.test(s.lessonId)).length >= 24, 'IChO prep gets a sensible post-UKChO weight');
 
 const bboBlocks = plan.blocks.filter(b => b.kind === 'bbo');
 check(bboBlocks.length >= 2, 'BBO blocks in the January 2027 planner');
@@ -117,5 +170,5 @@ check(plan2.olympiadRoadmap.reviewQueue.length === 1 && plan2.olympiadRoadmap.se
 
 console.log('Olympiad depth validation passed: ' + checks + ' checks');
 console.log('AoPS community links: ' + aopsProblems + '/24 confirmed Shortlist problems, ' + aopsHandouts + '/6 handouts.');
-console.log('Real sources: 24 IMO Shortlist problems (2023/2024 official PDFs, 4 per P1–P6), 6 Evan Chen/Yufei Zhao handouts, 20 UKChO 2024 Round 1 parts (official RSC mark scheme), 32 official BBO sample questions Q1–Q32 (official answer key).');
+console.log('Real sources: 24 core IMO Shortlist problems (2023/2024 official PDFs) + 12 extra real IMO Shortlist problems (2020–2022 official PDFs, 3 per area), 6 Evan Chen/Yufei Zhao handouts, 20 UKChO 2024 Round 1 parts (official RSC mark scheme), 32 core official BBO sample questions Q1–Q32 + 48 BBO depth questions Q33–Q80 (official answer key, OnTask reasoning rubric), and 40 OnTask original IChO-style prep lessons (honest source notes).');
 console.log('Roadmap: ' + rm.totalHours + ' planned hours, ' + rm.totalSessions + ' sessions, ' + rm.startsOn + ' to ' + rm.endsOn + ', all before BMO2 2028-01-25.');

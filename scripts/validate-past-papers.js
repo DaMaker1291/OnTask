@@ -17,7 +17,7 @@ let checks = 0;
 function check(cond, msg) { checks += 1; assert.ok(cond, msg); }
 
 const ALL = Bank.allLessons().map(r => Lesson.cleanLesson(r, { source: 'builtin' }));
-check(ALL.length === 1534, 'built-in lesson count is 1534');
+check(ALL.length === 1596, 'built-in lesson count is 1596');
 
 function fullAnswer(q) {
   return q.questionType === 'numeric' ? String(q.answer) + (q.unit ? ' ' + q.unit : '') : q.model;

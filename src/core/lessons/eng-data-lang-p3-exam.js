@@ -8,7 +8,7 @@
   }
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
   "use strict";
-  return [
+  var lessons = [
     {
       id: "p3-coursework-poetry-prose", course: "lang", sec: "eng-lang-p3-coursework", ref: "4EA1/03-A", diff: "core",
       title: "Paper 3 coursework: poetry and prose essay assignment",
@@ -230,4 +230,54 @@
       recap: "Use mark-based timing in both papers, reserve five minutes to edit each writing task and target comma splices, tense slips, apostrophes, speech punctuation and weak verbs."
     }
   ];
+  // Round 29: make Paper 3 a real coursework unit with planning, drafting and submission stages.
+  lessons.push(Object.assign({}, lessons[0], {
+    id: "p3-coursework-unit-planning", ref: "4EA1/03-A", diff: "core",
+    title: "Paper 3 coursework unit 1: planning, research and thesis",
+    summary: "Plan the Paper 3 coursework unit properly: choose an anthology text, research the assessment objectives, write a thesis, build a quotation bank and plan each paragraph with a model paragraph. Paper 3 is coursework and has no written-paper exam questions; same-skill practice uses real 4EA1 Paper 1 and Paper 2 questions.",
+    teach: "Paper 3 is coursework, not a written examination, so it has no written-paper past questions. The past-paper step uses real 4EA1 Paper 1 and Paper 2 questions on the same reading, poetry, prose and writing skills. This is the planning stage of the Paper 3 coursework unit. Stage 1: read the Pearson Edexcel International GCSE English Language A coursework guidance and choose ONE poetry or prose text from Part 2 of the anthology. Stage 2: research the text's context and write three possible tasks, then choose the one that lets you argue a clear interpretation. Stage 3: write a one-sentence thesis, for example: 'Owen presents war as a waste of youth through contrast, repetition and form.' Stage 4: build a quotation bank of six short quotations with method and effect notes. Stage 5: produce a paragraph plan: introduction with thesis; three analytical paragraphs on language, form and structure; a context or theme paragraph; conclusion. Each paragraph needs a point, a short embedded quotation, a method and an effect on the reader. Model paragraph: \"Owen presents the soldier's loss through the verb 'threw' and the repeated 'why'. The verb suggests helplessness and waste, while the repeated question shows the speaker cannot find meaning in the war, which makes the reader pity him and question the glorification of conflict.\" Planning guidance: draft a paragraph, then check every sentence: does it name a method and explain an effect? If not, it is retelling, not analysis. Sentence starters: \"The writer presents ... through ...\"; \"The use of ... suggests ...\"; \"This makes the reader ...\".",
+    examples: [
+      "Coursework unit plan: Week 1 choose text and write three tasks; Week 2 write thesis and quotation bank of six short quotations; Week 3 write paragraph plan and first draft; Week 4 redraft and edit; Week 5 check assessment objectives, proofread and submit.",
+      "Model paragraph with annotation. 'Owen contrasts the soldier's present life with his past using the phrase 'drums and cheers'. The alliteration suggests excitement and belonging, which contrasts with the lonely 'darkness' of the hospital, so the reader sees how completely his future has been stolen.' Point: contrast; Evidence: short embedded quotation; Method: alliteration and contrast; Effect: pity and awareness of loss; Link: the waste of youth.",
+      "Model paragraph on structure. 'The poem's four-part structure moves from the present to the past and back again, so the reader experiences the soldier's memories as intrusive. The short final stanza, 'How cold and blank the stars are', creates a bleak ending, which makes his future feel empty.' This paragraph uses form, a short quotation and an effect rather than retelling."
+    ],
+    terms: [
+      ["coursework unit", "A planned sequence of research, drafting, feedback, redrafting and presentation for the Paper 3 non-exam assessment.", "coursework;non-exam assessment"],
+      ["thesis", "The central argument or line of interpretation that the essay develops from introduction to conclusion.", "overall argument;central argument"],
+      ["quotation bank", "A short list of six or fewer quotations with notes on method and effect, prepared before drafting.", "quote bank;evidence bank"],
+      ["redraft", "A revised version written after reviewing feedback or checking against the assessment objectives.", "redrafting;second draft"]
+    ],
+    facts: [
+      ["List the stages of the Paper 3 coursework unit.", "choose a text;research and write tasks;write a thesis;build a quotation bank;draft;redraft;proofread and submit", "The unit runs from choosing a text and writing a thesis, through a quotation bank and first draft, to redrafting, proofreading and submission.", "What comes before the first draft?"],
+      ["Explain why a quotation bank should be short and precise.", "six short quotations are easy to embed;each quotation is linked to a method and effect;it stops retelling;it supports the thesis", "A short quotation bank makes quotations easy to embed and links each one to method and effect, which prevents retelling and supports the thesis.", "Why not learn long quotations?"],
+      ["Describe what every analytical paragraph must contain.", "a point;short embedded quotation;method;effect on the reader;link to thesis", "Every analytical paragraph needs a point, a short embedded quotation, a method, an effect on the reader and a link back to the thesis.", "Use point, evidence, method, effect, link."],
+      ["Explain how the unit treats past-paper questions honestly.", "Paper 3 is coursework;no written-paper past questions exist;same-skill practice uses 4EA1 Paper 1 and Paper 2 questions;nothing is labelled as Paper 3", "Paper 3 is coursework with no written-paper past questions; practice uses real 4EA1 Paper 1 and Paper 2 questions on the same skills and never labels them as Paper 3.", "Which papers supply same-skill practice?"]
+    ],
+    recap: "Plan Paper 3 as a coursework unit: choose one anthology text, write a thesis, build a short quotation bank, plan every paragraph with point, quotation, method, effect and link, then draft and redraft."
+  }));
+  lessons.push(Object.assign({}, lessons[0], {
+    id: "p3-coursework-unit-editing-and-submission", ref: "4EA1/03-B", diff: "stretch",
+    title: "Paper 3 coursework unit 2: drafting, editing and submission",
+    summary: "Complete the Paper 3 coursework unit: draft Assignment A and Assignment B, use model paragraphs to edit method and effect, proofread, check assessment objectives and present final coursework. Paper 3 is coursework and has no written-paper exam questions; same-skill practice uses real 4EA1 Paper 1 and Paper 2 questions.",
+    teach: "Paper 3 is coursework, not a written examination, so it has no written-paper past questions. The past-paper step uses real 4EA1 Paper 1 and Paper 2 questions on the same reading, poetry, prose and writing skills. This is the drafting and submission stage of the Paper 3 coursework unit. Draft Assignment A as a full analytical essay, then draft Assignment B imaginative writing. Leave time between drafts. For Assignment A, check every paragraph against the model paragraph structure: point, short embedded quotation, method, effect and link to the task. Replace retelling such as 'Then the soldier wakes up and is sad' with analysis: \"The verb 'drips' makes the soldier's recovery slow and painful, which makes the reader feel the waste of his youth.\" For Assignment B, check structure: a hook, development, a turning point and an ending that echoes the opening. Use show-not-tell description and a consistent narrative voice. Model imaginative paragraph: \"The gate had been locked for years, so the fact that it stood open now made me stop. Beyond it, the path curved into darkness. I listened for a moment, heard nothing, and stepped through.\" Editing checklist: 1) Does the introduction state a thesis? 2) Does every paragraph analyse a method and effect? 3) Are quotations short, accurate and embedded? 4) Does the conclusion answer the task? 5) Are tense, viewpoint, paragraphs, spelling and punctuation accurate? 6) Is the final piece clearly presented with a title? Submit both assignments together and keep drafting evidence as your centre requires.",
+    examples: [
+      "Draft to final edit. Draft: 'The poem is very sad and it shows that war is bad because the man got hurt.' Edited: 'Owen's contrast between the 'drums and cheers' of the past and the soldier's 'dark' present makes the reader feel the waste of his youth.' The edit replaces vague judgement with a method, a short quotation and an effect.",
+      "Editing checklist used on a paragraph. Point: yes. Short embedded quotation: yes, 'drums and cheers'. Method: alliteration and contrast. Effect: reader feels waste of youth. Link: thesis about war as waste. Action: cut the retelling sentence and add the link to the thesis.",
+      "Model imaginative paragraph with annotation. 'The gate had been locked for years, so the fact that it stood open now made me stop. Beyond it, the path curved into darkness. I listened for a moment, heard nothing, and stepped through.' Annotation: a contradiction creates a hook; short sentences control pace; sensory detail shows tension without naming fear; the ending opens a question."
+    ],
+    terms: [
+      ["editing checklist", "A short list of questions used to check a coursework draft against assessment objectives before submission.", "editing checklist;revision checklist"],
+      ["moderation", "The process where the exam board checks the centre's marking of coursework to keep standards consistent.", "moderated;moderator"],
+      ["show-not-tell", "Describing actions, sensory detail and dialogue so the reader infers emotion instead of naming it.", "show not tell;showing"],
+      ["presentation", "The clean final layout of coursework: title, paragraphs, readable font and correct spelling and punctuation.", "final presentation;formatting"]
+    ],
+    facts: [
+      ["List six editing checks for Paper 3 coursework.", "thesis;method and effect in every paragraph;short embedded quotations;conclusion answers the task;accuracy of tense and punctuation;title and presentation", "Check the thesis, method and effect in every paragraph, short embedded quotations, a conclusion that answers the task, accuracy, and a title with clear presentation.", "What should every paragraph and the conclusion do?"],
+      ["Explain why retelling loses marks in Assignment A.", "it gives no method;it gives no effect;it does not analyse language or structure;it does not support the thesis", "Retelling gives no method, effect or analysis of language and structure and does not support the thesis.", "What is missing from 'then this happens'?"],
+      ["Describe how to check Assignment B structure and voice.", "hook;development;turning point;circular ending;consistent voice and show-not-tell", "Check that imaginative writing has a hook, development, turning point and circular ending, with a consistent voice and show-not-tell description.", "Name the four parts of the story shape."],
+      ["Explain how drafts and final work are submitted honestly.", "keep drafts as evidence;check assessment objectives;proofread;present clearly with title;do not label coursework as a written paper", "Keep drafts as evidence, check assessment objectives, proofread, present clearly with a title and never label coursework as a written paper.", "What evidence should accompany the final piece?"]
+    ],
+    recap: "Draft both Paper 3 assignments, edit every paragraph for method and effect, check Assignment B structure and voice, proofread, present clearly and submit with drafting evidence."
+  }));
+  return lessons;
 });

@@ -381,7 +381,7 @@
       topic('dt8552-designing-research', 'AQA 8552 DT · Designing and making principles: investigation and data, environmental and social challenges, work of others (3.3.1-3.3.3)', 'dt8552-primary-secondary-data', { dt8552: true, section: 'designing', refs: ['3.3.1', '3.3.2', '3.3.3'], rich: true }),
       topic('dt8552-designing-ideas', 'AQA 8552 DT · Designing and making principles: design strategies, communicating ideas, prototype development (3.3.4-3.3.6)', 'dt8552-design-strategies', { dt8552: true, section: 'designing', refs: ['3.3.4', '3.3.5', '3.3.6'], rich: true }),
       topic('dt8552-designing-making', 'AQA 8552 DT · Designing and making principles: selecting materials, tolerances, material management, tools, processes and finishes (3.3.7-3.3.12)', 'dt8552-tolerances', { dt8552: true, section: 'designing', refs: ['3.3.7', '3.3.8', '3.3.9', '3.3.10', '3.3.11', '3.3.12'], rich: true }),
-      topic('dt8552-nea', 'AQA 8552 DT · NEA: autonomous ball-collecting robot portfolio, prototype, testing and evaluation', 'dt8552-robot-testing-and-evaluation', { dt8552: true, section: 'nea', refs: ['NEA'], rich: true }),
+      topic('dt8552-nea', 'AQA 8552 DT · NEA unit with checkable milestones: research, specification, design ideas, development, making and evaluation (autonomous ball-collecting robot portfolio)', 'dt8552-robot-testing-and-evaluation', { dt8552: true, section: 'nea', refs: ['NEA'], rich: true }),
       topic('dt-process', 'Design process and user needs', null, { topic: 'GCSE Design and Technology design process user needs', resource: { type: 'generate', topic: 'GCSE Design and Technology design process' } }),
       topic('dt-materials', 'Materials: woods, metals, polymers and papers', null, { topic: 'GCSE Design and Technology materials', resource: { type: 'generate', topic: 'GCSE Design and Technology materials' } }),
       topic('dt-mechanisms', 'Mechanisms and motion', null, { topic: 'GCSE Design and Technology mechanisms', resource: { type: 'generate', topic: 'GCSE Design and Technology mechanisms' } }),
@@ -393,11 +393,20 @@
     ]
   };
 
-  const IMO_TOPICS = ['imo-sl-p1', 'imo-ho-proofwriting', 'imo-sl-p2', 'imo-ho-orders', 'imo-sl-p3', 'imo-ho-crt', 'imo-sl-p4', 'imo-ho-ineq', 'imo-sl-p5', 'imo-ho-doublecount', 'imo-sl-p6', 'imo-ho-tiling', 'imo-nt-modular', 'imo-nt-congruences', 'imo-alg-amgm', 'imo-comb-pigeonhole', 'imo-geo-angles', 'imo-proof-induction', 'imo-nt-fermat-euler', 'imo-comb-invariants', 'imo-alg-quadratics', 'imo-proof-extremal', 'imo-comb-colouring', 'imo-geo-circles', 'imo-hard-number-theory', 'imo-hard-algebra', 'imo-hard-combinatorics', 'imo-proof-mixed'];
+  const IMO_EXTRA_TOPICS = ['imo-sl-extra-algebra', 'imo-sl-extra-combinatorics', 'imo-sl-extra-geometry', 'imo-sl-extra-number-theory'];
+  const IMO_TOPICS = ['imo-sl-p1', 'imo-sl-extra-algebra', 'imo-ho-proofwriting', 'imo-sl-p2', 'imo-sl-extra-combinatorics', 'imo-ho-orders', 'imo-sl-p3', 'imo-sl-extra-geometry', 'imo-ho-crt', 'imo-sl-p4', 'imo-sl-extra-number-theory', 'imo-ho-ineq', 'imo-sl-p5', 'imo-ho-doublecount', 'imo-sl-p6', 'imo-ho-tiling', 'imo-nt-modular', 'imo-nt-congruences', 'imo-alg-amgm', 'imo-comb-pigeonhole', 'imo-geo-angles', 'imo-proof-induction', 'imo-nt-fermat-euler', 'imo-comb-invariants', 'imo-alg-quadratics', 'imo-proof-extremal', 'imo-comb-colouring', 'imo-geo-circles', 'imo-hard-number-theory', 'imo-hard-algebra', 'imo-hard-combinatorics', 'imo-proof-mixed'];
   const IMO_SHORTLIST = ['IMO shortlist P1 (Evan Chen / Yufei Zhao)', 'IMO shortlist P2 (Evan Chen / Yufei Zhao)', 'IMO shortlist P3 (Evan Chen / Yufei Zhao)', 'IMO shortlist P4 (Evan Chen / Yufei Zhao)', 'IMO shortlist P5 (Evan Chen / Yufei Zhao)', 'IMO shortlist P6 (Evan Chen / Yufei Zhao)'];
   const BIO_TOPICS = ['bio-alg-binary', 'bio-alg-number-theory', 'bio-alg-complexity', 'bio-ds-stacks-queues', 'bio-dp-intro', 'bio-graph-dfs-bfs', 'bio-greedy-intervals', 'bio-prob-strings', 'bio-hard-programming', 'bio-hard-algorithms'];
-  const ICHO_TOPICS = ['ukcho-r1-bronze', 'ukcho-r1-iodate', 'ukcho-r1-thermo', 'ukcho-r1-mri', 'icho-stoich-moles', 'icho-stoich-titration', 'icho-thermo-hess', 'icho-eq-ice', 'icho-kin-first-order', 'icho-org-alkenes', 'icho-inorg-periodic', 'icho-hard-stoichiometry', 'icho-hard-organic'];
-  const BBO_TOPICS = ['bbo-cell-membrane', 'bbo-cell-organelles', 'bbo-cell-transport', 'bbo-cell-genetics', 'bbo-biochem-plant', 'bbo-plant-hormones', 'bbo-plant-photosynthesis', 'bbo-plant-anatomy'];
+  const ICHO_PREP_AREAS = ['stoich', 'eq', 'kin', 'thermo', 'electro', 'org', 'spec', 'struct', 'anal', 'prac'];
+  const ICHO_PREP_TOPICS = ICHO_PREP_AREAS.reduce(function (acc, area) {
+    [1, 2, 3, 4].forEach(function (n) { acc.push('icho-prep-' + area + '-' + n); });
+    return acc;
+  }, []);
+  const UKCHO_TOPICS = ['ukcho-r1-bronze', 'ukcho-r1-iodate', 'ukcho-r1-thermo', 'ukcho-r1-mri'];
+  const ICHO_TOPICS = UKCHO_TOPICS.concat(ICHO_PREP_TOPICS, ['icho-stoich-moles', 'icho-stoich-titration', 'icho-thermo-hess', 'icho-eq-ice', 'icho-kin-first-order', 'icho-org-alkenes', 'icho-inorg-periodic', 'icho-hard-stoichiometry', 'icho-hard-organic']);
+  const BBO_DEPTH_TOPICS = Array.from({ length: 16 }, function (_, i) { return 'bbo-depth-' + String(i + 1).padStart(2, '0'); });
+  const BBO_SAMPLE_TOPICS = ['bbo-cell-membrane', 'bbo-cell-organelles', 'bbo-cell-transport', 'bbo-cell-genetics', 'bbo-biochem-plant', 'bbo-plant-hormones', 'bbo-plant-photosynthesis', 'bbo-plant-anatomy'];
+  const BBO_TOPICS = BBO_DEPTH_TOPICS.concat(BBO_SAMPLE_TOPICS);
   // Replace any missing IChO hard id with a real one at runtime.
   const ICHO_FALLBACK = ['icho-hard-stoich', 'icho-hard-thermo', 'icho-hard-equilibria', 'icho-hard-kinetics', 'icho-hard-inorganic', 'icho-hard-organic'];
 
@@ -460,6 +469,9 @@
     topic('imo-ho-doublecount', 'Counting in two ways (Yufei Zhao handout)', 'imo-ho-doublecount'),
     topic('imo-ho-tiling', 'Tiling: colouring and weights (Yufei Zhao handout)', 'imo-ho-tiling')
   ];
+  IMO_EXTRA_TOPICS.forEach(function (id) {
+    CHECKLISTS.imo.push(topic(id, 'Real IMO Shortlist 2020–2022: ' + lessonTitle(id), id));
+  });
   CHECKLISTS.icho = [
     topic('ukcho-r1-bronze', 'UKChO Round 1: bronze, electronic configuration and unit cells (real 2024 Q1)', 'ukcho-r1-bronze'),
     topic('ukcho-r1-iodate', 'UKChO Round 1: iodate salts, redox and titration (real 2024 Q2)', 'ukcho-r1-iodate'),
@@ -476,6 +488,12 @@
     topic('bbo-plant-photosynthesis', 'BBO: pollen, DCPIP, phytochrome and C4 (real sample Q25–Q28)', 'bbo-plant-photosynthesis'),
     topic('bbo-plant-anatomy', 'BBO: plant tissues, ferns and kidney filtration (real sample Q29–Q32)', 'bbo-plant-anatomy')
   ];
+  ICHO_PREP_TOPICS.forEach(function (id) {
+    CHECKLISTS.icho.push(topic(id, 'IChO prep (OnTask original IChO-style): ' + lessonTitle(id), id));
+  });
+  BBO_DEPTH_TOPICS.forEach(function (id) {
+    CHECKLISTS.bbo.push(topic(id, 'BBO depth (real sample Qs, reasoning): ' + lessonTitle(id), id));
+  });
 
   function checklistsForSubject(subject) {
     // Summer-only Physics points (specific heat capacity, gas law equations, transformers)
@@ -966,7 +984,7 @@
     let ichoIndex = 0;
     function addIcho(sl) {
       const weakComp = nextCompWeak('icho', sl.start);
-      const id = weakComp ? weakComp.lessonId : (validLesson(ICHO_TOPICS[ichoIndex % ICHO_TOPICS.length]) ? ICHO_TOPICS[ichoIndex % ICHO_TOPICS.length] : ICHO_FALLBACK[ichoIndex % ICHO_FALLBACK.length]);
+      const id = weakComp ? weakComp.lessonId : (validLesson(UKCHO_TOPICS[ichoIndex % UKCHO_TOPICS.length]) ? UKCHO_TOPICS[ichoIndex % UKCHO_TOPICS.length] : ICHO_FALLBACK[ichoIndex % ICHO_FALLBACK.length]);
       const source = /^ukcho-r1-/.test(id) ? 'RSC UKChO 2024 Round 1 past paper + mark scheme' : 'UKChO Foundations book / past paper';
       const b = makeSpecialBlock(sl, 'icho', 'icho', (weakComp ? 'UKChO weak topic: ' : 'UKChO Round 1: ' + source + ' + ') + lessonTitle(id) + ' (' + id + ')', { type: 'lesson', lessonId: id }, source + ' · OnTask lesson ' + id);
       b.cap = sl.start >= COMP_CAPS.ukchoFocusStart ? 'UKChO full focus 15-21 Jan' : 'UKChO: one 30 min block each weekend before 15 Jan';
@@ -1177,12 +1195,12 @@
     reviewQueue.sort(function (a, b) { return (b.at || 0) - (a.at || 0); });
     const sessions = [];
     const add = function (at, lessonId, tag) {
-      const subj = /^ukcho-/.test(lessonId) ? 'icho' : /^bbo-/.test(lessonId) ? 'bbo' : 'imo';
+      const subj = /^ukcho-/.test(lessonId) || /^icho-/.test(lessonId) ? 'icho' : /^bbo-/.test(lessonId) ? 'bbo' : 'imo';
       sessions.push({
         at: at, dateKey: keyOf(at), minutes: 60, weekMinutes: 60, kind: 'olympiad-roadmap',
         lessonId: lessonId, lessonTitle: lessonTitle(lessonId), checklistSubject: subj, checklistId: lessonId,
         title: lessonTitle(lessonId) + ' (' + lessonId + ')', resource: { type: 'lesson', lessonId: lessonId },
-        reason: tag || (subj === 'imo' ? 'IMO 2028 proof track before BMO2' : subj === 'icho' ? 'UKChO Round 1 before 21 Jan 2027' : 'British Biology Olympiad January 2027'),
+        reason: tag || (subj === 'imo' ? 'IMO 2028 proof track before BMO2' : subj === 'icho' ? (/^icho-prep-/.test(lessonId) ? 'IChO preparation track after UKChO Round 1' : 'UKChO Round 1 before 21 Jan 2027') : 'British Biology Olympiad January 2027'),
         spacedReview: false, reviewItems: []
       });
     };
@@ -1200,13 +1218,14 @@
       [d(2027,0,11), 'ukcho-r1-thermo', 'UKChO Round 1: real 2024 Q3'],
       [d(2027,0,12), 'bbo-plant-anatomy', 'BBO Jan 2027: real sample Q29–Q32'],
       [d(2027,0,13), 'imo-ho-proofwriting', 'IMO proof writing: Evan Chen handout'],
-      [d(2027,0,14), 'imo-sl-p1', 'IMO Shortlist P1 bank (4 real problems)'],
-      [d(2027,0,16), 'imo-sl-p2', 'IMO Shortlist P2 bank (4 real problems)'],
-      [d(2027,0,18), 'ukcho-r1-mri', 'UKChO Round 1: real 2024 Q4'],
+      [d(2027,0,14), 'ukcho-r1-bronze', 'UKChO Round 1 final focus: real 2024 Q1 bronze and unit cells'],
+      [d(2027,0,16), 'ukcho-r1-thermo', 'UKChO Round 1 final focus: real 2024 Q3 enthalpy'],
+      [d(2027,0,19), 'ukcho-r1-mri', 'UKChO Round 1 final focus: real 2024 Q4 MRI'],
       [d(2027,0,20), 'ukcho-r1-thermo', 'UKChO final review: real 2024 Q3 enthalpy']
     ];
     jan.forEach(function (x) { add(x[0], x[1], x[2]); });
-    const imoCycle = ['imo-sl-p1', 'imo-ho-orders', 'imo-sl-p2', 'imo-ho-crt', 'imo-sl-p3', 'imo-ho-ineq', 'imo-sl-p4', 'imo-ho-doublecount', 'imo-sl-p5', 'imo-ho-tiling', 'imo-sl-p6', 'imo-ho-proofwriting'];
+    // Sensible post-January weights: IMO 3/6, IChO 2/6, BBO 1/6 of the long build.
+    const imoCycle = ['imo-sl-p1', 'icho-prep-stoich-2', 'imo-ho-orders', 'bbo-depth-02', 'imo-sl-p2', 'icho-prep-eq-2', 'imo-sl-extra-algebra', 'imo-ho-crt', 'icho-prep-kin-1', 'bbo-depth-03', 'imo-sl-p3', 'icho-prep-thermo-1'];
     let idx = 0;
     // 48 weeks from Mon 1 Feb 2027, two 1-hour sessions per week (Mon and Wed 18:00), 96 hours.
     const febStart = dateMs(2027, 1, 1, 18, 0);

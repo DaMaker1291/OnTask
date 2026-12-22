@@ -22,6 +22,7 @@
         { id: 'imo-geometry', title: 'Geometry', prereq: [], topics: ['imo-geo-angles', 'imo-geo-triangles', 'imo-geo-circles', 'imo-geo-trig', 'imo-geo-coords', 'imo-geo-complex'], hard: 'imo-hard-geometry' },
         { id: 'imo-proof', title: 'Proof technique and problem solving', prereq: ['imo-algebra', 'imo-combinatorics'], topics: ['imo-proof-direct', 'imo-proof-induction', 'imo-proof-extremal', 'imo-proof-infinite', 'imo-proof-construct', 'imo-proof-mixed'], hard: 'imo-hard-proof' },
         { id: 'imo-shortlist', title: 'Real IMO Shortlist problem bank (P1–P6)', prereq: ['imo-proof'], topics: ['imo-sl-p1', 'imo-sl-p2', 'imo-sl-p3', 'imo-sl-p4', 'imo-sl-p5', 'imo-sl-p6'] },
+        { id: 'imo-shortlist-extra', title: 'Extra real IMO Shortlist bank (2020–2022)', prereq: ['imo-shortlist'], topics: ['imo-sl-extra-algebra', 'imo-sl-extra-combinatorics', 'imo-sl-extra-geometry', 'imo-sl-extra-number-theory'] },
         { id: 'imo-handouts', title: 'Real handout lessons (Evan Chen, Yufei Zhao)', prereq: ['imo-proof'], topics: ['imo-ho-proofwriting', 'imo-ho-orders', 'imo-ho-crt', 'imo-ho-ineq', 'imo-ho-doublecount', 'imo-ho-tiling'] },
         { id: 'imo-advanced', title: 'Advanced toolkit', prereq: ['imo-number-theory', 'imo-algebra', 'imo-combinatorics'], topics: ['imo-adv-genfunc', 'imo-adv-recurrence', 'imo-adv-graphs', 'imo-adv-games', 'imo-adv-geo-advanced', 'imo-adv-mock'], hard: 'imo-hard-advanced' }
       ]
@@ -38,7 +39,17 @@
         { id: 'icho-kinetics', title: 'Kinetics and electrochemistry', prereq: ['icho-thermo'], topics: ['icho-kin-arrhenius', 'icho-kin-first-order', 'icho-kin-mechanisms', 'icho-kin-faraday', 'icho-kin-electrodes', 'icho-kin-nernst'], hard: 'icho-hard-kinetics' },
         { id: 'icho-inorganic', title: 'Inorganic and coordination chemistry', prereq: ['icho-equilibria'], topics: ['icho-inorg-periodic', 'icho-inorg-bonding', 'icho-inorg-redox', 'icho-inorg-transition', 'icho-inorg-coordination', 'icho-inorg-qual'], hard: 'icho-hard-inorganic' },
         { id: 'icho-organic', title: 'Organic chemistry and synthesis', prereq: ['icho-stoich', 'icho-equilibria'], topics: ['icho-org-alkenes', 'icho-org-haloalkanes', 'icho-org-carbonyls', 'icho-org-acids', 'icho-org-aromatics', 'icho-org-synthesis'], hard: 'icho-hard-organic' },
-        { id: 'ukcho-round1', title: 'UKChO Round 1 (real 2024 paper items)', prereq: ['icho-stoich'], topics: ['ukcho-r1-bronze', 'ukcho-r1-iodate', 'ukcho-r1-thermo', 'ukcho-r1-mri'] }
+        { id: 'ukcho-round1', title: 'UKChO Round 1 (real 2024 paper items)', prereq: ['icho-stoich'], topics: ['ukcho-r1-bronze', 'ukcho-r1-iodate', 'ukcho-r1-thermo', 'ukcho-r1-mri'] },
+        { id: 'icho-prep-stoich', title: 'IChO preparation: Stoichiometry and analytical calculations', prereq: ['ukcho-round1'], topics: ['icho-prep-stoich-1', 'icho-prep-stoich-2', 'icho-prep-stoich-3', 'icho-prep-stoich-4'] },
+        { id: 'icho-prep-eq', title: 'IChO preparation: Chemical equilibrium and acid-base chemistry', prereq: ['icho-prep-stoich'], topics: ['icho-prep-eq-1', 'icho-prep-eq-2', 'icho-prep-eq-3', 'icho-prep-eq-4'] },
+        { id: 'icho-prep-kin', title: 'IChO preparation: Chemical kinetics and reaction mechanisms', prereq: ['icho-prep-eq'], topics: ['icho-prep-kin-1', 'icho-prep-kin-2', 'icho-prep-kin-3', 'icho-prep-kin-4'] },
+        { id: 'icho-prep-thermo', title: 'IChO preparation: Thermodynamics and thermochemistry', prereq: ['icho-prep-stoich'], topics: ['icho-prep-thermo-1', 'icho-prep-thermo-2', 'icho-prep-thermo-3', 'icho-prep-thermo-4'] },
+        { id: 'icho-prep-electro', title: 'IChO preparation: Electrochemistry and redox systems', prereq: ['icho-prep-thermo'], topics: ['icho-prep-electro-1', 'icho-prep-electro-2', 'icho-prep-electro-3', 'icho-prep-electro-4'] },
+        { id: 'icho-prep-org', title: 'Organic mechanisms and stereochemistry', prereq: ['icho-prep-stoich'], topics: ['icho-prep-org-1', 'icho-prep-org-2', 'icho-prep-org-3', 'icho-prep-org-4'] },
+        { id: 'icho-prep-spec', title: 'Spectroscopy', prereq: ['icho-prep-org'], topics: ['icho-prep-spec-1', 'icho-prep-spec-2', 'icho-prep-spec-3', 'icho-prep-spec-4'] },
+        { id: 'icho-prep-struct', title: 'Structure and bonding', prereq: ['icho-prep-eq'], topics: ['icho-prep-struct-1', 'icho-prep-struct-2', 'icho-prep-struct-3', 'icho-prep-struct-4'] },
+        { id: 'icho-prep-anal', title: 'Analytical chemistry', prereq: ['icho-prep-eq'], topics: ['icho-prep-anal-1', 'icho-prep-anal-2', 'icho-prep-anal-3', 'icho-prep-anal-4'] },
+        { id: 'icho-prep-prac', title: 'Practical reasoning', prereq: ['icho-prep-anal'], topics: ['icho-prep-prac-1', 'icho-prep-prac-2', 'icho-prep-prac-3', 'icho-prep-prac-4'] }
       ]
     },
     {
@@ -62,7 +73,8 @@
       prerequisites: 'GCSE and A-level biology foundations. Start with Cell biology and biochemistry, then Plant, animal and applied biology.',
       units: [
         { id: 'bbo-cells-biochem', title: 'Cell biology and biochemistry', prereq: [], topics: ['bbo-cell-membrane', 'bbo-cell-organelles', 'bbo-cell-transport', 'bbo-cell-genetics'] },
-        { id: 'bbo-plant-animal', title: 'Plant, animal and applied biology', prereq: ['bbo-cells-biochem'], topics: ['bbo-biochem-plant', 'bbo-plant-hormones', 'bbo-plant-photosynthesis', 'bbo-plant-anatomy'] }
+        { id: 'bbo-plant-animal', title: 'Plant, animal and applied biology', prereq: ['bbo-cells-biochem'], topics: ['bbo-biochem-plant', 'bbo-plant-hormones', 'bbo-plant-photosynthesis', 'bbo-plant-anatomy'] },
+        { id: 'bbo-depth', title: 'BBO depth: real sample questions with reasoning', prereq: ['bbo-cells-biochem'], topics: ['bbo-depth-01', 'bbo-depth-02', 'bbo-depth-03', 'bbo-depth-04', 'bbo-depth-05', 'bbo-depth-06', 'bbo-depth-07', 'bbo-depth-08', 'bbo-depth-09', 'bbo-depth-10', 'bbo-depth-11', 'bbo-depth-12', 'bbo-depth-13', 'bbo-depth-14', 'bbo-depth-15', 'bbo-depth-16'] }
       ]
     }
   ];

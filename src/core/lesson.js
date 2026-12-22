@@ -729,7 +729,7 @@
     const noPadMaths = maths && (courseMaths || fsmqCourse);
     const proofBaseCount = (Array.isArray(l.steps) ? l.steps.length : 0) + 1;
     const baseSteps = (Array.isArray(l.steps) ? l.steps : []).map(normalizeStep).filter(function (s) { return s && s.question; }).slice(0, 40);
-    if (l.track === 'imo' || l.track === 'icho' || l.track === 'bio') {
+    if (l.track === 'imo' || l.track === 'icho' || l.track === 'bio' || l.track === 'bbo') {
       baseSteps.forEach(function (st) { if (st.question && st.question.type === 'written') st.question.requiresReasoning = true; });
     }
     const baseFinal = normalizeQuestion(l.finalCheck || l.finalQuestion || (baseSteps.length ? baseSteps[baseSteps.length - 1].question : null), 'final check');
@@ -836,6 +836,18 @@
         lesson.papersLabel = str(l.papersLabel || ('Paper ' + lesson.csPaper), 80);
         lesson.misconception = str(l.misconception || '', 80);
       }
+    }
+    if (Array.isArray(l.neaMilestones) && l.neaMilestones.length) {
+      lesson.neaMilestones = l.neaMilestones.map(function (m) {
+        return {
+          id: str(m && m.id, 80),
+          stage: str(m && m.stage, 40),
+          stageOrder: Number(m && m.stageOrder) || 0,
+          title: str(m && m.title, 160),
+          evidence: str(m && m.evidence, 300),
+          doneWhen: Array.isArray(m && m.doneWhen) ? m.doneWhen.map(function (x) { return str(x, 300); }).filter(Boolean).slice(0, 6) : []
+        };
+      }).filter(function (m) { return m.stage && m.title && m.doneWhen.length; });
     }
     if (typeof l.dtCourse === 'boolean') {
       lesson.dtCourse = l.dtCourse;

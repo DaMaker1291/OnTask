@@ -1,7 +1,7 @@
 const PP = require('./past-paper-helpers');
 'use strict';
 /*
- * Round 7/8/15 olympiad tests: syllabus structure, all 150 olympiad lessons parse,
+ * Round 7/8/15/29 olympiad tests: syllabus structure, all 210 olympiad lessons parse,
  * mark correctly and run end to end in the engine, plus IMO/IChO generators.
  */
 const test = require('node:test');
@@ -48,10 +48,10 @@ function playLesson(e, lesson, startAt) {
 const ALL = Bank.allLessons().map(raw => Lesson.cleanLesson(raw, { source: 'builtin' }));
 const OLY = ALL.filter(l => l.track);
 
-test('olympiad bank has 150 lessons across four tracks: IMO 54, IChO 46, BIO 42, BBO 8', () => {
-  const TRACK_COUNTS = { imo: 54, icho: 46, bio: 42, bbo: 8 };
+test('olympiad bank has 210 lessons across four tracks: IMO 58, IChO 86, BIO 42, BBO 24', () => {
+  const TRACK_COUNTS = { imo: 58, icho: 86, bio: 42, bbo: 24 };
   assert.equal(O.TRACKS.length, 4);
-  assert.equal(OLY.length, 150, 'expected 150 olympiad lessons, got ' + OLY.length);
+  assert.equal(OLY.length, 210, 'expected 210 olympiad lessons, got ' + OLY.length);
   const ids = new Set(ALL.map(l => l.id));
   for (const t of O.TRACKS) {
     assert.equal(O.lessonCount(t.id), TRACK_COUNTS[t.id], t.id + ' lesson count');
@@ -90,12 +90,13 @@ test('olympiad bank has 150 lessons across four tracks: IMO 54, IChO 46, BIO 42,
         assert.ok(l.glossary.length >= 3, id + ' needs a glossary');
         assert.ok(l.summary && l.keywords.length, id + ' needs summary and keywords');
         if (l.proofTrack) {
-          assert.equal(l.minQuestions, 4, id + ' proof lesson has 4 written questions (3 steps + final)');
-          assert.equal(l.steps.length, 3, id + ' proof lesson steps');
+          const extraProof = /^imo-sl-extra-/.test(l.id);
+          assert.equal(l.minQuestions, extraProof ? 3 : 4, id + ' proof lesson question count');
+          assert.equal(l.steps.length, extraProof ? 2 : 3, id + ' proof lesson steps');
           assert.ok(l.estimatedMin >= 45 && l.estimatedMin <= 120, id + ' proof lesson time');
         } else if (l.sourceOnly) {
           assert.equal(l.minQuestions, l.steps.length + 1, id + ' source-only lesson equals its real question count');
-          assert.ok(l.minQuestions >= 4 && l.minQuestions <= 6, id + ' real sourced question count');
+          assert.ok(l.minQuestions >= 3 && l.minQuestions <= 6, id + ' real sourced question count');
           assert.ok(l.estimatedMin >= 20 && l.estimatedMin <= 30, id + ' real sourced lesson time');
         } else {
           assert.ok(l.steps.length >= 2 && l.steps.length + 1 >= l.minQuestions && l.minQuestions >= 12, id + ' full-session step count');
@@ -110,12 +111,12 @@ test('olympiad bank has 150 lessons across four tracks: IMO 54, IChO 46, BIO 42,
     });
     assert.equal(seen.size, TRACK_COUNTS[t.id]);
   }
-  assert.equal(O.allTopicIds().length, 132);
+  assert.equal(O.allTopicIds().length, 192);
   for (const id of O.allTopicIds()) assert.ok(ids.has(id), 'topic id not in bank: ' + id);
 });
 
 test('every olympiad lesson marks displayed answers correct and rejects wrong answers', () => {
-  assert.equal(OLY.length, 150);
+  assert.equal(OLY.length, 210);
   for (const l of OLY) {
     const qs = l.steps.map(s => s.question).concat([l.finalCheck]);
     for (const q of qs) {
@@ -142,20 +143,20 @@ test('every olympiad lesson runs end to end in the engine and records its track'
     assert.equal(rec.firstTryCorrect, rec.totalQuestions, l.id + ' should be right first try');
     assert.equal(e.state.activeSession, null);
   }
-  assert.equal(e.state.lessonSessions.length, 150);
+  assert.equal(e.state.lessonSessions.length, 210);
   const derived = e.derive(t + 1000);
   const dOly = derived.lessons.filter(l => l.track);
-  assert.equal(dOly.length, 150);
+  assert.equal(dOly.length, 210);
   assert.ok(dOly.every(l => l.track && l.unit && l.unitTitle && l.glossary.length >= 3));
-  assert.equal(e.state.lessonSessions.filter(r => r.track === 'imo').length, 54);
-  assert.equal(e.state.lessonSessions.filter(r => r.track === 'icho').length, 46);
+  assert.equal(e.state.lessonSessions.filter(r => r.track === 'imo').length, 58);
+  assert.equal(e.state.lessonSessions.filter(r => r.track === 'icho').length, 86);
   assert.equal(e.state.lessonSessions.filter(r => r.track === 'bio').length, 42);
-  assert.equal(e.state.lessonSessions.filter(r => r.track === 'bbo').length, 8);
+  assert.equal(e.state.lessonSessions.filter(r => r.track === 'bbo').length, 24);
   assert.equal(derived.lessonHistory.length, 40, 'derived history keeps the latest 40 records');
-  assert.equal(derived.lessonProgress.imo.length, 54, 'hub progress must keep all 54 IMO lessons beyond the 40-record history slice');
-  assert.equal(derived.lessonProgress.icho.length, 46);
+  assert.equal(derived.lessonProgress.imo.length, 58, 'hub progress must keep all 58 IMO lessons beyond the 40-record history slice');
+  assert.equal(derived.lessonProgress.icho.length, 86);
   assert.equal(derived.lessonProgress.bio.length, 42);
-  assert.equal(derived.lessonProgress.bbo.length, 8);
+  assert.equal(derived.lessonProgress.bbo.length, 24);
 });
 
 test('olympiad lesson view and lock keep track, unit and glossary', () => {

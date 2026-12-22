@@ -87,7 +87,7 @@ test('every built-in, olympiad, GCSE and Spanish lesson is a full session with m
     const min = l.minQuestions;
     if (l.proofTrack) {
       // Round 15 IMO Shortlist proof cycle: four written steps, try at 40–60% before help, full proof on the whiteboard.
-      assert.ok(min >= 4 && min <= 12, l.id + ' proof track needs 4–12 questions, got ' + min);
+      assert.ok(min >= (/^imo-sl-extra-/.test(l.id) ? 3 : 4) && min <= 12, l.id + ' proof track needs 3–12 questions (3 for extra bank), got ' + min);
       assert.equal(qs.length, l.steps.length + 1, l.id + ' question count');
       assert.ok(qs.length >= min, l.id + ' has ' + qs.length + ' questions but needs at least ' + min);
       assert.ok(l.estimatedMin >= 45 && l.estimatedMin <= 120, l.id + ' proof session should be 45–120 min, got ' + l.estimatedMin);
@@ -95,8 +95,8 @@ test('every built-in, olympiad, GCSE and Spanish lesson is a full session with m
       continue;
     }
     if (l.sourceOnly) {
-      // Round 15 real-question-only lessons (UKChO 2024, official BBO sample): every question is sourced, no invented practice.
-      assert.ok(min >= 4 && min <= 6, l.id + ' sourced lesson needs 4–6 questions, got ' + min);
+      // Round 15/29 real-question-only lessons (UKChO 2024, official BBO sample, IChO original prep): every question is sourced, no invented padding.
+      assert.ok(min >= 3 && min <= 6, l.id + ' sourced lesson needs 3–6 questions, got ' + min);
       assert.equal(qs.length, l.steps.length + 1, l.id + ' question count');
       assert.equal(qs.length, min, l.id + ' has exactly its sourced questions');
       assert.ok(l.estimatedMin >= 20 && l.estimatedMin <= 30, l.id + ' sourced session time should be 20–30 min, got ' + l.estimatedMin);

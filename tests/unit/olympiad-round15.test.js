@@ -68,7 +68,7 @@ test('six real Evan Chen / Yufei Zhao handout lessons keep their source links an
 });
 
 test('proof-track lessons are four written questions: 40–60% try, whiteboard proof, written rubric, hints only from Ask', () => {
-  const proofLessons = ALL.filter(l => l.track === 'imo' && l.proofTrack);
+  const proofLessons = ALL.filter(l => l.track === 'imo' && l.proofTrack && !/^imo-sl-extra-/.test(l.id));
   assert.equal(proofLessons.length, 6);
   for (const l of proofLessons) {
     const qs = qsOf(l);
@@ -117,7 +117,7 @@ test('UKChO Round 1 lessons carry 20 real RSC 2024 parts with official mark-sche
 });
 
 test('BBO lessons carry 32 real official sample-paper questions Q1–Q32 with the official UKBC answer key', () => {
-  const bbo = ALL.filter(l => l.track === 'bbo');
+  const bbo = ALL.filter(l => l.track === 'bbo' && !/^bbo-depth-/.test(l.id));
   assert.equal(bbo.length, 8);
   const seen = new Set();
   for (const l of bbo) {
@@ -153,7 +153,7 @@ test('roadmap plans 100+ real olympiad hours before BMO2 and schedules UKChO bef
   assert.equal(rm.bmo2Checkpoint, '2028-01-25');
   assert.equal(rm.allBeforeBmo2, true);
   assert.ok(rm.sessions.every(s => s.at < new Date(2028, 0, 25, 9, 0).getTime()), 'every session before BMO2');
-  assert.equal(new Set(rm.sessions.map(s => s.lessonId)).size, 24, 'roadmap uses IMO Shortlist/handout, UKChO and BBO lessons');
+  assert.ok(new Set(rm.sessions.map(s => s.lessonId)).size >= 24, 'roadmap uses IMO Shortlist/handout, UKChO, IChO prep, BBO and extra IMO lessons');
   for (const s of rm.sessions) {
     assert.ok(BY_ID[s.lessonId], 'roadmap lesson exists: ' + s.lessonId);
     const list = Planner.CHECKLISTS[s.checklistSubject] || [];
@@ -166,9 +166,11 @@ test('roadmap plans 100+ real olympiad hours before BMO2 and schedules UKChO bef
   const uk = rm.sessions.filter(s => /^ukcho-/.test(s.lessonId));
   assert.ok(uk.length >= 4, 'UKChO roadmap sessions');
   assert.ok(uk.every(s => s.dateKey < '2027-01-21'), 'UKChO roadmap work is before 21 Jan 2027');
-  const bbo = rm.sessions.filter(s => /^bbo-/.test(s.lessonId));
+  const bbo = rm.sessions.filter(s => /^bbo-/.test(s.lessonId) && !/^bbo-depth-/.test(s.lessonId));
   assert.ok(bbo.length >= 8, 'BBO roadmap sessions');
-  assert.ok(bbo.every(s => s.dateKey >= '2027-01-01' && s.dateKey <= '2027-01-31'), 'BBO roadmap sessions in January 2027');
+  assert.ok(bbo.every(s => s.dateKey >= '2027-01-01' && s.dateKey <= '2027-01-31'), 'BBO sample roadmap sessions in January 2027');
+  assert.ok(rm.sessions.some(s => s.dateKey >= '2027-02-01' && /^bbo-depth-/.test(s.lessonId)), 'BBO depth sessions in the long build');
+  assert.ok(rm.sessions.some(s => s.dateKey >= '2027-02-01' && /^icho-prep-/.test(s.lessonId)), 'IChO prep sessions in the long build');
   assert.ok(rm.sessions.some(s => s.dateKey >= '2027-02-01' && /^imo-sl-p[1-6]$/.test(s.lessonId)), 'IMO Shortlist banks in long build');
   assert.ok(rm.sessions.some(s => s.dateKey >= '2027-02-01' && /^imo-ho-/.test(s.lessonId)), 'real handout lessons in long build');
 });

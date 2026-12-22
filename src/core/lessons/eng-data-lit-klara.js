@@ -8,7 +8,7 @@
   }
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
-  return [
+  var lessons = [
     {
       id: 'klara-context', course: 'lit', sec: 'eng-lit-klara', ref: '4ET1/01-C', diff: 'foundation', rich: true,
       title: 'Context: Ishiguro, AI, gene editing and the near-future setting',
@@ -819,4 +819,12 @@
       recap: 'For the 40-mark closed-book essay, write a clear thesis, use paragraphs with point, embedded quotation, method, effect, context and link, draw evidence from across the novel, and finish with a balanced judgement.'
     }
   ];
+  // Round 29: every Klara lesson carries an honest set-text label.
+  lessons.forEach(function (l) {
+    var label = 'Klara and the Sun is a new 4ET1 set text (first assessment 2026), so no 2023–2025 4ET1 past-paper question exists for this text. Practice questions here are not labelled as past papers.';
+    if (!/new 4ET1 set text/i.test(l.summary)) l.summary = label + ' ' + l.summary;
+    if (!/no 2023–2025 4ET1 past-paper question exists/i.test(l.teach)) l.teach = label + ' ' + l.teach;
+    l.klaraSetTextNote = label;
+  });
+  return lessons;
 });

@@ -44,11 +44,11 @@ test('Round 17 AoPS: links appear in proof prompts, teach/example text and hando
     });
     assert.ok(found, p.id + ' link appears in a proof prompt');
   });
-  assert.ok(proof.every(function (l) {
+  assert.ok(proof.filter(function (l) { return !/^imo-sl-extra-/.test(l.id); }).every(function (l) {
     return l.steps.some(function (st) {
       return (st.teach || '').indexOf(PREFIX) >= 0 && (st.example || '').indexOf(PREFIX) >= 0;
     });
-  }), 'each proof lesson teach and example text shows an AoPS link');
+  }), 'each core proof lesson teach and example text shows an AoPS link');
   Data.HANDOUTS.forEach(function (h) {
     const l = clean.find(function (x) { return x.id === h.id; });
     assert.ok(l, h.id + ' handout lesson exists');

@@ -9,7 +9,7 @@ const Engine = require('../../src/core/engine');
 const ALL = Bank.allLessons().map(r => Lesson.cleanLesson(r, { source: 'builtin' }));
 
 test('Round 18: every built-in lesson ends with 8 real past paper questions from its own subject or track', () => {
-  assert.equal(ALL.length, 1534);
+  assert.equal(ALL.length, 1596);
   assert.equal(PastPapers.MIN_PER_LESSON, 8);
   let total = 0;
   for (const lesson of ALL) {
@@ -31,7 +31,7 @@ test('Round 18: every built-in lesson ends with 8 real past paper questions from
     }
     total += qs.length;
   }
-  assert.equal(total, 1534 * 8);
+  assert.equal(total, 1596 * 8);
 });
 
 test('Round 18: every lesson has teach-back points and a recap, and teach-back checks the recap ideas', () => {
