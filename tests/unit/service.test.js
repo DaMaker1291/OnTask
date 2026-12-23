@@ -72,7 +72,7 @@ test('changing focus rules needs the code; adding a blocked site does not', () =
   assert.ok(svc.engine.state.settings.blockedSites.includes('tiktok.com'));
 });
 
-test('blocked app closes, warning shows, and OnTask returns to the front', async () => {
+test('blocked app is not closed; warning shows and OnTask returns to the front', async () => {
   const { svc, calls } = seeded();
   svc.startSession({ assignmentId: 'task_eng', plannedMin: 25 });
   svc._stopTimer();
@@ -82,9 +82,9 @@ test('blocked app closes, warning shows, and OnTask returns to the front', async
   assert.deepEqual(calls.guard[0][0], true);
   const snap = await svc.testSetFront({ name: 'Discord', bundleId: 'com.hnc.Discord', pid: 4242 });
   assert.equal(snap.flags.warning.kind, 'blocked');
-  assert.match(snap.flags.warning.message, /Discord is blocked/);
+  assert.match(snap.flags.warning.message, /Discord is blocked in this session\. Go back to OnTask\./);
   const log = await svc.testAdapterLog();
-  assert.ok(log.some(x => x.action === 'terminate' && x.pid === 4242));
+  assert.ok(!log.some(x => x.action === 'terminate'), 'Discord must not be closed');
   assert.ok(log.some(x => x.action === 'focus'));
   assert.equal((await svc.testGetFront()).self, true);
   assert.ok(svc.engine.state.activeSession.leaveCount >= 1);
@@ -283,7 +283,7 @@ test('clearWarning removes a Study web site warning but keeps app warnings', () 
   assert.equal(svc.warning.kind, 'site');
   svc.clearWarning();
   assert.equal(svc.warning, null);
-  svc.warning = { kind: 'app', appName: 'Discord', message: 'Discord was closed.' };
+  svc.warning = { kind: 'app', appName: 'Discord', message: 'Discord is blocked in this session. Go back to OnTask.' };
   svc.clearWarning();
   assert.equal(svc.warning.kind, 'app');
 });
@@ -306,22 +306,24 @@ test('helper processes map back to their parent app', () => {
   assert.equal(front.eligibleToClose, true);
 });
 
-test('relaunch loops back off instead of closing the same app every tick', async () => {
+test('repeated blocked app backs off returning to the front and nothing is closed', async () => {
   const { svc } = seeded();
   svc.startSession({ assignmentId: 'task_eng', plannedMin: 25 });
   svc._stopTimer();
   await settle(svc);
   await svc.testSetFront({ name: 'Discord', bundleId: 'com.hnc.Discord', pid: 5001 });
-  let kills = (await svc.testAdapterLog()).filter(x => x.action === 'terminate');
-  assert.equal(kills.length, 1);
+  let focuses = (await svc.testAdapterLog()).filter(x => x.action === 'focus');
+  assert.equal(focuses.length, 1);
   await svc.testSetFront({ name: 'Discord', bundleId: 'com.hnc.Discord', pid: 5002 });
-  kills = (await svc.testAdapterLog()).filter(x => x.action === 'terminate');
-  assert.equal(kills.length, 1);
-  assert.ok(svc._killBackoff['com.hnc.Discord'].nextAt > Date.now());
-  svc._killBackoff['com.hnc.Discord'].nextAt = 0;
+  focuses = (await svc.testAdapterLog()).filter(x => x.action === 'focus');
+  assert.equal(focuses.length, 1, 'backoff stops a tug-of-war over the front window');
+  assert.ok(svc._focusBackoff['com.hnc.Discord'].nextAt > Date.now());
+  svc._focusBackoff['com.hnc.Discord'].nextAt = 0;
   await svc.testSetFront({ name: 'Discord', bundleId: 'com.hnc.Discord', pid: 5003 });
-  kills = (await svc.testAdapterLog()).filter(x => x.action === 'terminate');
-  assert.equal(kills.length, 2);
+  focuses = (await svc.testAdapterLog()).filter(x => x.action === 'focus');
+  assert.equal(focuses.length, 2);
+  const kills = (await svc.testAdapterLog()).filter(x => x.action === 'terminate');
+  assert.equal(kills.length, 0, 'no running app is killed');
 });
 
 test('sleep and wake count time away as off task and bring OnTask back', async () => {

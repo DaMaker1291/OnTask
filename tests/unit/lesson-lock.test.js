@@ -76,8 +76,9 @@ test('Freebuff helpers and alternate bundle ids are treated as Freebuff; other h
   let snap = svc.getSnapshot();
   assert.equal(snap.flags.warning.kind, 'blocked');
   assert.match(snap.flags.warning.message, /blocked during this lesson/);
+  assert.match(snap.flags.warning.message, /Go back to OnTask/);
   log = await svc.testAdapterLog();
-  assert.ok(log.some(x => x.action === 'terminate' && x.pid === 7012), 'Chrome helper should be closed in a lesson');
+  assert.ok(!log.some(x => x.action === 'terminate'), 'Chrome helper should not be closed in a lesson');
   assert.ok(log.some(x => x.action === 'focus'), 'OnTask should return to the front');
 });
 
@@ -94,12 +95,13 @@ test('every other app is blocked during a lesson, including study apps allowed i
     const snap = await svc.testSetFront(app);
     assert.equal(snap.flags.warning.kind, 'blocked', app.name + ' should raise blocked warning');
     assert.match(snap.flags.warning.message, new RegExp(app.name + ' is blocked during this lesson'));
+    assert.match(snap.flags.warning.message, /Go back to OnTask/);
     const log = await svc.testAdapterLog();
-    assert.ok(log.some(x => x.action === 'terminate' && x.pid === app.pid), app.name + ' should be closed');
+    assert.ok(!log.some(x => x.action === 'terminate' && x.pid === app.pid), app.name + ' should stay open');
     assert.ok(log.some(x => x.action === 'focus'), 'OnTask should come back to the front after ' + app.name);
   }
   const log = await svc.testAdapterLog();
-  for (const pid of [7101, 7102, 7103, 7104]) assert.ok(log.some(x => x.action === 'terminate' && x.pid === pid), 'pid ' + pid + ' should be closed');
+  assert.ok(!log.some(x => x.action === 'terminate'), 'no app is closed during a lesson');
   // Free focus still lets Notes stay open, proving the lesson rule is stricter
   svc.verifyUnlockCode(TEST_CODE);
   await settle(svc);
@@ -122,7 +124,8 @@ test('protected system apps still come back to the front and are never closed; u
   await svc.testSetFront({ self: true });
   await svc.testSetFront({ name: 'Some Random App', bundleId: 'com.example.random', pid: 7301 });
   assert.equal(svc.getSnapshot().flags.warning.kind, 'blocked');
-  assert.ok((await svc.testAdapterLog()).some(x => x.action === 'terminate' && x.pid === 7301), 'unknown apps close in a lesson');
+  assert.match(svc.getSnapshot().flags.warning.message, /Go back to OnTask/);
+  assert.ok(!(await svc.testAdapterLog()).some(x => x.action === 'terminate' && x.pid === 7301), 'unknown apps stay open in a lesson');
 });
 
 test('only the salted unlock code ends a lesson early; wrong code keeps the lock and saves the record', async () => {
@@ -223,23 +226,19 @@ test('relaunch keeps the lesson lock and guard active; closing the app does not 
   assert.ok(calls.guard[0][0]);
 });
 
-test('lesson sweep closes other foreground apps but skips OnTask and Freebuff', async () => {
+test('lesson start does not list or close running apps; other apps stay in the background', async () => {
   const adapter = new TestAdapter();
-  const other = [{ name: 'Discord', bundleId: 'com.hnc.Discord', pid: 8001 }, { name: 'Freebuff', bundleId: 'com.freebuff.app', pid: 8002 }, { name: 'Notes', bundleId: 'com.apple.Notes', pid: 8003 }, { name: 'Finder', bundleId: 'com.apple.finder', pid: 8004 }, { name: 'OnTask', bundleId: 'com.ontask.app', pid: 8005 }];
+  const other = [{ name: 'Discord', bundleId: 'com.hnc.Discord', pid: 8001 }, { name: 'Freebuff', bundleId: 'com.freebuff.app', pid: 8002 }, { name: 'Notes', bundleId: 'com.apple.Notes', pid: 8003 }, { name: 'Google Chrome', bundleId: 'com.google.Chrome', pid: 8004 }];
+  let listed = 0;
+  adapter.listRunningApps = async () => { listed += 1; return other; };
   const svc = new OnTaskService({ dataDir: tmpDir(), adapter, testMode: true, platform: 'darwin', seedState: buildSeed(Date.now()), callbacks: { onState: () => {}, onTick: () => {}, onLockMode: () => {}, onGuard: () => {} } });
   svc._stopTimer();
   svc.startLesson({ topic: 'fractions' });
   svc._stopTimer();
   await settle(svc);
-  // TestAdapter is marked _ontaskTest so automatic sweep is skipped; call the sweep with a real-looking adapter method
-  adapter.listRunningApps = async () => other;
-  await svc._queueSweepLessonApps();
   const log = await svc.testAdapterLog();
-  assert.ok(log.some(x => x.action === 'terminate' && x.pid === 8001), 'Discord closes');
-  assert.ok(log.some(x => x.action === 'terminate' && x.pid === 8003), 'Notes closes in a lesson');
-  assert.ok(!log.some(x => x.action === 'terminate' && x.pid === 8002), 'Freebuff stays open');
-  assert.ok(!log.some(x => x.action === 'terminate' && x.pid === 8004), 'Finder is protected');
-  assert.ok(!log.some(x => x.action === 'terminate' && x.pid === 8005), 'OnTask never closes itself');
+  assert.equal(listed, 0, 'lesson start must not sweep running apps');
+  assert.ok(!log.some(x => x.action === 'terminate'), 'no running app is closed');
 });
 
 test('lesson lock resume via service guard blocks startLesson while a lesson or focus session is active', async () => {

@@ -35,9 +35,7 @@ class OnTaskService {
     this._tickQueue = Promise.resolve();
     this._lastPersistReal = 0;
     this._lastBackupReal = 0;
-    this._lastKilledPid = null;
-    this._lastKillReal = 0;
-    this._killBackoff = {};
+    this._focusBackoff = {};
     this._suspendedAt = null;
     this._sourceLinkUntil = 0;
     fs.mkdirSync(this.dataDir, { recursive: true });
@@ -232,7 +230,6 @@ class OnTaskService {
     if (this.callbacks.onLockMode) this.callbacks.onLockMode(true, { mode: lessonMode ? 'lesson' : 'focus' });
     if (this.callbacks.onGuard) this.callbacks.onGuard(true, a.id);
     if (this.flags.phase !== 'recall') this._startTimer();
-    if (lessonMode) this._queueSweepLessonApps();
     this._broadcastState();
     return this.getSnapshot();
   }
@@ -316,27 +313,19 @@ class OnTaskService {
         if (this.callbacks.onSetHidden) this.callbacks.onSetHidden(false);
       }
     } else {
-      // Off task. Close the app if it is safe to close, then come back to OnTask.
+      // Off task. Never close another app: bring OnTask back to the front and show a warning.
       if (this.windowHidden) {
         this.windowHidden = false;
         if (this.callbacks.onSetHidden) this.callbacks.onSetHidden(false);
       }
-      this._closeWithBackoff(front);
-      if (typeof this.adapter.focusOnTask === 'function') {
-        try { this.adapter.focusOnTask(); } catch (e) {}
-      } else if (this.callbacks.onEnsureFront) {
-        this.callbacks.onEnsureFront();
-      }
+      this._focusOnTaskWithBackoff(front);
       const message = front.appKind === 'blocked'
-        ? (lessonMode ? front.appName + ' is blocked during this lesson. It was closed.' : front.appName + ' is blocked in this session. It was closed.')
+        ? (lessonMode ? front.appName + ' is blocked during this lesson. Go back to OnTask.' : front.appName + ' is blocked in this session. Go back to OnTask.')
         : front.appKind === 'protected'
           ? front.appName + ' is a system app. OnTask came back to the front.'
-          : front.appName + ' is not a study app. It was closed.';
-      if (res.newEpisode) {
+          : front.appName + ' is not a study app. Go back to OnTask.';
+      if (res.newEpisode || !this.warning || this.warning.message !== message || this.warning.appName !== front.appName) {
         this.warning = { kind: front.appKind, appName: front.appName, message: message, at: now };
-        changed = true;
-      } else if (!this.warning) {
-        this.warning = { kind: front.appKind, appName: front.appName, message: front.appName + ' cannot be used in this session.', at: now };
         changed = true;
       }
     }
@@ -363,44 +352,28 @@ class OnTaskService {
     this._emitTick();
   }
 
-  _closeWithBackoff(front) {
-    if (!front || !front.eligibleToClose || !front.pid) return false;
-    // Backoff per app: if it relaunches straight away, wait longer each time instead of thrashing.
-    const key = front.bundleId || front.appName || 'app';
+  _focusOnTaskWithBackoff(front) {
+    // Backoff per app: if the same app fights back to the front straight away, wait longer each time
+    // before pulling OnTask forward again. No other app is closed or told to quit.
+    const key = (front && (front.bundleId || front.appName)) || 'app';
     const real = Date.now();
-    const b = this._killBackoff[key] || { count: 0, nextAt: 0, lastAt: 0 };
+    const b = this._focusBackoff[key] || { count: 0, nextAt: 0, lastAt: 0 };
     if (real - b.lastAt > 30000) b.count = 0;
-    let closed = false;
+    let focused = false;
     if (real >= b.nextAt) {
       b.count += 1;
       b.lastAt = real;
       b.nextAt = real + Math.min(15000, 1000 * Math.pow(2, b.count - 1));
-      this._lastKilledPid = front.pid; this._lastKillReal = real;
-      try { this.adapter.terminateApp(front.pid, front.bundleId, front.appName); closed = true; } catch (e) {}
+      focused = true;
     }
-    this._killBackoff[key] = b;
-    return closed;
-  }
-
-  _queueSweepLessonApps() {
-    const run = async () => {
-      if (!this.adapter || typeof this.adapter.listRunningApps !== 'function') return;
-      const active = this.engine.state.activeSession;
-      if (!active || active.mode !== 'lesson' || this.flags.phase === 'recall') return;
-      let apps = [];
-      try { apps = await this.adapter.listRunningApps(); } catch (e) { return; }
-      if (!Array.isArray(apps)) return;
-      apps.forEach((app) => {
-        if (!app || app.self || app.pid === process.pid) return;
-        if (app.bundleId === 'com.ontask.app' || /^ontask$/i.test(String(app.name || ''))) return; // never close ourselves
-        const front = this._classifyFront(Object.assign({}, app, { self: false }));
-        if (front.onTask || !front.eligibleToClose || !front.pid) return;
-        if (this.adapter.listRunningApps._ontaskTest) return; // never auto-sweep in the in-memory test adapter
-        this._closeWithBackoff(front);
-      });
-    };
-    this._tickQueue = this._tickQueue.then(run).catch(() => {});
-    return this._tickQueue;
+    this._focusBackoff[key] = b;
+    if (!focused) return false;
+    if (typeof this.adapter.focusOnTask === 'function') {
+      try { this.adapter.focusOnTask(); } catch (e) {}
+    } else if (this.callbacks.onEnsureFront) {
+      this.callbacks.onEnsureFront();
+    }
+    return true;
   }
 
   handleSuspend() {
@@ -662,7 +635,7 @@ class OnTaskService {
     this.flags.phase = 'locked';
     this.warning = null;
     this.windowHidden = false;
-    this._killBackoff = {};
+    this._focusBackoff = {};
     this._suspendedAt = null;
     this.lastSummaryId = null;
     this.lastSummaryKind = null;
@@ -679,7 +652,7 @@ class OnTaskService {
     this.flags.phase = 'idle';
     this.warning = null;
     this.windowHidden = false;
-    this._killBackoff = {};
+    this._focusBackoff = {};
     this._suspendedAt = null;
     this.lastSummaryId = session.id;
     this.lastSummaryKind = 'focus';
@@ -701,7 +674,7 @@ class OnTaskService {
     this.flags.phase = 'locked';
     this.warning = null;
     this.windowHidden = false;
-    this._killBackoff = {};
+    this._focusBackoff = {};
     this._suspendedAt = null;
     this.lastSummaryId = null;
     this.lastSummaryKind = null;
@@ -711,7 +684,6 @@ class OnTaskService {
     this._startTimer();
     this._broadcastState();
     this._queueTick();
-    this._queueSweepLessonApps();
     return { sessionId: active.id, lessonId: active.lessonId, phase: this.flags.phase };
   }
   submitLessonAnswer(answer) {
@@ -753,7 +725,7 @@ class OnTaskService {
     this.flags.phase = 'locked';
     this.warning = null;
     this.windowHidden = false;
-    this._killBackoff = {};
+    this._focusBackoff = {};
     this._suspendedAt = null;
     this.lastSummaryId = null;
     this.lastSummaryKind = null;
@@ -763,7 +735,6 @@ class OnTaskService {
     this._startTimer();
     this._broadcastState();
     this._queueTick();
-    this._queueSweepLessonApps();
     return { sessionId: active.id, paperId: active.lessonId, phase: this.flags.phase };
   }
   submitMockAnswer(answer) {
@@ -828,7 +799,7 @@ class OnTaskService {
     this.flags.phase = 'idle';
     this.warning = null;
     this.windowHidden = false;
-    this._killBackoff = {};
+    this._focusBackoff = {};
     this._suspendedAt = null;
     this.lastSummaryId = record ? record.id : null;
     this.lastSummaryKind = record && record.kind === 'mock' ? 'mock' : 'lesson';

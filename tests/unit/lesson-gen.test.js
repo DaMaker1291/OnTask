@@ -279,13 +279,16 @@ test('service: generated lesson starts locked, Freebuff stays allowed, relaunch 
   assert.equal(snap.flags.lessonActive, true);
   assert.equal(snap.activeLesson.view.source, 'generated');
   assert.match(snap.activeLesson.view.generator, /^maths:/);
-  // Sweep: other apps close; Freebuff stays open while a generated lesson runs
+  // Other apps stay open in the background while a generated lesson runs
   const other = [{ name: 'Discord', bundleId: 'com.hnc.Discord', pid: 9001 }, { name: 'Freebuff', bundleId: 'com.freebuff.app', pid: 9002 }, { name: 'Notes', bundleId: 'com.apple.Notes', pid: 9003 }];
-  adapter.listRunningApps = async function () { return other; };
-  await svc._queueSweepLessonApps();
+  let listed = 0;
+  adapter.listRunningApps = async function () { listed += 1; return other; };
+  await svc.testSetFront({ name: 'Discord', bundleId: 'com.hnc.Discord', pid: 9001 });
   const log = await svc.testAdapterLog();
-  assert.ok(log.some(function (x) { return x.action === 'terminate' && x.pid === 9001; }), 'other app closes');
-  assert.ok(!log.some(function (x) { return x.action === 'terminate' && x.pid === 9002; }), 'Freebuff stays open during generated lesson');
+  assert.equal(listed, 0, 'no background sweep of running apps');
+  assert.ok(!log.some(function (x) { return x.action === 'terminate'; }), 'other apps stay open during generated lesson');
+  assert.ok(log.some(function (x) { return x.action === 'focus'; }), 'OnTask returns to the front');
+  assert.match(svc.getSnapshot().flags.warning.message, /Discord is blocked during this lesson\. Go back to OnTask\./);
   // Still running after planned time and after Freebuff focus change
   await svc.testAdvance(20 * 60);
   assert.equal(svc.getSnapshot().flags.phase, 'locked');

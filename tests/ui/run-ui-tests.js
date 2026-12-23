@@ -362,7 +362,7 @@ async function main() {
       await waitText(page, 'Discord is blocked');
       await shot(page, '19-focus-warning');
       const log = await page.evaluate(() => window.ontask.test.adapterLog());
-      assert.ok(log.some(x => x.action === 'terminate' && x.pid === 4242), 'blocked app should be terminated');
+      assert.ok(!log.some(x => x.action === 'terminate'), 'blocked app must stay open');
       assert.ok(log.some(x => x.action === 'focus'), 'OnTask should come back to the front');
       await click(page, '[data-action="lockOpenHelp"]');
       await page.waitForSelector('#help-text');
@@ -822,7 +822,7 @@ async function main() {
       assert.ok(await lPage.evaluate(() => document.body.classList.contains('lock-active')), 'whole app should be in lock mode');
       assert.match(await lPage.locator('.ll-subject').innerText(), /GCSE/);
       await shot(lPage, '66-lesson-teach');
-      // Only OnTask and Freebuff are allowed. Freebuff stays open and in front; Notes (a study app) is blocked and closed.
+      // Only OnTask and Freebuff are allowed. Freebuff stays open and in front; Notes (a study app) is blocked, not closed.
       await lPage.evaluate(() => window.ontask.test.setFront({ name: 'Freebuff', bundleId: 'com.freebuff.app', pid: 7001 }));
       await lPage.waitForTimeout(350);
       const freeSnap = await lPage.evaluate(async () => await window.ontask.getSnapshot());
@@ -830,8 +830,7 @@ async function main() {
       await lPage.evaluate(() => window.ontask.test.setFront({ name: 'Notes', bundleId: 'com.apple.Notes', pid: 7002 }));
       await waitText(lPage, 'Notes is blocked during this lesson');
       const lockLog = await lPage.evaluate(() => window.ontask.test.adapterLog());
-      assert.ok(lockLog.some(x => x.action === 'terminate' && x.pid === 7002), 'Notes should be closed during a lesson');
-      assert.ok(!lockLog.some(x => x.action === 'terminate' && x.pid === 7001), 'Freebuff must stay open');
+      assert.ok(!lockLog.some(x => x.action === 'terminate'), 'no app should be closed during a lesson');
       assert.ok(lockLog.some(x => x.action === 'focus'), 'OnTask should return to the front');
       await shot(lPage, '67-lesson-blocked-warning');
       // Escape never leaves a lesson, and there is no self-report button.
