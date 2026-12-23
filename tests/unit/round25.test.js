@@ -46,7 +46,7 @@ test('Round 25: Ask tutor gives a full explanation from the current step, not a 
 test('Round 25: Give me a hint uses the current question hint and never the old generic template', () => {
   const ids = [
     ['biology-course-pathogens', 'It causes disease.'],
-    ['chemistry-course-states-particles', 'Look at the key chemistry words for this lesson.'],
+    ['chemistry-course-states-particles', 'The key word begins with “S” and has 5 letters. Read the description again.'],
     ['maths4ma1-completing-the-square', 'Halve 10 and subtract 5^2.'],
     ['fsmq-algebra-notation', 'Look at the number in front of x.'],
     ['geography-course-coastal-waves', 'Think about which flow is stronger.']

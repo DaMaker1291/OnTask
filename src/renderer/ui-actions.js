@@ -655,7 +655,7 @@ function lessonFeedbackHtml(lesson, view, session, isFinal) {
   const isChoiceQ = q && q.type === 'choice';
   const markerHtml = isChoiceQ ? '<p class="ll-marker is-rules" data-marker="exact">' + icon('check', 14) + ' Multiple-choice answers are checked exactly against the correct option.</p>' : markerNoteHtml(fb.marker);
   const matchNote = q && q.type === 'written' && (q.keyPoints || []).length && !(fb.marker && (fb.marker.mode === 'ai' || fb.marker.mode === 'local-ai')) ? '<p class="ll-mark-note" data-mark-note>Marking is key-point matching. It can miss nuance; it is not examiner-level marking.</p>' : '';
-  const whyWrongHtml = (!fb.correct && !fb.revealed && fb.why) ? '<div class="ll-why ll-why-wrong" data-why-wrong><p class="eyebrow">Why this is not right yet</p><p>' + mh(fb.why) + '</p></div>' : '';
+  const whyWrongHtml = (!fb.correct && !fb.revealed && fb.why) ? '<div class="ll-why ll-why-wrong" data-why-wrong><p class="eyebrow">Why this is not right yet</p>' + (fb.wrongReason && fb.wrongReason !== fb.why ? '<p class="ll-wrong-reason" data-wrong-reason>' + mh(fb.wrongReason) + '</p>' : '') + '<p>' + mh(fb.why) + '</p></div>' : '';
   const diagHtml = fb.diagnosis ? '<div class="ll-diagnosis" data-misconception="' + attr(fb.misconceptionId || '') + '"><p class="eyebrow">' + icon('target', 14) + ' Misconception check</p><p>' + mh(fb.diagnosis) + '</p></div>' : '';
   const teachPointsHtml = (fb.teachPoints && fb.teachPoints.length) ? '<div class="ll-teach-points" data-teach-points><p class="eyebrow">' + icon('book', 14) + ' Targeted re-teach</p><ul>' + fb.teachPoints.map(t => '<li><strong>' + me(t.label) + '</strong><span>' + me(t.tip || '') + '</span></li>').join('') + '</ul></div>' : '';
   const markingUnsureHtml = fb.markingNote ? '<p class="ll-mark-unsure" data-mark-unsure role="note">' + esc(fb.markingNote) + '</p>' : '';
@@ -1035,8 +1035,9 @@ function mockLockHtml() {
 }
 function richStepExtrasHtml(lesson, step, session) {
   const cs = !!(lesson && (lesson.csCourse || lesson.dtCourse));
-  const rh = v => cs ? csNl2br(v) : mathNl2br(v);
-  const re = v => cs ? csHtml(v) : mathHtml(v);
+  const mth = lessonIsMaths(lesson) && !(lesson && lesson.proofTrack);
+  const rh = v => cs ? csNl2br(v) : (mth ? mathNl2br(v) : nl2br(v));
+  const re = v => cs ? csHtml(v) : (mth ? mathHtml(v) : esc(v));
   const styles = step.styles || {};
   const openAttr = session && Number(session.stepIndex) === 0 ? ' open' : '';
   let html = '<details class="rich-ways" data-rich-styles' + openAttr + '><summary>' + icon('spark', 14) + ' See this another way: analogy, method and picture</summary><div class="rich-way-grid">';
@@ -1153,14 +1154,19 @@ function lessonLockHtml() {
       '<p class="form-hint">Next you will answer a fresh final-check question on the same skill.</p>' +
       '<div class="ll-actions"><button type="button" class="btn btn-primary btn-lg" data-action="lessonAdvance" data-autofocus>Try a fresh question ' + icon('arrowRight', 18) + '</button></div></section>';
   } else if (stage === 'teach' && step) {
+    const tf = v => (lesson.csCourse || lesson.dtCourse) ? csNl2br(v) : ((isMaths && !lesson.proofTrack) ? mathNl2br(v) : plainSourceHtml(v));
+    const workedPathHtml = (step.worked && step.worked.length) ? '<div class="ll-example ll-worked-path" data-worked-path><p class="eyebrow">' + icon('spark', 15) + ' Step-by-step path</p><ol>' + step.worked.map(function (w) { return '<li><span>' + tf(w.text) + '</span>' + (w.why ? '<small>' + tf(w.why) + '</small>' : '') + '</li>'; }).join('') + '</ol></div>' : '';
+    const anotherWayHtml = (!view.reteachFirst && view.reminder && step.styles && (step.styles.analogy || step.styles.formal)) ? '<div class="ll-reteach ll-another-way" data-another-way><p class="eyebrow">' + icon('spark', 15) + ' Another way to see it</p><p>' + tf(step.styles.analogy || step.styles.formal) + '</p></div>' : '';
     section = '<section class="ll-card ll-teach" aria-labelledby="ll-heading">' +
       (view.reteachFirst ? '<div class="ll-reteach-first" role="note"><p class="eyebrow">' + icon('rotate', 14) + ' Re-teach first</p><p>You missed this topic before. Read this explanation first, then try the question again.</p>' + (view.reteachReminder ? '<p class="ll-reteach-line">' + esc(view.reteachReminder) + '</p>' : '') + '</div>' : '') +
       '<p class="eyebrow">' + icon('book', 15) + ' Question ' + num + ' of ' + total + ' · ' + (view.reteachFirst ? 'Re-teach' : 'Learn') + (step.hard ? ' · harder' : '') + '</p>' +
       '<h1 class="ll-heading" id="ll-heading">' + esc(step.title) + '</h1>' +
       (!view.reteachFirst && view.reminder ? '<div class="ll-reteach ll-inline-reteach"><p class="eyebrow">' + icon('rotate', 15) + ' Go back to the explanation</p><p>' + ((lesson.csCourse || lesson.dtCourse) ? csNl2br(view.reminder) : (isMaths ? mathNl2br(view.reminder) : nl2br(view.reminder))) + '</p></div>' : '') +
+      anotherWayHtml +
       '<p class="ll-teach-text">' + ((lesson.csCourse || lesson.dtCourse) ? csNl2br(step.teach) : ((isMaths && !lesson.proofTrack) ? mathNl2br(step.teach) : plainSourceHtml(step.teach))) + '</p>' +
       (step.example ? '<div class="ll-example"><p class="eyebrow">' + icon('spark', 15) + ' Worked example</p><p>' + ((lesson.csCourse || lesson.dtCourse) ? csNl2br(step.example) : ((isMaths && !lesson.proofTrack) ? mathNl2br(step.example) : plainSourceHtml(step.example))) + '</p></div>' : '') +
-      ((isMaths || lesson.csCourse || lesson.dtCourse) && lesson.rich ? richStepExtrasHtml(lesson, step, session) : '') +
+      workedPathHtml +
+      (lesson.rich ? richStepExtrasHtml(lesson, step, session) : '') +
       (view.levelNote ? '<p class="ll-level-note">' + icon('spark', 14) + esc(view.levelNote) + '</p>' : '') +
       '<div class="ll-actions"><button type="button" class="btn btn-primary btn-lg" data-action="lessonAdvance" data-autofocus>Try a question ' + icon('arrowRight', 18) + '</button></div></section>';
   } else if ((stage === 'question' || stage === 'final') && (stage === 'final' ? lesson.finalCheck : step && step.question)) {
@@ -1170,6 +1176,7 @@ function lessonLockHtml() {
       '<p class="eyebrow">' + icon('target', 15) + ' Question ' + num + ' of ' + total + ' · ' + (isFinal ? 'Final check' : (view.tries > 0 ? 'Try again' : 'Try it')) + (view.hard || q.hard ? ' · harder' : '') + (view.tries > 0 ? ' · attempt ' + (view.tries + 1) + ' of ' + view.maxTries : '') + '</p>' +
       '<h1 class="ll-heading" id="ll-heading">' + (retryQ ? ('Fresh question on the same skill' + (isFinal ? ' · Final check' : '')) : (isFinal ? 'Final check: show what you know.' : esc(step.title))) + '</h1>' +
       (view.reminder && view.tries > 0 ? '<div class="ll-reteach ll-inline-reteach"><p class="eyebrow">' + icon('rotate', 15) + ' Let us try it a different way</p><p>' + ((lesson.csCourse || lesson.dtCourse) ? csNl2br(view.reminder) : (isMaths ? mathNl2br(view.reminder) : nl2br(view.reminder))) + '</p></div>' : '') +
+      (q.pathSteps && q.pathSteps.length ? '<div class="ll-example ll-path-steps" data-path-steps><p class="eyebrow">' + icon('spark', 15) + ' Step-by-step path</p><ol>' + q.pathSteps.map(function (s) { return '<li><span>' + ((lesson.csCourse || lesson.dtCourse) ? csNl2br(s) : (isMaths ? mathNl2br(s) : plainSourceHtml(s))) + '</span></li>'; }).join('') + '</ol><p class="form-hint">These lines are done for you. Now complete the last step on your own.</p></div>' : '') +
       '<div class="ll-question-prompt">' + ((lesson.csCourse || lesson.dtCourse) ? csNl2br(q.prompt) : ((isMaths && !lesson.proofTrack) ? mathNl2br(q.prompt) : plainSourceHtml(q.prompt))) + '</div>' +
       '<form class="ll-answer-form" data-form="lessonAnswer" novalidate>' + lessonQuestionHtml(q, isFinal, view.tries, isMaths, !!(lesson.csCourse || lesson.dtCourse)) +
       '<p class="form-error" role="alert" hidden></p><div class="ll-actions"><button type="submit" class="btn btn-primary btn-lg">' + (isFinal ? 'Check final answer' : 'Check answer') + ' ' + icon('arrowRight', 18) + '</button><button type="button" class="btn btn-secondary btn-lg wb-open-btn" data-action="whiteboardOpen">' + icon('book', 17) + ' Write your answer</button><span class="form-hint">OnTask marks your answer. There is no “I got it right” button.</span></div></form></section>';

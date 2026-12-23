@@ -260,17 +260,206 @@
     if (m) return t.slice(0, m.index) + m[1] + '?' + (m[3] || '');
     return t.replace(/[^.?!]+([.?!]?\s*)$/, '?$1');
   }
-  function avoidExampleAnswerRepeats(steps, finalQuestion) {
-    // Round 19: for maths/FSMQ a worked example must not show the answer to
-    // the question that follows it. If it does, fade the last line to "?" so
-    // the learner must complete the reasoning instead of copying the answer.
-    (steps || []).forEach(function (st) {
-      if (!st || !st.question) return;
-      var ans = canonicalMathText(questionExpectedText(st.question));
-      if (!ans || !st.example) return;
-      if (exampleFinalAnswer(st.example) === ans) st.example = fadeMathExample(st.example);
+  function questionAnswerTexts(q) {
+    if (!q) return [];
+    if (q.type === 'choice') { var o = (q.options || [])[q.answer]; return o ? [String(o)] : []; }
+    if (q.type === 'numeric') {
+      var base = (q.display != null && String(q.display).trim()) ? String(q.display) : String(q.answer);
+      return q.unit ? [base, base + ' ' + q.unit] : [base];
+    }
+    if (q.type === 'typed') return (q.accept || []).slice(0, 6).map(String);
+    if (q.type === 'written') return (q.keyPoints || []).map(function (k) { return String(k.label || ''); });
+    return [];
+  }
+  function exampleFinalRaw(ex) {
+    var text = String(ex || '').replace(/\r?\n/g, ' ').trim();
+    if (!text) return '';
+    var ss = text.split(/(?<=[.!?])\s+/).filter(Boolean);
+    var tail = ss.length ? ss[ss.length - 1] : text;
+    var re = /(?:=|≡|→|=>|⇒|\bis\b|\bare\b|\bgives?\b|\bequals?\b)/gi;
+    var m, idx = -1;
+    while ((m = re.exec(tail))) idx = m.index + m[0].length;
+    var part = idx >= 0 ? tail.slice(idx) : tail;
+    part = String(part).trim();
+    // A coordinate pair like "(2, 2)" keeps its comma; a trailing clause like
+    // "20, matching the identity" is cut at the comma.
+    if (!/^\(/.test(part)) part = part.split(/[,;]/)[0];
+    part = part.replace(/[.!?]+$/g, '').trim();
+    return part;
+  }
+  function exampleShowsAnswer(ex, q) {
+    if (q && q.type === 'written') return false; // a model answer is the teaching, not a leak
+    var text = String(ex || '').trim();
+    if (!text) return false;
+    var lastLine = text.split(/\n+/).pop().trim();
+    if (lastLine === '?' || lastLine === '= ?' || /(?:→|⇒|=>)\s*\?$/.test(lastLine)) return false;
+    var tail = exampleFinalRaw(text);
+    if (!tail) return false;
+    var tCanon = canonicalMathText(tail);
+    var tNorm = normalizeText(tail).replace(/[^a-z0-9]+/g, ' ').trim();
+    var numericQ = q && (q.type === 'numeric' || (q.type === 'typed' && questionAnswerTexts(q).some(function (a) { return /^-?[0-9][0-9.,/^ ]*$/.test(String(a).trim()); })));
+    var ssEx = String(ex || '').replace(/\r?\n/g, ' ').trim().split(/(?<=[.!?])\s+/).filter(Boolean);
+    var lastSentenceText = ssEx.length ? ssEx[ssEx.length - 1] : '';
+    var lastSentenceNorm = ' ' + normalizeText(lastSentenceText).replace(/[^a-z0-9]+/g, ' ').trim() + ' ';
+    return questionAnswerTexts(q).some(function (a) {
+      var aStr = String(a == null ? '' : a).trim();
+      if (!aStr) return false;
+      if (aStr.length < 2 && !numericQ && !/^[−\-0-9.,/^ ()]+$/.test(aStr)) return false;
+      var aCanon = canonicalMathText(aStr);
+      var aNorm = normalizeText(aStr).replace(/[^a-z0-9]+/g, ' ').trim();
+      if (tCanon && aCanon && tCanon === aCanon) return true;
+      if (tCanon && aCanon && !numericQ && typeof MathAnswer !== 'undefined' && MathAnswer && MathAnswer.equivalent && !/[a-z]{3,}/i.test(tCanon) && !/[a-z]{3,}/i.test(aCanon)) {
+        try { if (MathAnswer.equivalent(tCanon, aCanon)) return true; } catch (e) {}
+      }
+      // A number that only appears in the set-up (not as the final value) is
+      // part of the worked method, not the answer. Do not mangle it.
+      if (numericQ) {
+        // Short last sentence that states the answer number (for example a
+        // dated example ending "October 1917") still gives the answer away.
+        return !!aNorm && lastSentenceText.length <= 80 && lastSentenceNorm.indexOf(' ' + aNorm + ' ') >= 0;
+      }
+      if (aNorm.length >= 2 && (' ' + tNorm + ' ').indexOf(' ' + aNorm + ' ') >= 0) {
+        // Only treat it as an answer leak when the final clause is short,
+        // so a teaching paragraph that mentions the term in passing stays whole.
+        return tail.length <= 70;
+      }
+      // The answer word or phrase inside the last sentence gives the answer
+      // away too (for example "saved is the verb" or "four times larger").
+      if (aNorm.length >= 2 && lastSentenceNorm.indexOf(' ' + aNorm + ' ') >= 0) return true;
+      return false;
     });
-    if (finalQuestion) finalQuestion.hard = true;
+  }
+  function lastSentenceStart(text) {
+    var s = String(text || '');
+    var re = /[.!?][”"')\]]?\s+/g, m, last = 0;
+    while ((m = re.exec(s))) last = m.index + m[0].length;
+    return last;
+  }
+  function hideAnswerInText(text, q) {
+    var cands = questionAnswerTexts(q).map(function (a) { return String(a == null ? '' : a).trim(); }).filter(function (a) { return a.length >= 1; });
+    if (q && q.type === 'numeric' && q.answer != null) cands.push(String(q.answer));
+    cands.sort(function (a, b) { return b.length - a.length; });
+    for (var i = 0; i < cands.length; i++) {
+      var c = cands[i], out;
+      if (/^[0-9]+(?:\.[0-9]+)?$/.test(c)) {
+        var nRe = new RegExp('(?<![0-9.])' + c.replace('.', '\\.') + '(?![0-9])', 'g');
+        out = text.replace(nRe, '?');
+      } else {
+        var esc = c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
+        out = text.replace(new RegExp(esc, 'gi'), '?');
+      }
+      if (out !== text) return out;
+    }
+    return null;
+  }
+  function fadeShownAnswer(example, q) {
+    var ex = String(example || '').trim();
+    if (!ex) return ex;
+    var lines = ex.split(/\n+/);
+    if (lines.length > 1) {
+      var last = lines[lines.length - 1].trim();
+      if (/^[=→⇒]/.test(last)) { lines[lines.length - 1] = '= ?'; return lines.join('\n'); }
+      var hideLast = hideAnswerInText(last, q);
+      if (hideLast != null) { lines[lines.length - 1] = hideLast; return lines.join('\n'); }
+      lines[lines.length - 1] = last.replace(/[^.?!]*([.?!]?)\s*$/, '?$1');
+      return lines.join('\n');
+    }
+    // Single line: hide the answer in the last sentence only, so the rest of
+    // the worked example stays readable.
+    var start = lastSentenceStart(ex);
+    var tail = ex.slice(start);
+    var hideTail = hideAnswerInText(tail, q);
+    if (hideTail != null) return ex.slice(0, start) + hideTail;
+    var faded = fadeMathExample(ex);
+    if (/^\s*\?/.test(faded)) {
+      // fadeMathExample blanked the whole line. Keep the set-up and hide only the answer token.
+      var v = questionAnswerTexts(q)[0] || '';
+      if (v) {
+        var esc = String(v).replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/-/g, '[-−]');
+        var re = new RegExp(esc + '(?![0-9A-Za-z])', 'gi');
+        var idx = -1, m;
+        while ((m = re.exec(ex))) idx = m.index;
+        if (idx >= 0) return ex.slice(0, idx) + '?' + ex.slice(idx + String(v).length);
+      }
+      return ex.replace(/[^.?!]+([.?!]?)$/, '?$1');
+    }
+    return faded;
+  }
+  function avoidExampleAnswerRepeats(steps, finalQuestion, markFinalHard) {
+    // Round 19/37: a worked example must not show the answer to the question
+    // that follows it. If it does, fade the last step to "?" so the learner
+    // must complete the reasoning instead of copying the answer.
+    (steps || []).forEach(function (st) {
+      if (!st || !st.question || !st.example) return;
+      if (!exampleShowsAnswer(st.example, st.question)) return;
+      var faded = fadeShownAnswer(st.example, st.question);
+      // If the whole example was the answer (for example a one-sentence model
+      // answer), fading it would leave only "?". Keep the example readable.
+      if (faded && faded.trim() !== '?') {
+        var fText = faded.trim();
+        if (fText.length < 11) fText = 'Complete the pattern yourself: ' + fText;
+        if (fText.length >= 8) st.example = fText;
+      }
+    });
+    if (finalQuestion && markFinalHard) finalQuestion.hard = true;
+  }
+  var GENERIC_HINT_RE = /^(look at the key [a-z ]+ for this lesson\.?|look for the key word in the description\.?|match the exact meaning to the key term\.?|match the exact meaning of the term\.?|eliminate the answers that contradict the explanation\.?|use the key facts in the explanation\.?|use the key points in the mark scheme\.?|look at the worked example\.?|read the explanation again\.?|one key term is enough\.?|spelling matters for key words\.? check the worked example if you are unsure\.?)$/i;
+  function autoHintFor(q, teach) {
+    if (!q) return;
+    var have = String(q.hint || '').trim();
+    var weak = !have || GENERIC_HINT_RE.test(have);
+    if (!weak) return;
+    var ans = String(displayAnswer(q) || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    var cands = [q.reteach, q.why, teach];
+    var hint = '';
+    for (var i = 0; i < cands.length && !hint; i++) {
+      var text = String(cands[i] || '').trim();
+      if (!text || /^spec point\b/i.test(text) || /^start again with the worked example\b/i.test(text)) continue;
+      var first = (text.split(/(?<=[.!?])\s+/)[0] || text).trim();
+      if (first.length > 170) first = first.slice(0, 167).replace(/\s+\S*$/, '') + '...';
+      var low = first.toLowerCase().replace(/[^a-z0-9]+/g, ' ');
+      if (ans.length >= 3 && low.indexOf(ans) >= 0) continue;
+      first = first.replace(/^Key idea:\s*/i, '').replace(/^The correct answer is:\s*[^.]*\.\s*/i, '');
+      if (!first) continue;
+      hint = (i === 0 ? 'Try this: ' : 'Start from: ') + first;
+    }
+    if (hint) { q.hint = hint.slice(0, 320); return; }
+    // Every rule phrase contained the answer word. Give a real clue that does
+    // not reveal the answer: the first letter and letter count of the key word.
+    var ansDisp = String(displayAnswer(q) || '').trim().split('|')[0].trim();
+    if (/^[A-Za-z][A-Za-z -]{2,40}$/.test(ansDisp)) {
+      var wordCount = ansDisp.split(/\s+/).filter(Boolean).length;
+      if (wordCount <= 1) q.hint = 'The key word begins with “' + ansDisp[0].toUpperCase() + '” and has ' + ansDisp.replace(/[^A-Za-z]/g, '').length + ' letters. Read the description again.';
+      else q.hint = 'The key phrase starts with “' + ansDisp.split(/\s+/)[0] + '” and has ' + wordCount + ' words. Read the description again.';
+    } else if (/^[A-Za-z0-9][A-Za-z0-9 /^+×%().-]{1,40}$/.test(ansDisp)) {
+      q.hint = 'The answer starts with “' + ansDisp.slice(0, 3) + '…” and is ' + ansDisp.length + ' characters long. Check the worked example for the exact form.';
+    } else if (/^[0-9][0-9.,%^+-]*$/.test(ansDisp)) {
+      q.hint = 'Work out the value carefully and check the units or percent sign.';
+    } else if (q.type === 'choice') {
+      q.hint = 'Compare each option with the rule in the explanation, then rule out the ones that do not match.';
+    } else if (!have) {
+      q.hint = 'Re-read the rule, name the first step you need, then try the question.';
+    }
+  }
+  function teachCoreKey(text) {
+    return String(text || '').toLowerCase()
+      .replace(/^this is an ontask exam-style practice question[^.]*\.\s*/i, '')
+      .replace(/^this is a fresh practice question on the same idea\.\s*/i, '')
+      .replace(/^apply this idea to a new problem\.\s*/i, '')
+      .replace(/\s+/g, ' ').trim();
+  }
+  function isJunkTeachPoint(raw) {
+    var s = String(raw == null ? '' : raw).replace(/\s+/g, ' ').trim();
+    if (!s) return true;
+    if (/^spec point\b/i.test(s)) return true;
+    if (/^aqa\s+\d+\s+aqa\s+\d+/i.test(s)) return true;
+    if (/^work through the worked example again\b/i.test(s)) return true;
+    if (/^redo the worked example\b/i.test(s)) return true;
+    if (/^read the key idea\b/i.test(s)) return true;
+    if (/^remember the key idea from each step\.?$/i.test(s)) return true;
+    if (/\bis part of the reliable\b.*\bmethod\.?$/i.test(s)) return true;
+    if (/\(non-bold\)|\(bold\)/i.test(s) && !/[.!?].+[.!?]/.test(s)) return true;
+    return false;
   }
   function parseNumber(raw) {
     if (raw == null) return null;
@@ -525,6 +714,17 @@
       if (steps[i].question) steps[i].question.hard = true;
     }
   }
+  function practiceExampleFor(srcStep, srcQ) {
+    if (!srcStep || !srcStep.example) return '';
+    var lead = 'Follow these steps, then finish the last line yourself.\n';
+    if (Teaching) {
+      try {
+        var faded = Teaching.buildFaded(srcStep, srcQ);
+        if (faded && Array.isArray(faded.steps) && faded.steps.length) return lead + faded.steps.join('\n');
+      } catch (e) {}
+    }
+    return lead + fadeShownAnswer(srcStep.example, srcQ);
+  }
   function expandLessonSteps(meta, steps, finalCheck, target) {
     meta = meta || {};
     var out = steps.slice();
@@ -553,10 +753,11 @@
         }
         madeTypes[q.type] = true;
         var baseTitle = srcStep.title || 'key idea';
+        var lead = meta.practicePrefix ? 'This is an OnTask exam-style practice question generated from the sourced item, not a real past-paper question. ' : (extraIndex < sourceSteps.length ? 'Apply this idea to a new problem. ' : 'This is a fresh practice question on the same idea. ');
         out.push({
           title: 'Practice: ' + baseTitle,
-          teach: (extraIndex < sourceSteps.length ? '' : (meta.practicePrefix ? 'This is an OnTask exam-style practice question generated from the sourced item, not a real past-paper question. ' : 'This is a fresh practice question on the same idea. ')) + (srcStep.teach || 'Use the worked example to answer.'),
-          example: srcStep.example || '',
+          teach: lead + (srcStep.teach || 'Use the worked example to answer.'),
+          example: practiceExampleFor(srcStep, srcQ),
           question: q,
           analogy: '', formal: '', faded: null, flow: null, exampleReveal: null,
           hard: false, practice: true
@@ -700,6 +901,34 @@
     if (diag && diag.similar) {
       try { var sim = normalizeQuestion(diag.similar, q.prompt); sim.masteryKey = sourceKey; return sim; } catch (e) {}
     }
+    var stepsForPath = effectiveSteps(lesson, session);
+    // Round 37: typed and numeric retries no longer repeat the same question.
+    // They ask the learner to complete the last step of the worked example,
+    // with the earlier lines shown as a step-by-step path. The original
+    // question is re-checked after the learner completes this fresh problem.
+    if ((q.type === 'typed' || q.type === 'numeric') && Teaching) {
+      var stForPath = isFinal
+        ? { title: lesson.title, teach: '', example: stepsForPath.length ? stepsForPath[stepsForPath.length - 1].example : '', question: finalQuestionFor(lesson, session) }
+        : stepsForPath[session.stepIndex];
+      if (stForPath && stForPath.example) {
+        try {
+          var faded = Teaching.buildFaded(stForPath, stForPath.question || q);
+          var fAccept = (faded && Array.isArray(faded.accept) ? faded.accept : []).map(String).filter(function (x) { return x && x !== 'answer' && x.length <= 60; });
+          var origAns = String(displayAnswer(q) || '');
+          if (fAccept.length && faded.steps && faded.steps.length && normAns(fAccept[0]) !== normAns(origAns)) {
+            var pathQ = normalizeQuestion({
+              type: 'typed', prompt: 'Try the same method on a worked example. Complete the last step.', accept: fAccept.slice(0, 8),
+              why: faded.why || q.why || 'The last line follows the same method as the lines above.',
+              reteach: faded.hint || q.reteach || 'Use the line above and repeat the same operation once more.',
+              hint: faded.hint || q.hint || 'Look at the line above and do the same thing once more.'
+            }, 'Practice');
+            pathQ.masteryKey = sourceKey;
+            pathQ.pathSteps = faded.steps.slice(0, 6);
+            return pathQ;
+          }
+        } catch (e) {}
+      }
+    }
     var steps = effectiveSteps(lesson, session);
     var allQs = steps.map(function (st) { return st.question; }).concat([finalQuestionFor(lesson, session)]);
     var rng = smallRng((lesson && lesson.id || 'lesson') + '|retry|' + sourceKey + '|' + ((session && session.tries) || 0) + '|' + ((session && session.cycle) || 0));
@@ -723,19 +952,50 @@
     return '';
   }
 
-  function improveQuestionReteach(step, q, fallbackTitle) {
+  function improveQuestionReteach(step, q, fallbackTitle, lessonMeta) {
     if (!q) return;
     var reteach = String(q.reteach || '').trim();
     var teach = String((step && step.teach) || '').trim();
     var example = String((step && step.example) || '').trim();
     var cmp = function (v) { return String(v || '').toLowerCase().replace(/\s+/g, ' ').trim(); };
     var repeatedTeach = teach && reteach.length > 120 && cmp(reteach).indexOf(cmp(teach).slice(0, 60)) >= 0;
-    var generic = !reteach || /^(start again with the worked example|read the explanation again|go back to the worked example|go back to the teaching|use the worked example|let us try that a different way)/i.test(reteach) || repeatedTeach;
+    // Round 37: a re-teach with nearly the same words as the first explanation is not a new explanation.
+    var wordSet = function (v) { var o = {}; cmp(v).split(/[^a-z0-9]+/).filter(function (w) { return w.length > 3; }).forEach(function (w) { o[w] = 1; }); return o; };
+    var nearCopy = false;
+    if (teach && reteach && reteach.length > 80) {
+      var wa = wordSet(teach), wb = wordSet(reteach);
+      var keys = Object.keys(wa), hit = 0;
+      keys.forEach(function (k) { if (wb[k]) hit += 1; });
+      nearCopy = keys.length >= 6 && (hit / Math.max(keys.length, Object.keys(wb).length)) >= 0.75;
+    }
+    var generic = !reteach || nearCopy || /^(start again with the worked example|read the explanation again|go back to the worked example|go back to the teaching|use the worked example|let us try that a different way)/i.test(reteach) || repeatedTeach;
     if (!generic) return;
     var parts = [];
-    if (q.why) parts.push('Key idea: ' + q.why);
-    if (example) parts.push('Work through the worked example again, one line at a time: ' + example);
-    else if (teach) { var first = teach.split(/(?<=[.!?])\s+/)[0] || teach; parts.push('Read this step again: ' + first); }
+    if (q.why) {
+      var whyText = String(q.why).trim();
+      // If the reason is just the whole first explanation again, keep only its
+      // first sentence (the answer) so the re-teach is a fresh, short explanation.
+      if (teach && whyText.length > 160 && cmp(whyText).indexOf(cmp(teach).slice(0, 50)) >= 0) {
+        whyText = (whyText.split(/(?<=[.!?])\s+/)[0] || whyText).slice(0, 220);
+      }
+      parts.push('Key idea: ' + whyText);
+    }
+    // A second explanation: the same idea in another way (usually an analogy),
+    // so the learner does not just read the first explanation again.
+    var alt = '';
+    if (Teaching) {
+      try {
+        var styles = Teaching.buildStyles(step || {}, lessonMeta || {});
+        alt = String((styles && (styles.analogy || styles.formal)) || '').trim();
+        if (alt && teach && alt.toLowerCase().replace(/\s+/g, ' ').indexOf(teach.toLowerCase().slice(0, 50)) >= 0) alt = '';
+        if (alt && alt.length < 40) alt = '';
+      } catch (e) { alt = ''; }
+    }
+    if (alt) parts.push('Another way to see it: ' + alt);
+    if (example) {
+      var exLines = String(example).split(/\n+/).map(function (x) { return x.trim(); }).filter(Boolean);
+      parts.push('Follow the worked example step by step' + (exLines.length > 1 ? ': ' + exLines[0] + ' ...' : '.') );
+    } else if (teach) { var first = teach.split(/(?<=[.!?])\s+/)[0] || teach; parts.push('Read this step again: ' + first); }
     if (q.hint) parts.push('Hint: ' + q.hint);
     q.reteach = (parts.join(' ') || ('Re-read the step "' + ((step && step.title) || fallbackTitle || 'this step') + '" and follow its first line, then try a fresh question.')).slice(0, 3000);
   }
@@ -761,10 +1021,35 @@
       : { steps: baseSteps, finalCheck: baseFinal };
     const steps = expanded.steps;
     const finalCheck = expanded.finalCheck;
-    steps.forEach(function (st) { improveQuestionReteach(st, st.question); });
-    improveQuestionReteach(steps[steps.length - 1] || { title: str(l.title, 160) || 'Final step' }, finalCheck, str(l.title, 160) || 'Final step');
+    steps.forEach(function (st) { improveQuestionReteach(st, st.question, '', { subject: l.subject, category: l.category, track: l.track }); });
+    improveQuestionReteach(steps[steps.length - 1] || { title: str(l.title, 160) || 'Final step' }, finalCheck, str(l.title, 160) || 'Final step', { subject: l.subject, category: l.category, track: l.track });
+    // Round 37: when several steps share one concept paragraph (course lessons
+    // use one page for all 19 questions), give each later step its own focus
+    // sentence from that question's re-teach or reason. The learner then gets
+    // an explanation aimed at this question, not the same page again.
+    var seenTeachKey = {};
+    steps.forEach(function (st) {
+      if (!st || !st.teach) return;
+      var baseKey = teachCoreKey(st.teach);
+      if (!baseKey) return;
+      if (seenTeachKey[baseKey]) {
+        var q = st.question || {};
+        var focus = String(q.reteach || q.why || '').trim().replace(/^Key idea:\s*/i, '');
+        if (focus && !/^start again with the worked example\b/i.test(focus) && !/^spec point\b/i.test(focus)) {
+          if (String(st.teach).toLowerCase().replace(/\s+/g, ' ').indexOf(focus.toLowerCase().replace(/\s+/g, ' ')) < 0) {
+            st.teach = String(st.teach).trim() + '\n\nThis question focuses on: ' + focus;
+          }
+        }
+      } else {
+        seenTeachKey[baseKey] = true;
+      }
+    });
+    // Round 37: every subject fades a worked example that gives away the answer,
+    // and every question without an authored hint gets a hint from the rule.
+    avoidExampleAnswerRepeats(steps, finalCheck, maths);
+    steps.forEach(function (st) { autoHintFor(st.question, st.teach); });
+    autoHintFor(finalCheck, (steps[steps.length - 1] || {}).teach || l.summary || '');
     if (maths) {
-      avoidExampleAnswerRepeats(steps, finalCheck);
       for (let mi = Math.max(0, steps.length - 2); mi < steps.length; mi++) {
         steps[mi].hard = true;
         if (steps[mi].question) steps[mi].question.hard = true;
@@ -776,7 +1061,31 @@
     let keywords = (Array.isArray(l.keywords) ? l.keywords : String(l.keywords || '').split(/[,;\n]+/)).map(function (k) { return str(k, 80).toLowerCase(); }).filter(Boolean);
     keywords = Array.from(new Set(keywords)).slice(0, 24);
     const recapRaw = l.recap || {};
-    const points = (Array.isArray(recapRaw.points) ? recapRaw.points : String(recapRaw.points || '').split(/\n+/)).map(function (p) { return str(p, 300); }).filter(Boolean).slice(0, 8);
+    let points = (Array.isArray(recapRaw.points) ? recapRaw.points : String(recapRaw.points || '').split(/\n+/)).map(function (p) { return str(p, 300); }).filter(Boolean).filter(function (p) { return !isJunkTeachPoint(p); }).slice(0, 8);
+    if (points.length < 2) {
+      // Round 37: keep recap and teach-back to real ideas, not spec codes or
+      // filler. If a lesson only had filler recap lines, rebuild real recap
+      // points from the first ideas in its first steps.
+      var extraPoints = [];
+      var addPoint = function (raw) {
+        var s = String(raw || '').replace(/^key idea:\s*/i, '').replace(/^spec point\b[^.]*\.\s*/i, '').replace(/^the correct answer is:[^.]*\.\s*/i, '').trim();
+        if (!s || isJunkTeachPoint(s)) return;
+        s = str((s.split(/(?<=[.!?])\s+/)[0] || s), 220);
+        if (!s || extraPoints.some(function (x) { return x.toLowerCase() === s.toLowerCase(); })) return;
+        extraPoints.push(s);
+      };
+      points.forEach(function (p) { addPoint(p); });
+      steps.slice(0, 5).forEach(function (st) {
+        var q = st.question || {};
+        addPoint(q.why || '');
+        addPoint(q.reteach || '');
+        addPoint(st.teach || '');
+      });
+      if (extraPoints.length < 2 && steps[0] && steps[0].teach) {
+        String(steps[0].teach).split(/(?<=[.!?])\s+/).forEach(function (sent) { if (extraPoints.length < 3) addPoint(sent); });
+      }
+      points = extraPoints.slice(0, 8);
+    }
     const lesson = {
       id: str(l.id, 80) || uid('lesson'),
       title: str(l.title, 160) || 'Untitled lesson',
@@ -935,9 +1244,13 @@
     }
     // Round 18: every lesson has a teach-back check at the end. Lessons without
     // their own teach-back points use their recap points (or glossary/title).
-    let teachBack = Array.isArray(l.teachBack) ? l.teachBack.filter(function (x) { return x && String(x).trim(); }).slice(0, 5) : [];
+    let teachBack = Array.isArray(l.teachBack) ? l.teachBack.filter(function (x) {
+      if (!x) return false;
+      var label = typeof x === 'string' ? x : String(x.label || x[0] || '');
+      return !!label.trim() && !isJunkTeachPoint(label);
+    }).slice(0, 5) : [];
     if (!teachBack.length) {
-      const rp = lesson.recap && Array.isArray(lesson.recap.points) ? lesson.recap.points.filter(function (p) { return p && String(p).trim(); }).slice(0, 4) : [];
+      const rp = lesson.recap && Array.isArray(lesson.recap.points) ? lesson.recap.points.filter(function (p) { return p && String(p).trim() && !isJunkTeachPoint(p); }).slice(0, 4) : [];
       if (rp.length) teachBack = rp.map(function (p) { return String(p); });
       else {
         const gl = Array.isArray(lesson.glossary) ? lesson.glossary.slice(0, 3) : [];
@@ -1420,6 +1733,18 @@
   function teachBackCheck(lesson, raw) {
     return Teaching ? Teaching.checkTeachBack(lesson, raw) : { ok: false, summary: 'Teach-back is not available.', pointsHit: [], pointsMissed: [], pointsTotal: 0, pointsNeeded: 1 };
   }
+  function wrongReasonFor(q, raw, marked, diag) {
+    if (diag && diag.diagnosis) return String(diag.diagnosis);
+    var why = String((q && q.why) || '').trim();
+    var given = str(raw, 160).replace(/\s+/g, ' ').trim();
+    if (q && q.type === 'written') {
+      return 'Your answer did not yet state all the mark-scheme points this question asks for. ' + (why || '');
+    }
+    var expected = String((marked && marked.result && marked.result.expected) || displayAnswer(q) || '').trim();
+    if (!given) return 'No answer was entered. ' + (why || '');
+    if (expected && normAns(given) === normAns(expected)) return why || '';
+    return 'You answered “' + given + '”. ' + (expected ? 'The answer this step needs is “' + expected + '”. ' : '') + (why || '');
+  }
   function submitAnswer(session, lesson, raw, now, aiMark) {
     const t = nowMs(now);
     if (session.stage !== 'question' && session.stage !== 'final') throw new Error('There is no question to check right now.');
@@ -1463,6 +1788,7 @@
           recordQuestionOutcome(session, isFinal ? 'final-' + (session.cycle || 0) : 'step-' + session.stepIndex, false, originalQ || q, (marked.result && marked.result.pointsMissed) || [], isFinal, session.stepIndex);
           session.lastFeedback = {
             correct: false, revealed: true, attempt: attemptNo, firstTry: false, why: originalQ ? originalQ.why : q.why, reteach: diag ? diag.mini : (q.reteach || ''),
+            wrongReason: wrongReasonFor(originalQ || q, raw, marked, diag),
             expected: originalQ ? displayAnswer(originalQ) : marked.result.expected, diagnosis: diag || null,
             pointsHit: marked.result.pointsHit || [], pointsMissed: marked.result.pointsMissed || [], pointsTotal: marked.result.pointsTotal || 0, pointsNeeded: marked.result.pointsNeeded || 0, teachPoints: marked.result.teachPoints || [], markingNote: marked.result.markingNote || '', marker: marked.result.marker || null,
           feedback: marked.result.feedback || '', awardedMarks: marked.result.awardedMarks, totalMarks: marked.result.totalMarks, pointMarks: marked.result.pointMarks || null, points: marked.result.points || [],
@@ -1475,6 +1801,7 @@
           session.lastReminder = q.reteach || (diag ? diag.mini : '');
           session.lastFeedback = {
             correct: false, revealed: false, attempt: attemptNo, firstTry: false, why: q.why, reteach: q.reteach || (diag ? diag.mini : ''), expected: '',
+            wrongReason: wrongReasonFor(q, raw, marked, diag),
             diagnosis: diag || null, retryStillWrong: true, goBack: true, goBackToTeach: true, goBackFinal: isFinal,
             pointsHit: marked.result.pointsHit || [], pointsMissed: marked.result.pointsMissed || [], pointsTotal: marked.result.pointsTotal || 0, pointsNeeded: marked.result.pointsNeeded || 0, teachPoints: marked.result.teachPoints || [], markingNote: marked.result.markingNote || '', marker: marked.result.marker || null,
           feedback: marked.result.feedback || '', awardedMarks: marked.result.awardedMarks, totalMarks: marked.result.totalMarks, pointMarks: marked.result.pointMarks || null, points: marked.result.points || [],
@@ -1512,6 +1839,7 @@
       const diag = diagnose(q, raw, marked);
       session.lastFeedback = {
         correct: false, revealed: true, attempt: attemptNo, firstTry: firstTry, why: q.why, reteach: q.reteach, expected: marked.result.expected,
+        wrongReason: wrongReasonFor(q, raw, marked, diag),
         diagnosis: diag || null, pointsHit: marked.result.pointsHit || [], pointsMissed: marked.result.pointsMissed || [], pointsTotal: marked.result.pointsTotal || 0, pointsNeeded: marked.result.pointsNeeded || 0, teachPoints: marked.result.teachPoints || [], markingNote: marked.result.markingNote || '', marker: marked.result.marker || null,
           feedback: marked.result.feedback || '', awardedMarks: marked.result.awardedMarks, totalMarks: marked.result.totalMarks, pointMarks: marked.result.pointMarks || null, points: marked.result.points || [],
         summary: 'Here is the answer and why it works.'
@@ -1531,6 +1859,7 @@
       session.lastFeedback = {
         correct: false, revealed: false, attempt: attemptNo, firstTry: firstTry, why: q.why,
         reteach: exactReteach, expected: '',
+        wrongReason: wrongReasonFor(q, raw, marked, diag),
         diagnosis: diag ? { id: diag.id, label: diag.label, diagnosis: diag.diagnosis, mini: diag.mini } : null,
         retryNext: true, goBack: true, goBackToTeach: true, goBackFinal: isFinal,
         pointsHit: marked.result.pointsHit || [], pointsMissed: marked.result.pointsMissed || [], pointsTotal: marked.result.pointsTotal || 0, pointsNeeded: marked.result.pointsNeeded || 0, teachPoints: marked.result.teachPoints || [], markingNote: marked.result.markingNote || '', marker: marked.result.marker || null,

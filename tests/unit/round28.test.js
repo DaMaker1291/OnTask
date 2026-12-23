@@ -39,7 +39,7 @@ test('Round 28 mastery: wrong-first on extra mastery-cycle questions still reach
     if (s.stage === 'done') break;
     if (s.stage === 'teach' || s.stage === 'recap') { e.advanceLesson(tick()); continue; }
     if (s.stage === 'question' || s.stage === 'final') {
-      const q = Lesson.currentQuestion(s, l);
+      const q = s.retry && s.retry.question ? s.retry.question : Lesson.currentQuestion(s, l);
       longestPrompt = Math.max(longestPrompt, String(q.prompt || '').length);
       if (/Fresh question on the same skill:\s*Fresh question on the same skill|New (?:final )?question \d+[^\n]{0,40}New (?:final )?question \d+/i.test(q.prompt || '')) nestedTag = true;
       const firstTry = !s.retry && (s.tries || 0) === 0;

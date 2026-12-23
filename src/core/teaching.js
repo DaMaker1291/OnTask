@@ -37,6 +37,7 @@
     if (/equation|inequalit|algebra|simultaneous/.test(title)) return 'Think of an equation like a balanced pair of scales: whatever you do to one side, do the same to the other side so it stays balanced.';
     if (/circuit|ohm|resistance|current/.test(title)) return 'Think of electrical current like water flowing through pipes: voltage is the push, current is the flow, and resistance is a narrow pipe that slows the flow.';
     if (/enzyme|digestion|homeostasis|cell/.test(title)) return 'Think of an enzyme like a lock and its substrate like the key: only the right key fits the active site, and extreme heat bends the lock out of shape.';
+    if (/state of matter|particles|solid|liquid|gas|matter/.test(title)) return 'Picture the particles as a crowd at a concert: in a solid they stand in rows and only sway on the spot; in a liquid they walk past each other; in a gas they run freely around the whole hall.';
     if (/photosynth|respiration|energy/.test(title)) return 'Think of energy as money in a bank account: it is never created or lost, only moved between accounts or changed into another form.';
     if (/graph|tree|sort|search|loop|algorithm|complexity/.test(title)) return 'Think of an algorithm like a recipe: the same clear steps, followed in the same order, give the right result every time.';
     if (/poem|macbeth|inspector|novel|character|language|writing/.test(title)) return 'Think of a writer like a film director: every word, image and pause is chosen to steer how the audience feels and what they notice.';
@@ -170,11 +171,24 @@
 
   /* ---------- faded example ---------- */
   function extractFinalValue(text) {
-    const t = String(text || '');
-    const eq = t.match(/(?:=|≡|→|=>|⇒|is|gives?|equals?)\s*([^.;,]+)\s*$/i);
-    if (eq && eq[1]) {
-      const cand = eq[1].replace(/\(mod\s*\d+\)/i, '').replace(/\b(mol|g|kg|m|s|cm|dm|j|kj|pa|kpa|n|°c)\b/gi, '').trim();
-      if (cand && cand.length <= 40) return cand;
+    const t = String(text || '').trim();
+    if (!t) return '';
+    // Round 37: read the step after the LAST =, →, ⇒, => or is/gives/equals
+    // marker, so a line like "(7 - 4)/9 = 3/9" yields "3/9", not the whole line.
+    const re = /(?:=|≡|→|=>|⇒|\bis\b|\bgives?\b|\bequals?\b)/gi;
+    let m, idx = -1;
+    while ((m = re.exec(t))) idx = m.index + m[0].length;
+    if (idx >= 0) {
+      let tail = t.slice(idx).trim().split(/[,;]/)[0].replace(/^so\s+/i, '').replace(/\(mod\s*\d+\)/i, '').replace(/[.!?]+$/g, '').trim();
+      if (/^-?\d+\s+\d+\s*\/\s*\d+$/.test(tail)) return tail.replace(/\s+/g, ' ');
+      if (/^-?\d+(?:\.\d+)?(?:\s*\/\s*\d+)?$/.test(tail)) return tail.replace(/\s+/g, '');
+      const numUnit = tail.match(/^(-?\d+(?:\.\d+)?(?:\s*\/\s*\d+)?)\s+[a-z°][a-z0-9/^°²³ .-]*$/i);
+      if (numUnit) return numUnit[1].replace(/\s+/g, '');
+      if (/^[a-z][a-z0-9' -]{0,24}$/i.test(tail)) return tail;
+      if (tail.length <= 40 && /[0-9]/.test(tail)) {
+        const nums = tail.match(/-?\d+(?:\.\d+)?(?:\s*\/\s*\d+)?/g);
+        if (nums && nums.length) return nums[nums.length - 1].replace(/\s+/g, '');
+      }
     }
     const nums = t.match(/-?\d+(?:\.\d+)?(?:\s*\/\s*\d+)?/g);
     if (nums && nums.length) return nums[nums.length - 1].replace(/\s+/g, '');
@@ -196,15 +210,34 @@
     const lines = workedLines(step, q);
     const last = lines[lines.length - 1] || { text: '' };
     const shown = lines.slice(0, -1);
-    const extracted = extractFinalValue(last.text);
     const display = q && q.display ? String(q.display) : '';
-    const accept = Array.from(new Set([extracted, display].filter(Boolean)));
-    if (!accept.length) accept.push('answer');
+    // If the example was already faded to hide the question answer, the hidden
+    // value is that answer, not another number left in the line.
+    const alreadyFaded = /\?/.test(String(last.text || ''));
+    const extracted = alreadyFaded ? (display || extractFinalValue(last.text)) : extractFinalValue(last.text);
+    const accept = [];
+    if (extracted) {
+      accept.push(extracted);
+      const mixed = /^(-?\d+)\s+(\d+)\s*\/\s*(\d+)$/.exec(extracted);
+      if (mixed && Number(mixed[3])) {
+        const sign = Number(mixed[1]) < 0 ? -1 : 1;
+        accept.push(String(sign * (Math.abs(Number(mixed[1])) * Number(mixed[3]) + Number(mixed[2]))) + '/' + mixed[3]);
+      }
+    } else if (display) {
+      accept.push(display);
+    }
+    const acceptList = Array.from(new Set(accept.filter(Boolean)));
+    if (!acceptList.length) acceptList.push('answer');
+    // Show the last line with its answer hidden ("... = ?") so the learner
+    // sees the step-by-step path that leads to the missing value.
+    const fadedLast = (extracted && /(?:=|→|=>|⇒)/.test(last.text)) ? last.text.replace(/([=→⇒])\s*[^=→⇒]*$/, '$1 ?').trim() : '';
+    const shownSteps = shown.map(function (w) { return w.text; });
+    if (fadedLast && fadedLast !== last.text) shownSteps.push(fadedLast);
     return {
       prompt: 'Complete the last step of the worked example. The earlier lines are done for you.',
-      steps: shown.map(function (w) { return w.text; }),
+      steps: shownSteps,
       lastLine: last.text,
-      answer: accept[0], accept: accept,
+      answer: acceptList[0], accept: acceptList,
       hint: (q && q.hint) || 'Look at the previous line and repeat the same operation once more.',
       why: (q && q.why) || 'The last line follows the same method as the lines above.'
     };
