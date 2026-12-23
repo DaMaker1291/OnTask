@@ -9,7 +9,7 @@ const METHODS = [
   'startLesson', 'submitLessonAnswer', 'advanceLesson', 'finishLesson', 'saveLesson', 'deleteLesson', 'importLessonFile',
   'startMockPaper', 'submitMockAnswer', 'advanceMock', 'finishMockPaper',
   'savePlannerTimetable', 'togglePlannerTopic', 'completePlannerBlock', 'missPlannerBlock', 'markWhiteboard',
-  'saveAiConfig', 'testAiConfig', 'saveLocalReaderConfig', 'testLocalReaderConfig'
+  'saveAiConfig', 'testAiConfig', 'saveLocalReaderConfig', 'testLocalReaderConfig', 'saveGroqConfig', 'testGroqKey'
 ];
 const api = {};
 METHODS.forEach((method) => {

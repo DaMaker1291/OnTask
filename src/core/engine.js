@@ -352,7 +352,7 @@
       security: { codeHash: null, codeSalt: null },
       settings: {
         theme: 'system', strictMode: false, strictWaitSeconds: 60, reviewReminders: true,
-        ai: { provider: '', baseUrl: '', model: '', visionModel: '', apiKey: '', localRead: false, localModel: 'qwen3.5-2b-q4', localContext: 2048, localBackend: 'auto' },
+        ai: { provider: '', baseUrl: '', model: '', visionModel: '', apiKey: '', groqAi: false, groqApiKey: '', localRead: false, localModel: 'qwen3.5-2b-q4', localContext: 2048, localBackend: 'auto' },
         blockedSites: DEFAULT_BLOCKED_SITES.slice(),
         allowedApps: defaultApps(DEFAULT_STUDY_IDS),
         blockedApps: defaultApps(DEFAULT_BLOCKED_IDS)
@@ -384,6 +384,8 @@
       model: String(rai.model == null ? '' : rai.model).slice(0, 120),
       visionModel: String(rai.visionModel == null ? '' : rai.visionModel).slice(0, 120),
       apiKey: String(rai.apiKey == null ? '' : rai.apiKey).slice(0, 400),
+      groqAi: !!rai.groqAi,
+      groqApiKey: String(rai.groqApiKey == null ? '' : rai.groqApiKey).slice(0, 400),
       localRead: !!rai.localRead,
       localModel: localModel,
       localContext: localContext,
@@ -618,7 +620,7 @@
       if (p.theme === 'light' || p.theme === 'dark' || p.theme === 'system') this.state.settings.theme = p.theme;
       if (typeof p.reviewReminders === 'boolean') this.state.settings.reviewReminders = p.reviewReminders;
       if (p.ai && typeof p.ai === 'object') {
-        const cur = this.state.settings.ai || { provider: '', baseUrl: '', model: '', visionModel: '', apiKey: '', localRead: false, localModel: 'qwen3.5-2b-q4', localContext: 2048, localBackend: 'auto' };
+        const cur = this.state.settings.ai || { provider: '', baseUrl: '', model: '', visionModel: '', apiKey: '', groqAi: false, groqApiKey: '', localRead: false, localModel: 'qwen3.5-2b-q4', localContext: 2048, localBackend: 'auto' };
         const next = Object.assign({}, cur);
         if (p.ai.provider !== undefined) next.provider = String(p.ai.provider == null ? '' : p.ai.provider).trim().slice(0, 30);
         if (p.ai.baseUrl !== undefined) next.baseUrl = String(p.ai.baseUrl == null ? '' : p.ai.baseUrl).trim().slice(0, 300);
@@ -626,6 +628,9 @@
         if (p.ai.visionModel !== undefined) next.visionModel = String(p.ai.visionModel == null ? '' : p.ai.visionModel).trim().slice(0, 120);
         if (p.ai.clearKey) next.apiKey = '';
         else if (p.ai.apiKey) next.apiKey = String(p.ai.apiKey).trim().slice(0, 400);
+        if (p.ai.groqAi !== undefined) next.groqAi = !!p.ai.groqAi;
+        if (p.ai.clearGroqKey) next.groqApiKey = '';
+        else if (p.ai.groqApiKey) next.groqApiKey = String(p.ai.groqApiKey).trim().slice(0, 400);
         if (p.ai.localRead !== undefined) next.localRead = !!p.ai.localRead;
         if (p.ai.localModel !== undefined) {
           const allowedLocal = ['qwen3.5-2b-q4', 'qwen3.5-4b-q4', 'llama3.2-3b-q4'];
@@ -1207,8 +1212,11 @@
       const rec = marked.record;
       if (x.localReaderInfo) rec.localReader = Object.assign({}, x.localReaderInfo);
       if (x.aiFail) {
-        rec.marker = { mode: 'fallback', provider: x.aiFail.provider || '', model: x.aiFail.model || '', reason: x.aiFail.reason || 'AI marking was not available.' };
-        rec.markingNote = ((rec.markingNote ? rec.markingNote + ' ' : '') + 'Offline fallback used: the AI marker could not mark this answer (' + (x.aiFail.reason || 'not available') + '). Marked by the built-in rules instead.');
+        const fbProv = x.aiFail.provider || '';
+        rec.marker = { mode: 'fallback', provider: fbProv, model: x.aiFail.model || '', reason: x.aiFail.reason || 'AI marking was not available.' };
+        rec.markingNote = ((rec.markingNote ? rec.markingNote + ' ' : '') + (fbProv === 'groq'
+          ? 'Groq did not answer, marked by the built-in rules (' + (x.aiFail.reason || 'Groq did not answer') + ').'
+          : 'Offline fallback used: the AI marker could not mark this answer (' + (x.aiFail.reason || 'not available') + '). Marked by the built-in rules instead.'));
       }
       if (rec.ink && rec.ink.image && rec.ink.image.length > 500000) rec.ink.image = rec.ink.image.slice(0, 500000);
       const record = Object.assign({ id: uid('wb'), at: t, studentName: this.studentName() }, rec);
@@ -1481,8 +1489,11 @@
       if (!text) throw new Error('Write an answer before you submit.');
       const marked = MockPapers.markQuestion(q, text, aiMark);
       if (aiFail) {
-        marked.marker = { mode: 'fallback', provider: aiFail.provider || '', model: aiFail.model || '', reason: aiFail.reason || 'AI marking was not available.' };
-        marked.markingNote = ((marked.markingNote ? marked.markingNote + ' ' : '') + 'Offline fallback used: the AI marker could not mark this answer (' + (aiFail.reason || 'not available') + '). Marked by the built-in rules instead.');
+        const fbProv = aiFail.provider || '';
+        marked.marker = { mode: 'fallback', provider: fbProv, model: aiFail.model || '', reason: aiFail.reason || 'AI marking was not available.' };
+        marked.markingNote = ((marked.markingNote ? marked.markingNote + ' ' : '') + (fbProv === 'groq'
+          ? 'Groq did not answer, marked by the built-in rules (' + (aiFail.reason || 'Groq did not answer') + ').'
+          : 'Offline fallback used: the AI marker could not mark this answer (' + (aiFail.reason || 'not available') + '). Marked by the built-in rules instead.'));
       }
       mock.answers[q.id] = { answer: text.slice(0, 8000), at: t, marked: marked };
       mock.submittedCount = Object.keys(mock.answers).length;
@@ -1599,8 +1610,11 @@
       Lesson.submitAnswer(pair.active.lesson, pair.lesson, raw, t, aiMark);
       const s = pair.active.lesson, fb = s.lastFeedback || {};
       if (aiFail && s.lastFeedback) {
-        s.lastFeedback.marker = { mode: 'fallback', provider: aiFail.provider || '', model: aiFail.model || '', reason: aiFail.reason || 'AI marking was not available.' };
-        s.lastFeedback.markingNote = ((s.lastFeedback.markingNote ? s.lastFeedback.markingNote + ' ' : '') + 'Offline fallback used: the AI marker could not mark this answer (' + (aiFail.reason || 'not available') + '). Marked by the built-in rules instead.');
+        const fbProv = aiFail.provider || '';
+        s.lastFeedback.marker = { mode: 'fallback', provider: fbProv, model: aiFail.model || '', reason: aiFail.reason || 'AI marking was not available.' };
+        s.lastFeedback.markingNote = ((s.lastFeedback.markingNote ? s.lastFeedback.markingNote + ' ' : '') + (fbProv === 'groq'
+          ? 'Groq did not answer, marked by the built-in rules (' + (aiFail.reason || 'Groq did not answer') + ').'
+          : 'Offline fallback used: the AI marker could not mark this answer (' + (aiFail.reason || 'not available') + '). Marked by the built-in rules instead.'));
       }
       const attempts = s.attempts || [];
       const entry = attempts[attempts.length - 1] || {};

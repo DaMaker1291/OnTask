@@ -1031,8 +1031,10 @@ function settingsView() {
   const aiStatus = S.snap.aiStatus || {};
   const aiCfg = st.ai || {};
   const localEarly = aiStatus.localReader || {};
+  const groqEarly = aiStatus.groq || {};
+  const groqOnNow = !!(groqEarly.enabled && groqEarly.available);
   const localAiOnNow = !!(localEarly.enabled && localEarly.available);
-  const aiOnNow = !!(aiStatus.configured || localAiOnNow);
+  const aiOnNow = !!(aiStatus.configured || groqOnNow || localAiOnNow);
   const aiProviderOptions = [['', 'Off — use the offline fallback'], ['ollama', 'Ollama (local model, free, no key)'], ['openai', 'OpenAI'], ['anthropic', 'Anthropic (Claude)'], ['compatible', 'OpenAI-compatible (custom base URL)']].map(o => '<option value="' + attr(o[0]) + '"' + ((aiCfg.provider || '') === o[0] ? ' selected' : '') + '>' + esc(o[1]) + '</option>').join('');
   const aiDefaultResult = aiStatus.configured
     ? 'AI is on: ' + aiStatus.providerLabel + ' · ' + aiStatus.model + (aiStatus.visionModel && aiStatus.visionModel !== aiStatus.model ? ' · handwriting: ' + aiStatus.visionModel : '') + (aiStatus.source === 'env' ? ' (set by environment variables)' : '') + '.'
@@ -1041,7 +1043,7 @@ function settingsView() {
       : 'AI is off: ' + (aiStatus.reason || 'no model is set up') + '. Every mark uses the offline fallback and says so.');
   const aiBadgeText = aiStatus.configured
     ? 'AI on · ' + esc(aiStatus.providerLabel)
-    : (localAiOnNow ? 'AI on · ' + esc(localEarly.badge || ('Local AI on · ' + (localEarly.modelLabel || 'Qwen3.5 2B Q4'))) : 'Not set up · offline fallback');
+    : (groqOnNow ? 'AI on · Groq AI' : (localAiOnNow ? 'AI on · ' + esc(localEarly.badge || ('Local AI on · ' + (localEarly.modelLabel || 'Qwen3.5 2B Q4'))) : 'Not set up · offline fallback'));
   const aiCard = '<section class="card settings-card ai-card" id="ai-settings" data-ai-card><div class="card-head"><div><p class="eyebrow">AI marking and handwriting</p><h2 class="section-title">Mark answers with a real AI model</h2></div><span class="badge ' + (aiOnNow ? 'is-done' : 'is-warn') + '" data-ai-badge data-ai-available="' + (aiOnNow ? 'true' : 'false') + '">' + aiBadgeText + '</span></div>' +
     '<p class="section-copy">When AI is set up, OnTask sends each written, short or numeric answer — typed or handwritten on the whiteboard — with the question and mark scheme to the AI model. The model reads the learner’s actual words, awards marks point by point, says what was hit and missed, and gives short feedback and a re-teach step. Without a model, OnTask uses the offline key-point fallback and labels every mark as fallback.</p>' +
     (aiStatus.source === 'env' ? '<p class="form-hint">AI is currently set by environment variables on this Mac (' + esc(aiStatus.providerLabel) + ' · ' + esc(aiStatus.model) + '). These settings are kept as a local backup.</p>' : '') +
@@ -1054,6 +1056,24 @@ function settingsView() {
     '<p class="form-hint">The key is stored only in OnTask’s local data on this Mac. It is sent only to the AI provider you choose, and never put in packs, exports or commits. Ollama needs no key: install Ollama, run <code>ollama pull qwen2.5vl:3b</code> in a terminal, then start Ollama. Offline use is never blocked: if the model is missing or fails, OnTask falls back and labels the mark as offline fallback.</p>' +
     '<div class="ai-actions"><button type="submit" class="btn btn-primary">' + icon('check', 17) + ' Save AI settings</button><button type="button" class="btn btn-secondary" data-action="testAi">' + icon('spark', 16) + ' Test connection</button>' + (aiStatus.hasKey && aiStatus.source !== 'env' ? '<button type="button" class="btn btn-quiet" data-action="clearAiKey">Remove saved key</button>' : '') + '</div>' +
     '<p class="ai-test-result" data-ai-test-result role="status">' + esc(UI.aiTest || aiDefaultResult) + '</p></form></section>';
+  const groqCfg = st.ai || {};
+  const groqOn = !!groqCfg.groqAi;
+  const groqModel = groqEarly.modelLabel || groqEarly.model || 'openai/gpt-oss-120b';
+  const groqBadge = groqEarly.badge || (groqOn ? 'Groq AI on · check the reason below' : 'Groq AI off');
+  const groqReason = groqEarly.reason || (groqOn
+    ? 'Groq AI marking is on. Add a Groq API key and press Save, then press Check key to test it.'
+    : 'Groq AI marking is off. Turn it on, add your Groq API key, then press Save. OnTask uses the local AI if it is on, or the built-in rules.');
+  const groqState = groqEarly.state || (groqOn ? (groqEarly.hasKey ? 'ready' : 'no-key') : 'off');
+  const groqCard = '<section class="card settings-card groq-card" id="groq-settings" data-groq-card><div class="card-head"><div><p class="eyebrow">Groq cloud AI marking</p><h2 class="section-title">Mark answers with Groq AI</h2></div><span class="badge ' + (groqOn && groqEarly.available ? 'is-done' : 'is-warn') + '" data-groq-badge data-groq-state="' + attr(groqState) + '" title="' + attr(groqEarly.reason || '') + '">' + esc(groqBadge) + '</span></div>' +
+    '<p class="section-copy">Groq cloud AI marks each written, short or numeric answer against the mark-scheme points, using ' + esc(groqModel) + '. It sends the question, the mark-scheme points and the learner’s answer (typed text or the OCR text from the whiteboard) to Groq. Groq waits up to 15 seconds. If Groq is off, has no key, is offline, times out or gives an error, OnTask falls back to the local AI if it is on, then the built-in rules, and says plainly which one marked your answer.</p>' +
+    '<form class="ai-settings-form groq-settings-form" data-form="groqSettings" novalidate>' +
+    '<div class="field"><label for="groq-enabled" class="check-row"><input type="checkbox" id="groq-enabled" name="enabled"' + (groqOn ? ' checked' : '') + '><span><strong>Use Groq AI marking</strong></span></label><p class="form-hint">Off by default. Turn it on and save a Groq API key to mark with Groq first, before the local AI and the built-in rules.</p></div>' +
+    '<div class="field"><label for="groq-api-key">Groq API key' + (groqEarly.hasKey ? ' (saved on this Mac — leave blank to keep it)' : '') + '</label><input class="input" id="groq-api-key" name="groqApiKey" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="' + (groqEarly.hasKey ? 'A Groq key is saved locally' : 'Paste your Groq API key') + '"></div>' +
+    '<p class="form-hint">The key is stored only in OnTask’s local settings file on this Mac. It is sent only to api.groq.com, never to any other site, and never put in packs, exports, logs or error text. Model and address are fixed to Groq. Press Check key to test the key with Groq GET /models.</p>' +
+    '<p class="ai-test-result ' + (groqOn && groqEarly.available ? 'is-ok' : (groqOn ? 'is-bad' : '')) + '" data-groq-status role="status">' + esc(groqReason) + '</p>' +
+    (UI.groqTest ? '<p class="ai-test-result" data-groq-test-result role="status">' + esc(UI.groqTest) + '</p>' : '<p class="ai-test-result" data-groq-test-result role="status"></p>') +
+    '<div class="ai-actions"><button type="submit" class="btn btn-primary">' + icon('check', 17) + ' Save Groq settings</button><button type="button" class="btn btn-secondary" data-action="testGroqKey">' + icon('spark', 16) + ' Check key</button>' + (groqEarly.hasKey ? '<button type="button" class="btn btn-quiet" data-action="clearGroqKey">Remove Groq key</button>' : '') + '</div>' +
+    '<p class="form-error" role="alert" hidden></p></form></section>';
   const localStatus = aiStatus.localReader || {};
   const localCfg = st.ai || {};
   const localOn = !!localCfg.localRead;
@@ -1101,7 +1121,7 @@ function settingsView() {
   const privacy = '<section class="card settings-card"><div class="card-head"><div><p class="eyebrow">Privacy and quiet</p><h2 class="section-title">Local only. No sound. No tracking.</h2></div></div><ul class="privacy-list"><li>' + icon('check', 18) + '<span>Your classwork, cards and focus facts are stored only in OnTask’s folder on this Mac.</span></li><li>' + icon('check', 18) + '<span>AI marking is off until you set a provider. When it is on, only the answer, question and mark scheme go to that provider to be marked or read.</span></li><li>' + icon('check', 18) + '<span>No account, no analytics, no ads, no external tracking.</span></li><li>' + icon('check', 18) + '<span>OnTask never plays sound, including in Study web.</span></li><li>' + icon('check', 18) + '<span>Study web keeps no saved cookies, blocks downloads, and denies camera, microphone, location and notifications.</span></li><li>' + icon('check', 18) + '<span>Review reminders are shown inside OnTask in Today and Review. They stay on this Mac.</span></li></ul></section>';
   const sampleCard = data.meta.isSample ? '<section class="card settings-card sample-card"><div class="card-head"><div><p class="eyebrow">Sample workspace</p><h2 class="section-title">Try it, then start your own</h2></div><span class="badge is-info">Sample</span></div><p class="section-copy">This sample uses the unlock code <strong>' + SAMPLE_CODE + '</strong>. When you are ready, clear it and set up your own workspace with your own code.</p><button type="button" class="btn btn-danger-ghost" data-action="resetSample" data-confirm="0">Set up my own workspace</button></section>' : '';
   const profile = '<section class="card settings-card"><div class="card-head"><div><p class="eyebrow">This study space</p><h2 class="section-title">' + esc(data.meta.studentName || 'Student') + ' · ' + esc(data.meta.className || 'My class') + '</h2></div></div><p class="section-copy">' + (data.meta.teacherName ? 'Teacher: ' + esc(data.meta.teacherName) + '. ' : '') + 'OnTask 1.0 · ' + d.tasks.length + ' tasks · ' + d.cards.length + ' cards · ' + data.sessions.length + ' focus sessions stored.</p></section>';
-  return '<div class="page settings-page">' + head + '<div class="settings-grid"><div class="settings-main">' + theme + localCard + aiCard + focusRules + packs + '</div><aside class="settings-side">' + sampleCard + codeCard + privacy + profile + '</aside></div></div>';
+  return '<div class="page settings-page">' + head +     '<div class="settings-grid"><div class="settings-main">' + theme + groqCard + localCard + aiCard + focusRules + packs + '</div><aside class="settings-side">' + sampleCard + codeCard + privacy + profile + '</aside></div></div>';
 }
 
 /* ---------- app render ---------- */

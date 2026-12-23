@@ -598,12 +598,20 @@ function markerNoteHtml(marker, extraClass) {
   const m = marker || null;
   if (m && (m.mode === 'ai' || m.mode === 'local-ai')) {
     const isLocal = m.mode === 'local-ai';
-    const label = isLocal ? tOr('marker.markedByLocalAI', 'Marked by local AI') : tOr('marker.markedByAI', 'Marked by AI');
-    const provider = !isLocal && m.provider ? ' · ' + esc(m.provider) : (isLocal ? ' · on this Mac' : '');
+    const isGroq = !isLocal && (m.provider === 'groq' || !!m.groq);
+    const label = isGroq ? 'Marked by Groq AI' : (isLocal ? tOr('marker.markedByLocalAI', 'Marked by local AI') : tOr('marker.markedByAI', 'Marked by AI'));
+    const provider = !isLocal && !isGroq && m.provider ? ' · ' + esc(m.provider) : (isLocal ? ' · on this Mac' : '');
     const model = m.model ? ' · ' + esc(m.model) : '';
-    return '<p class="ll-marker ' + (isLocal ? 'is-local-ai' : 'is-ai') + (extraClass ? ' ' + extraClass : '') + '" data-marker="' + (isLocal ? 'local-ai' : 'ai') + '" role="note">' + icon('spark', 14) + ' ' + label + provider + model + (isLocal ? '. The app calculated the score from the mark-scheme points; check each point and reason.' : '. AI marking can still make mistakes; check each point.') + '</p>';
+    const fallbackNote = m.fallbackNote ? ' ' + esc(m.fallbackNote) : '';
+    const tail = isLocal ? '. The app calculated the score from the mark-scheme points; check each point and reason.' : (isGroq ? '. Groq cloud marking can still make mistakes; check each point.' : '. AI marking can still make mistakes; check each point.');
+    return '<p class="ll-marker ' + (isLocal ? 'is-local-ai' : 'is-ai') + (extraClass ? ' ' + extraClass : '') + '" data-marker="' + (isLocal ? 'local-ai' : (isGroq ? 'groq' : 'ai')) + '" role="note">' + icon('spark', 14) + ' ' + label + provider + model + fallbackNote + tail + '</p>';
   }
   const st = aiMarkerStatus();
+  const groqFallback = !!(m && (m.provider === 'groq' || /groq/i.test(String(m.reason || ''))));
+  if (groqFallback) {
+    const why = (m && m.reason) ? ' (' + esc(m.reason) + ')' : '';
+    return '<p class="ll-marker is-fallback' + (extraClass ? ' ' + extraClass : '') + '" data-marker="fallback" role="note">' + icon('book', 14) + ' Groq did not answer, marked by the built-in rules' + why + '.</p>';
+  }
   const localFallback = !!(m && (m.provider === 'local' || /local AI/i.test(String(m.reason || ''))));
   if (localFallback) {
     const localRuleLabel = currentLanguage() !== 'en' ? tOr('marker.markedByRules', '') : '';
@@ -1548,6 +1556,28 @@ const actions = {
     } catch (e) { if (out) { out.textContent = errText(e); out.className = 'ai-test-result is-bad'; } toast(errText(e), 'error'); }
     finally { if (btn) busyButton(btn, false); }
   },
+  async testGroqKey(btn) {
+    const form = document.querySelector('form[data-form="groqSettings"]');
+    const enabled = !!(form && form.elements && form.elements.enabled && form.elements.enabled.checked);
+    const key = form ? formVal(form, 'groqApiKey').trim() : '';
+    const out = document.querySelector('[data-groq-test-result]');
+    if (btn) busyButton(btn, true, 'Checking…');
+    try {
+      const res = await api.testGroqKey({ groqAi: enabled, groqApiKey: key });
+      const msg = res && res.ok
+        ? 'Groq key works · ' + (res.model || 'openai/gpt-oss-120b') + ' is ready' + (res.ms ? ' (' + Math.round(res.ms) + ' ms)' : '') + '.'
+        : 'Groq key check failed: ' + ((res && (res.reason || res.error)) || 'unknown error');
+      UI.groqTest = msg;
+      if (out) { out.textContent = msg; out.className = 'ai-test-result ' + (res && res.ok ? 'is-ok' : 'is-bad'); }
+      await syncSnapshot();
+      toast(msg, res && res.ok ? undefined : 'error');
+    } catch (e) { if (out) { out.textContent = errText(e); out.className = 'ai-test-result is-bad'; } toast(errText(e), 'error'); }
+    finally { if (btn) busyButton(btn, false); }
+  },
+  async clearGroqKey() {
+    try { await api.saveGroqConfig({ clearGroqKey: true }); UI.groqTest = 'Saved Groq key removed. Groq marking is off until you add a key again.'; await syncSnapshot(); toast('Saved Groq key removed.'); }
+    catch (e) { toast(errText(e), 'error'); }
+  },
   async clearAiKey() {
     try { await api.saveAiConfig({ clearKey: true }); UI.aiTest = 'Saved API key removed. Offline fallback will be used until you add a key again.'; await syncSnapshot(); toast('Saved API key removed.'); }
     catch (e) { toast(errText(e), 'error'); }
@@ -2143,6 +2173,21 @@ const forms = {
       await api.savePlannerTimetable(tt);
       await syncSnapshot();
       toast('Timetable saved. The plan moved around your school lessons.');
+    } catch (e) { if (btn) busyButton(btn, false); setFormError(form, errText(e)); }
+  },
+  async groqSettings(form) {
+    clearFormError(form);
+    const enabled = !!(form.elements && form.elements.enabled && form.elements.enabled.checked);
+    const key = formVal(form, 'groqApiKey').trim();
+    const btn = form.querySelector('button[type="submit"]');
+    if (btn) busyButton(btn, true, 'Saving…');
+    try {
+      const patch = { groqAi: enabled };
+      if (key) patch.groqApiKey = key;
+      await api.saveGroqConfig(patch);
+      UI.groqTest = enabled ? 'Groq AI marking settings saved.' : 'Groq AI marking is off.';
+      await syncSnapshot();
+      toast('Groq settings saved.');
     } catch (e) { if (btn) busyButton(btn, false); setFormError(form, errText(e)); }
   },
   async localReaderSettings(form) {

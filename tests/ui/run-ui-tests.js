@@ -82,7 +82,7 @@ async function waitText(page, needle, timeout) {
 let testIndex = 0;
 async function test(name, fn) {
   testIndex += 1;
-  if (process.env.ONTASK_UI_ONLY && !name.includes(process.env.ONTASK_UI_ONLY)) return;
+  if (process.env.ONTASK_UI_ONLY && !process.env.ONTASK_UI_ONLY.split(',').some((p) => name.includes(p.trim()))) return;
   if (process.env.ONTASK_UI_FROM && testIndex < Number(process.env.ONTASK_UI_FROM)) return;
   if (process.env.ONTASK_UI_TO && testIndex > Number(process.env.ONTASK_UI_TO)) return;
   current = { name, ok: false, error: null };
@@ -3270,6 +3270,47 @@ async function main() {
       await shot(mPage, '146-round30-local-fallback-arabic-320');
       assert.deepEqual(mErrors, []);
     } finally { await mApp.close(); }
+  });
+
+  await test('Round 36 UI: Groq Settings has a masked key field, Use switch, Save and Check key with honest errors and no key echo', async () => {
+    const { app: gApp, page: gPage, errors: gErrors } = await launch({ seed: true });
+    try {
+      await waitText(gPage, 'An Inspector Calls');
+      await click(gPage, '[data-action="go"][data-view="settings"]');
+      await gPage.waitForSelector('[data-groq-card]', { timeout: 10000 });
+      await waitText(gPage, 'Groq cloud AI marking');
+      assert.match(await gPage.locator('[data-groq-badge]').innerText(), /Groq AI off/i, 'Groq is off by default');
+      assert.equal(await gPage.locator('#groq-api-key').getAttribute('type'), 'password', 'Groq key field is masked');
+      assert.equal(await gPage.locator('#groq-enabled').isChecked(), false, 'Use Groq AI marking switch is off by default');
+      assert.match(await gPage.locator('label[for="groq-enabled"]').innerText(), /Use Groq AI marking/i);
+      // Check key with no saved key gives a clear plain error.
+      await click(gPage, '[data-action="testGroqKey"]');
+      await waitText(gPage, 'No Groq API key is saved', 8000);
+      const noKeyResult = await gPage.locator('[data-groq-test-result]').innerText();
+      assert.match(noKeyResult, /Groq key check failed/i, 'Check key reports the exact error');
+      // Save a fake key and turn Groq on: key stays hidden and snapshot has no key.
+      const fakeKey = 'gsk_ui_fake_key_do_not_echo_123456';
+      await fill(gPage, '#groq-api-key', fakeKey);
+      await gPage.locator('#groq-enabled').check();
+      await click(gPage, 'form[data-form="groqSettings"] button[type="submit"]');
+      await waitText(gPage, 'Groq settings saved.', 10000);
+      const snap = await gPage.evaluate(async () => await window.ontask.getSnapshot());
+      assert.equal(snap.data.settings.ai.groqAi, true, 'Groq switch saved');
+      assert.equal(snap.data.settings.ai.groqApiKey, undefined, 'Groq key is not sent to the window');
+      assert.match(await gPage.locator('[data-groq-badge]').innerText(), /Groq AI on/i, 'badge shows Groq is on');
+      assert.equal(await gPage.locator('#groq-api-key').inputValue(), '', 'saved Groq key is not put back into the field');
+      assert.equal((await text(gPage)).includes(fakeKey), false, 'saved Groq key is never echoed in the page');
+      // Check key again: it calls Groq GET /models with the saved key and reports ok or the exact error.
+      await click(gPage, '[data-action="testGroqKey"]');
+      await gPage.waitForFunction(() => {
+        const el = document.querySelector('[data-groq-test-result]');
+        return !!(el && /Groq key works|Groq key check failed/i.test(el.textContent || ''));
+      }, null, { timeout: 20000 });
+      const resultText = await gPage.locator('[data-groq-test-result]').innerText();
+      assert.match(resultText, /Groq key works|Groq key check failed/i, 'Check key reports ok or the exact error');
+      assert.equal((await text(gPage)).includes(fakeKey), false, 'Groq key is never shown in the check result or toast');
+      assert.deepEqual(gErrors, []);
+    } finally { await gApp.close(); }
   });
 
   await test('Round 31 UI: Local AI reading badge and Settings card fit at 320 px in all 7 languages', async () => {

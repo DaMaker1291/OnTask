@@ -11,6 +11,7 @@ const srs = require('../core/srs');
 const { buildSample, SAMPLE_CODE } = require('../core/seed');
 const aiMarker = require('./ai-marker');
 const LocalReader = require('../core/local-reader');
+const Groq = require('../core/groq-marker');
 
 const PROTECTED_BUNDLE_IDS = Engine.helpers.PROTECTED_BUNDLE_IDS;
 const PROTECTED_NAMES = Engine.helpers.PROTECTED_NAMES;
@@ -87,11 +88,23 @@ class OnTaskService {
     if (data.settings && data.settings.ai) {
       const ai = data.settings.ai;
       delete ai.apiKey;
+      delete ai.groqApiKey;
     }
     return data;
   }
   _aiReady() { return aiMarker.status(this.engine.state.settings.ai).configured; }
+  _groqReady() { const g = Groq.normalizeConfig(this.engine.state.settings.ai || {}); return !!(g.enabled && g.apiKey); }
   _localMarkingOn() { return LocalReader.normalizeConfig(this.engine.state.settings.ai).enabled; }
+  _groqFallbackFail(groqMark, localFail) {
+    const groqReason = Groq.redact((groqMark && (groqMark.reason || groqMark.error)) || 'Groq did not answer.', (this.engine.state.settings.ai || {}).groqApiKey);
+    const localReason = localFail ? Groq.redact((localFail.reason || localFail.error) || 'local AI did not answer.', (this.engine.state.settings.ai || {}).groqApiKey) : '';
+    const reason = groqReason + (localReason ? ' Local AI also did not answer: ' + localReason : '');
+    return { ok: false, skipped: (groqMark && groqMark.skipped) || 'api-error', provider: 'groq', model: Groq.GROQ_MODEL, groq: true, reason: reason, error: reason };
+  }
+  _noteGroqFallback(marker, groqMark) {
+    const why = Groq.redact((groqMark && (groqMark.reason || groqMark.error)) || 'Groq did not answer.', (this.engine.state.settings.ai || {}).groqApiKey);
+    return Object.assign({}, marker || {}, { fallbackNote: 'Groq did not answer (' + why + '). Marked by local AI instead.' });
+  }
   _localMarkInput(meta, answer, markingMode) {
     const input = Object.assign({}, meta || {});
     if (meta && meta.answer != null && String(meta.answer).trim() !== '') input.expected = String(meta.answer);
@@ -110,6 +123,34 @@ class OnTaskService {
     this._persist(true);
     this._broadcastState();
     return aiMarker.status(this.engine.state.settings.ai);
+  }
+  saveGroqConfig(patch) {
+    const p = patch && typeof patch === 'object' ? patch : {};
+    const cur = this.engine.state.settings.ai || {};
+    const aiPatch = {};
+    if (p.groqAi !== undefined) aiPatch.groqAi = !!p.groqAi;
+    if (p.enabled !== undefined) aiPatch.groqAi = !!p.enabled;
+    if (p.clearGroqKey) { aiPatch.clearGroqKey = true; Groq.resetCheck(); }
+    else if (p.groqApiKey !== undefined && String(p.groqApiKey).trim()) {
+      const nextKey = String(p.groqApiKey).trim();
+      if (nextKey !== String(cur.groqApiKey || '')) Groq.resetCheck();
+      aiPatch.groqApiKey = nextKey;
+    }
+    this.engine.updatePreferences({ ai: aiPatch }, this.now());
+    this._persist(true);
+    this._broadcastState();
+    return aiMarker.status(this.engine.state.settings.ai);
+  }
+  async testGroqKey(patch) {
+    const cur = Object.assign({}, this.engine.state.settings.ai || {});
+    const p = patch && typeof patch === 'object' ? patch : {};
+    const enabled = p.groqAi !== undefined ? !!p.groqAi : (p.enabled !== undefined ? !!p.enabled : !!cur.groqAi);
+    const typedKey = p.groqApiKey !== undefined ? String(p.groqApiKey).trim() : '';
+    const key = typedKey || String(cur.groqApiKey || '');
+    const candidate = Object.assign({}, cur, { groqAi: enabled, groqApiKey: key });
+    const res = await Groq.checkKey(candidate, {});
+    this._broadcastState();
+    return res;
   }
   async saveLocalReaderConfig(patch) {
     const p = patch && typeof patch === 'object' ? patch : {};
@@ -693,6 +734,7 @@ class OnTaskService {
     let meta = null;
     try { meta = this.engine.whiteboardQuestionMeta(); } catch (e) { meta = null; }
     if (meta && meta.questionType !== 'choice') {
+      if (this._groqReady()) return this._submitLessonAnswerGroq(answer, meta);
       if (this._localMarkingOn()) return this._submitLessonAnswerLocal(answer, meta);
       if (this._aiReady()) return this._submitLessonAnswerAI(answer, meta);
     }
@@ -716,6 +758,32 @@ class OnTaskService {
     this._persist(true);
     this._broadcastState();
     return { ok: true, ai: aiMark.ok ? 'ai' : 'fallback' };
+  }
+  async _submitLessonAnswerGroq(answer, meta) {
+    const input = this._localMarkInput(meta, answer, 'lesson');
+    const groqMark = await Groq.mark(input, { settingsAi: this.engine.state.settings.ai });
+    if (groqMark.ok) {
+      this.engine.submitLessonAnswer(answer, this.now(), groqMark, null);
+      this._persist(true);
+      this._broadcastState();
+      return { ok: true, ai: 'groq' };
+    }
+    let localFail = null;
+    if (this._localMarkingOn()) {
+      const localMark = await LocalReader.mark(input, { settingsAi: this.engine.state.settings.ai });
+      if (localMark.ok) {
+        localMark.marker = this._noteGroqFallback(localMark.marker, groqMark);
+        this.engine.submitLessonAnswer(answer, this.now(), localMark, null);
+        this._persist(true);
+        this._broadcastState();
+        return { ok: true, ai: 'local-ai' };
+      }
+      localFail = localMark;
+    }
+    this.engine.submitLessonAnswer(answer, this.now(), null, this._groqFallbackFail(groqMark, localFail));
+    this._persist(true);
+    this._broadcastState();
+    return { ok: true, ai: 'fallback' };
   }
   startMockPaper(input) {
     if (this.hasActiveSession()) throw new Error('A focus session, lesson or mock paper is already running.');
@@ -743,6 +811,7 @@ class OnTaskService {
     let meta = null;
     try { meta = this.engine.whiteboardQuestionMeta(); } catch (e) { meta = null; }
     if (meta && meta.questionType !== 'choice') {
+      if (this._groqReady()) return this._submitMockAnswerGroq(answer, meta);
       if (this._localMarkingOn()) return this._submitMockAnswerLocal(answer, meta);
       if (this._aiReady()) return this._submitMockAnswerAI(answer, meta);
     }
@@ -768,6 +837,32 @@ class OnTaskService {
     this._persist(true);
     this._broadcastState();
     return { ok: true, marked: marked, ai: aiMark.ok ? 'ai' : 'fallback' };
+  }
+  async _submitMockAnswerGroq(answer, meta) {
+    const input = this._localMarkInput(meta, answer, 'full');
+    const groqMark = await Groq.mark(input, { settingsAi: this.engine.state.settings.ai });
+    if (groqMark.ok) {
+      const marked = this.engine.submitMockAnswer(answer, this.now(), groqMark, null);
+      this._persist(true);
+      this._broadcastState();
+      return { ok: true, marked: marked, ai: 'groq' };
+    }
+    let localFail = null;
+    if (this._localMarkingOn()) {
+      const localMark = await LocalReader.mark(input, { settingsAi: this.engine.state.settings.ai });
+      if (localMark.ok) {
+        localMark.marker = this._noteGroqFallback(localMark.marker, groqMark);
+        const marked = this.engine.submitMockAnswer(answer, this.now(), localMark, null);
+        this._persist(true);
+        this._broadcastState();
+        return { ok: true, marked: marked, ai: 'local-ai' };
+      }
+      localFail = localMark;
+    }
+    const marked = this.engine.submitMockAnswer(answer, this.now(), null, this._groqFallbackFail(groqMark, localFail));
+    this._persist(true);
+    this._broadcastState();
+    return { ok: true, marked: marked, ai: 'fallback' };
   }
   advanceMock() {
     const active = this.engine.state.activeSession;
@@ -827,7 +922,10 @@ class OnTaskService {
     try { meta = this.engine.whiteboardQuestionMeta(); } catch (e) { meta = null; }
     const aiCfg = this.engine.state.settings.ai || {};
     const localCfg = LocalReader.normalizeConfig(aiCfg);
-    if (localCfg.enabled && meta && meta.questionType !== 'choice') {
+    const groqReady = this._groqReady();
+    // Groq marks the typed text or the whiteboard OCR text directly. Do not send
+    // the answer through the local Ollama reader/memory gate when Groq is on.
+    if (!groqReady && localCfg.enabled && meta && meta.questionType !== 'choice') {
       const original = String(x.answerText == null ? (x.answer == null ? '' : x.answer) : x.answerText).trim();
       // Round 33: the local AI reader reads typed and written answers in every
       // subject, including handwritten maths and formulae. It never decides a
@@ -843,6 +941,14 @@ class OnTaskService {
         }
       }
     }
+    if (groqReady && meta && meta.questionType !== 'choice') {
+      const answer = String(x.answerText == null ? (x.answer == null ? '' : x.answer) : x.answerText).trim();
+      if (answer) return this._markWhiteboardGroq(x, meta);
+      const r0 = this.engine.markWhiteboard(x, this.now());
+      if (r0 && x.localReaderInfo) r0.localReader = x.localReaderInfo;
+      if (r0 && r0.marked) { this._persist(true); this._broadcastState(); }
+      return r0;
+    }
     if (localCfg.enabled && meta && meta.questionType !== 'choice') {
       const answer = String(x.answerText == null ? (x.answer == null ? '' : x.answer) : x.answerText).trim();
       if (answer) return this._markWhiteboardLocal(x, meta);
@@ -853,6 +959,30 @@ class OnTaskService {
     }
     if (this._aiReady() && meta) {
       return this._markWhiteboardAI(x, meta);
+    }
+    const r = this.engine.markWhiteboard(x, this.now());
+    if (r && x.localReaderInfo) r.localReader = x.localReaderInfo;
+    if (r && r.marked) { this._persist(true); this._broadcastState(); }
+    return r;
+  }
+  async _markWhiteboardGroq(x, meta) {
+    const answer = String(x.answerText == null ? (x.answer == null ? '' : x.answer) : x.answerText).trim();
+    const input = this._localMarkInput(meta, answer, (meta.kind === 'lesson' && meta.questionType === 'written') ? 'lesson' : 'full');
+    const groqMark = await Groq.mark(input, { settingsAi: this.engine.state.settings.ai });
+    if (groqMark.ok) {
+      x.aiMark = groqMark;
+    } else {
+      let localFail = null;
+      if (this._localMarkingOn()) {
+        const localMark = await LocalReader.mark(input, { settingsAi: this.engine.state.settings.ai });
+        if (localMark.ok) {
+          localMark.marker = this._noteGroqFallback(localMark.marker, groqMark);
+          x.aiMark = localMark;
+        } else {
+          localFail = localMark;
+        }
+      }
+      if (!x.aiMark) x.aiFail = this._groqFallbackFail(groqMark, localFail);
     }
     const r = this.engine.markWhiteboard(x, this.now());
     if (r && x.localReaderInfo) r.localReader = x.localReaderInfo;

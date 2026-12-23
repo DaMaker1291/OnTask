@@ -12,6 +12,7 @@ const http = require('http');
 const https = require('https');
 const AiMarking = require('../core/ai-marking');
 const LocalReader = require('../core/local-reader');
+const Groq = require('../core/groq-marker');
 
 const ENV_KEYS = ['ONTASK_AI_PROVIDER', 'ONTASK_AI_BASE_URL', 'ONTASK_AI_MODEL', 'ONTASK_AI_VISION_MODEL', 'ONTASK_AI_API_KEY', 'ONTASK_AI_TIMEOUT_MS'];
 
@@ -55,12 +56,13 @@ function resolveConfig(settingsAi, env) {
 function status(settingsAi, env) {
   const r = resolveConfig(settingsAi, env);
   const out = AiMarking.safeStatus(r.config, r.envConfigured);
+  try { out.groq = Groq.status(settingsAi); } catch (e) { out.groq = null; }
   try {
     // Same memory rule as the Check button, reading and marking: LocalReader.status
     // uses the shared reusable-memory gate (vm_stat on macOS).
     out.localReader = LocalReader.status(settingsAi);
     const lr = out.localReader;
-    out.aiAvailable = !!(out.configured || (lr && lr.enabled && lr.available));
+    out.aiAvailable = !!(out.configured || (out.groq && out.groq.available) || (lr && lr.enabled && lr.available));
     if (lr && lr.enabled && lr.available && !out.configured) {
       out.providerLabel = out.providerLabel || 'Local AI';
     }
@@ -75,7 +77,7 @@ function status(settingsAi, env) {
       };
     }
   }
-  if (out.aiAvailable == null) out.aiAvailable = !!out.configured;
+  if (out.aiAvailable == null) out.aiAvailable = !!(out.configured || (out.groq && out.groq.available));
   return out;
 }
 
