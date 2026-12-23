@@ -12,6 +12,9 @@ const { buildSample, SAMPLE_CODE } = require('../core/seed');
 const aiMarker = require('./ai-marker');
 const LocalReader = require('../core/local-reader');
 const Groq = require('../core/groq-marker');
+const PastPaperMode = require('../core/past-paper-mode');
+const PastPaperMarker = require('../core/past-paper-marker');
+const PastPaperStore = require('../core/past-paper-store');
 
 const PROTECTED_BUNDLE_IDS = Engine.helpers.PROTECTED_BUNDLE_IDS;
 const PROTECTED_NAMES = Engine.helpers.PROTECTED_NAMES;
@@ -25,6 +28,7 @@ class OnTaskService {
     this.callbacks = o.callbacks || {};
     this.testMode = !!o.testMode;
     this.platform = o.platform || process.platform;
+    this.pastPaperFetchImpl = o.pastPaperFetchImpl || null;
     this.clockOffset = 0;
     this.flags = { teacherUnlocked: false, phase: 'idle' };
     this.warning = null;
@@ -1099,6 +1103,63 @@ class OnTaskService {
     this._broadcastState();
     return summary;
   }
+
+  // ----- Past papers (Round 39) -----
+  pastPapersGetState() {
+    return { lastFolder: PastPaperStore.loadMode(this.dataDir).lastFolder, attempts: PastPaperStore.listAttempts(this.dataDir) };
+  }
+  _pastPaperFiles(dir) {
+    let stat;
+    try { stat = fs.statSync(dir); } catch (e) { throw new Error('That folder could not be read. Check the folder and try again.'); }
+    if (!stat.isDirectory()) throw new Error('That is not a folder.');
+    let entries;
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { throw new Error('That folder could not be read. Check your permissions and try again.'); }
+    return entries.filter((x) => x.isFile() && PastPaperMode.isPdfName(x.name)).map((x) => {
+      let st = null;
+      try { st = fs.statSync(path.join(dir, x.name)); } catch (e) { st = null; }
+      return { name: x.name, path: path.join(dir, x.name), size: st ? st.size : 0, mtimeMs: st ? st.mtimeMs : 0 };
+    }).sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
+  }
+  pastPapersSetFolder(folder) {
+    const raw = String(folder == null ? '' : folder).trim();
+    if (!raw) throw new Error('Choose a past papers folder first.');
+    const dir = path.resolve(raw);
+    const files = this._pastPaperFiles(dir);
+    PastPaperStore.saveMode(this.dataDir, { lastFolder: dir });
+    return { lastFolder: dir, files: files };
+  }
+  pastPapersListFolder(folder) {
+    const dir = folder ? path.resolve(String(folder)) : PastPaperStore.loadMode(this.dataDir).lastFolder;
+    if (!dir) return { lastFolder: '', files: [] };
+    return { lastFolder: dir, files: this._pastPaperFiles(dir) };
+  }
+  pastPapersReadPdf(filePath) {
+    const last = PastPaperStore.loadMode(this.dataDir).lastFolder;
+    if (!last) throw new Error('Choose a past papers folder first.');
+    const dir = path.resolve(last);
+    const p = path.resolve(String(filePath == null ? '' : filePath));
+    if (path.dirname(p) !== dir) throw new Error('That PDF is not in the chosen past papers folder.');
+    if (!PastPaperMode.isPdfName(p)) throw new Error('Choose a PDF file.');
+    let stat;
+    try { stat = fs.statSync(p); } catch (e) { throw new Error('That PDF could not be read. Nothing was marked.'); }
+    if (!stat.isFile()) throw new Error('That PDF could not be read. Nothing was marked.');
+    if (stat.size > 150 * 1024 * 1024) throw new Error('That PDF is too large to open (over 150 MB). Nothing was marked.');
+    let buf;
+    try { buf = fs.readFileSync(p); } catch (e) { throw new Error('That PDF could not be read. Nothing was marked.'); }
+    return { name: path.basename(p), size: stat.size, base64: buf.toString('base64') };
+  }
+  pastPapersSuggestMatch(questionName, pdfNames) {
+    return { suggestion: PastPaperMode.suggestMarkScheme(questionName, Array.isArray(pdfNames) ? pdfNames : []) };
+  }
+  async pastPapersMark(input) {
+    return PastPaperMarker.markWithGroq(input || {}, {
+      settingsAi: this.engine.state.settings.ai || {},
+      fetchImpl: this.pastPaperFetchImpl || undefined
+    });
+  }
+  pastPapersSaveAttempt(attempt) { return PastPaperStore.saveAttempt(this.dataDir, attempt); }
+  pastPapersListAttempts() { return { attempts: PastPaperStore.listAttempts(this.dataDir) }; }
+  pastPapersGetAttempt(id) { return { attempt: PastPaperStore.getAttempt(this.dataDir, id) }; }
 
   // ----- Test hooks (only exposed when ONTASK_TEST_MODE=1) -----
   async testAdvance(seconds) {

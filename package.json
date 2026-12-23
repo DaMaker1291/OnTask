@@ -29,6 +29,7 @@
     "png2icons": "^2.0.1"
   },
   "dependencies": {
+    "pdfjs-dist": "3.11.174",
     "tesseract.js": "7.0.0"
   }
 }

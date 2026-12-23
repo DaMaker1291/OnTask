@@ -2529,7 +2529,7 @@ document.addEventListener('click', (e) => {
   if (actionEl.closest('form') && actionEl.getAttribute('type') !== 'submit' && !['button'].includes(actionEl.getAttribute('type'))) return;
   if (actionEl.tagName === 'A' && actionEl.getAttribute('href') === '#') e.preventDefault();
   e.preventDefault();
-  const fn = actions[name];
+  const fn = actions[name] || (window.PastPapersUI && window.PastPapersUI.actions && window.PastPapersUI.actions[name]);
   if (!fn) return;
   Promise.resolve().then(() => fn(actionEl, e)).catch(err => { console.error(err); toast(errText(err), 'error'); });
 });
@@ -2537,14 +2537,14 @@ document.addEventListener('submit', (e) => {
   const form = e.target.closest('form[data-form]');
   if (!form) return;
   e.preventDefault();
-  const fn = forms[form.dataset.form];
+  const fn = forms[form.dataset.form] || (window.PastPapersUI && window.PastPapersUI.forms && window.PastPapersUI.forms[form.dataset.form]);
   if (!fn) return;
   Promise.resolve().then(() => fn(form)).catch(err => { console.error(err); setFormError(form, errText(err)); });
 });
 document.addEventListener('change', (e) => {
   const el = e.target.closest('[data-change]');
   if (!el) return;
-  const fn = changes[el.dataset.change];
+  const fn = changes[el.dataset.change] || (window.PastPapersUI && window.PastPapersUI.changes && window.PastPapersUI.changes[el.dataset.change]);
   if (!fn) return;
   Promise.resolve().then(() => fn(el)).catch(err => { toast(errText(err), 'error'); });
 });
@@ -2552,7 +2552,7 @@ document.addEventListener('input', (e) => {
   if (e.target.closest && e.target.closest('#steps-editor')) syncEstimateField();
   const el = e.target.closest('[data-input]');
   if (!el) return;
-  const fn = inputs[el.dataset.input];
+  const fn = inputs[el.dataset.input] || (window.PastPapersUI && window.PastPapersUI.inputs && window.PastPapersUI.inputs[el.dataset.input]);
   if (fn) fn(el);
 });
 document.addEventListener('keydown', handleKeydown);

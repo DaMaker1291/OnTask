@@ -261,6 +261,7 @@ function navItems() {
     { view: 'planner', label: 'Planner', icon: 'target', group: 'Plan' },
     { view: 'week', label: 'Week', icon: 'week', group: 'Plan' },
     { view: 'lessons', label: 'Lessons', icon: 'book', group: 'Learn' },
+    { view: 'pastpapers', label: 'Past papers', icon: 'file', group: 'Learn', hideMobile: true },
     { view: 'olympiad', label: 'Olympiad', icon: 'target', group: 'Learn' },
     { view: 'review', label: 'Review', icon: 'review', group: 'Learn', badge: d.dueCards.length || null },
     { view: 'progress', label: 'Progress', icon: 'progress', group: 'Learn' },
@@ -294,7 +295,7 @@ function sidebarHtml() {
     '</div></aside>';
 }
 function mobileNavHtml() {
-  const items = navItems(), isSummary = UI.view === 'summary';
+  const items = navItems().filter(i => !i.hideMobile), isSummary = UI.view === 'summary';
   return '<nav class="mobile-nav" aria-label="Main navigation">' + items.map(i => {
     const active = !isSummary && UI.view === i.view;
     return '<button type="button" class="mobile-nav-item' + (active ? ' is-active' : '') + '" data-action="go" data-view="' + i.view + '"' + (active ? ' aria-current="page"' : '') + '>' + icon(i.icon, 21) + '<span>' + i.label + '</span>' + (i.badge ? '<span class="mobile-badge">' + i.badge + '</span>' : '') + '</button>';
@@ -1139,6 +1140,7 @@ function renderApp() {
   if (UI.view === 'planner') content = plannerView();
   else if (UI.view === 'week') content = weekView();
   else if (UI.view === 'lessons') content = lessonsView();
+  else if (UI.view === 'pastpapers') content = (typeof pastPapersView === 'function' ? pastPapersView() : '');
   else if (UI.view === 'olympiad') content = olympiadView();
   else if (UI.view === 'review') content = reviewView();
   else if (UI.view === 'progress') content = progressView();
@@ -1153,4 +1155,5 @@ function renderApp() {
     const main = document.getElementById('main'); if (main) { try { main.scrollTop = 0; } catch (e) {} }
     try { window.scrollTo(0, 0); } catch (e) {}
   }
+  if (UI.view === 'pastpapers' && typeof PastPapersUI !== 'undefined' && PastPapersUI.afterRender) { try { PastPapersUI.afterRender(); } catch (e) {} }
 }

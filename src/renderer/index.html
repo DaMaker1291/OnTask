@@ -2,7 +2,7 @@
 <html lang="en-GB">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'none'; frame-src http://127.0.0.1:* http://localhost:*; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'none'; worker-src 'self' blob:; frame-src http://127.0.0.1:* http://localhost:*; object-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
   <title>OnTask</title>
@@ -136,6 +136,8 @@
   <script src="../core/lessons/olympiad-hard-bio.js"></script>
   <script src="../core/lesson-bank.js"></script>
   <script src="../core/olympiad.js"></script>
+  <script src="../core/past-paper-mode.js"></script>
+  <script src="./vendor/pdf.js"></script>
   <script src="../core/past-papers-data.js"></script>
   <script src="../core/past-papers.js"></script>
   <script src="../core/math-answer.js"></script>
@@ -168,6 +170,7 @@
   <script src="../core/i18n.js"></script>
   <script src="./ui-core.js"></script>
   <script src="./ui-planner.js"></script>
+  <script src="./ui-pastpapers.js"></script>
   <script src="./ui-actions.js"></script>
 </body>
 </html>

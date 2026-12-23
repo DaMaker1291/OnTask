@@ -359,5 +359,6 @@ module.exports = {
   GROQ_BASE_URL: GROQ_BASE_URL, GROQ_MODEL: GROQ_MODEL, GROQ_MODEL_LABEL: GROQ_MODEL_LABEL, GROQ_TIMEOUT_MS: GROQ_TIMEOUT_MS,
   normalizeConfig: normalizeConfig, redact: redact, resetCheck: resetCheck, getLastCheck: getLastCheck,
   status: status, checkKey: checkKey, buildGroqMarkPrompt: buildGroqMarkPrompt, mark: mark,
+  requestJson: requestJson, errorDetail: errorDetail,
   _resetForTests: function () { busy = false; lastCheck = { ok: false, state: 'unchecked', reason: '', at: 0 }; }
 };

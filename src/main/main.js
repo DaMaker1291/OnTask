@@ -402,6 +402,12 @@ function registerIpc() {
         fs.writeFileSync(res.filePath, Buffer.from(sub.fileData, 'base64'));
         return { ok: true, value: { canceled: false, path: res.filePath } };
       }
+      if (method === 'pastPapersChooseFolder') {
+        const res = await dialog.showOpenDialog(win, { title: 'Choose past papers folder', properties: ['openDirectory'] });
+        if (res.canceled || !res.filePaths || !res.filePaths[0]) return { ok: true, value: { canceled: true } };
+        const info = service.pastPapersSetFolder(res.filePaths[0]);
+        return { ok: true, value: Object.assign({ canceled: false }, info) };
+      }
       if (method === 'saveResource') {
         const assignment = service.engine.getAssignment(a[0]);
         const resource = (assignment.resources || []).find((r) => r.id === a[1]);
