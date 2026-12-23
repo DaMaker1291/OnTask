@@ -80,37 +80,17 @@ function auditLesson(lesson) {
       answerShownInExample: false
     };
     // Does the worked example show the answer the question asks for?
+    // Round 38: use the same check as the lesson engine, so the audit tests
+    // the real content and not a separate copy of the rule.
+    row.answerShownInExample = Lesson.exampleShowsAnswer ? Lesson.exampleShowsAnswer(example, q) : false;
     const ans = [];
     if (q.type === 'choice') ans.push((q.options || [])[q.answer]);
     else if (q.type === 'numeric') ans.push(q.display != null ? q.display : q.answer);
     else if (q.type === 'typed') ans.push.apply(ans, (q.accept || []).slice(0, 4));
-    else if (q.type === 'written') ans.push.apply(ans, (q.keyPoints || []).map(k => k.label));
     const exN = ' ' + norm(example) + ' ';
     row.answerWordInExample = ans.some(function (a) {
       const n = norm(a);
       return n.length >= 3 && exN.indexOf(' ' + n + ' ') >= 0;
-    });
-    // A real leak is when the worked example's final answer is the answer.
-    const lastLineTrim = String(example || '').trim().split(/\n+/).pop().trim();
-    const alreadyFaded = lastLineTrim === '?' || lastLineTrim === '= ?' || /(?:→|⇒|=>)\s*\?$/.test(lastLineTrim) || q.type === 'written';
-    const rawTail = alreadyFaded ? '' : (function (ex) {
-      const txt = String(ex || '').replace(/\r?\n/g, ' ').trim();
-      if (!txt) return '';
-      const ss = txt.split(/(?<=[.!?])\s+/).filter(Boolean);
-      const tail = ss.length ? ss[ss.length - 1] : txt;
-      const m = tail.match(/(?:=|→|⇒|\b(?:is|are|gives?|giving|answer is|simplify:|sum is|equals?)\b)\s*([^=]+)$/i);
-      return String(m ? m[1] : tail).replace(/[.!?]+$/g, '').trim();
-    })(example);
-    const tailNorm = ' ' + norm(rawTail) + ' ';
-    const numericAns = ans.length > 0 && ans.every(function (a) { return /^-?[0-9][0-9.,/^ ]*$/.test(String(a == null ? '' : a).trim()); });
-    const numsInTail = String(rawTail).match(/-?\d+(?:\.\d+)?(?:\s*\/\s*\d+)?/g) || [];
-    const lastNumInTail = numsInTail.length ? norm(numsInTail[numsInTail.length - 1]).replace(/\s+/g, '') : '';
-    row.answerShownInExample = !alreadyFaded && ans.some(function (a) {
-      const n = norm(a).replace(/\s+/g, '');
-      if (n.length < 2) return false;
-      if (numericAns) return n === lastNumInTail;
-      if (norm(rawTail) === n) return true;
-      return String(rawTail).length <= 70 && tailNorm.indexOf(' ' + norm(a) + ' ') >= 0;
     });
     // Duplicate of an earlier base example?
     if (st.practice) {
@@ -182,6 +162,7 @@ function auditLesson(lesson) {
   if (!out.walk.feedbackShowsWhyWrong) out.issues.push('Wrong answer feedback has no reason.');
   if (!out.walk.feedbackReteachIsNew) out.issues.push('Wrong answer re-teach does not give a new explanation.');
   if (!out.walk.retryIsFreshQuestion) out.issues.push('Wrong answer does not lead to a fresh question.');
+  if (retryQ && (retryQ.type === 'choice' || retryQ.type === 'numeric') && !out.walk.retryHasPathSteps) out.issues.push('Retry has no step-by-step path.');
   if (backStage !== 'teach') out.issues.push('Wrong answer does not go back to the explanation first.');
 
   // Teach-back: the app must reject a vague answer and accept a proper explanation.

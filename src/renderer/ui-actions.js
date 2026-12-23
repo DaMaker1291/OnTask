@@ -655,8 +655,13 @@ function lessonFeedbackHtml(lesson, view, session, isFinal) {
   const isChoiceQ = q && q.type === 'choice';
   const markerHtml = isChoiceQ ? '<p class="ll-marker is-rules" data-marker="exact">' + icon('check', 14) + ' Multiple-choice answers are checked exactly against the correct option.</p>' : markerNoteHtml(fb.marker);
   const matchNote = q && q.type === 'written' && (q.keyPoints || []).length && !(fb.marker && (fb.marker.mode === 'ai' || fb.marker.mode === 'local-ai')) ? '<p class="ll-mark-note" data-mark-note>Marking is key-point matching. It can miss nuance; it is not examiner-level marking.</p>' : '';
-  const whyWrongHtml = (!fb.correct && !fb.revealed && fb.why) ? '<div class="ll-why ll-why-wrong" data-why-wrong><p class="eyebrow">Why this is not right yet</p>' + (fb.wrongReason && fb.wrongReason !== fb.why ? '<p class="ll-wrong-reason" data-wrong-reason>' + mh(fb.wrongReason) + '</p>' : '') + '<p>' + mh(fb.why) + '</p></div>' : '';
-  const diagHtml = fb.diagnosis ? '<div class="ll-diagnosis" data-misconception="' + attr(fb.misconceptionId || '') + '"><p class="eyebrow">' + icon('target', 14) + ' Misconception check</p><p>' + mh(fb.diagnosis) + '</p></div>' : '';
+  const diagObj = fb.diagnosis || null;
+  const diagText = diagObj ? (typeof diagObj === 'string' ? diagObj : String(diagObj.diagnosis || diagObj.label || '')) : '';
+  const diagLabel = diagObj && typeof diagObj === 'object' && diagObj.label ? String(diagObj.label) : 'What went wrong';
+  const diagHtml = diagText ? '<div class="ll-diagnosis" data-wrong-diagnosis data-misconception="' + attr((diagObj && diagObj.id) || fb.misconceptionId || '') + '"><p class="eyebrow">' + icon('target', 14) + ' ' + esc(diagLabel) + '</p><p>' + mh(diagText) + '</p></div>' : '';
+  const whyText = String(fb.why || '').trim();
+  const wrongReasonText = (fb.wrongReason && String(fb.wrongReason).trim() !== whyText) ? fb.wrongReason : '';
+  const whyWrongHtml = (!fb.correct && !fb.revealed && fb.why) ? '<div class="ll-why ll-why-wrong" data-why-wrong><p class="eyebrow">Why this is not right yet</p>' + (wrongReasonText ? '<p class="ll-wrong-reason" data-wrong-reason>' + mh(wrongReasonText) + '</p>' : '') + (whyText ? '<p data-rule-why>' + mh(whyText) + '</p>' : '') + '</div>' : '';
   const teachPointsHtml = (fb.teachPoints && fb.teachPoints.length) ? '<div class="ll-teach-points" data-teach-points><p class="eyebrow">' + icon('book', 14) + ' Targeted re-teach</p><ul>' + fb.teachPoints.map(t => '<li><strong>' + me(t.label) + '</strong><span>' + me(t.tip || '') + '</span></li>').join('') + '</ul></div>' : '';
   const markingUnsureHtml = fb.markingNote ? '<p class="ll-mark-unsure" data-mark-unsure role="note">' + esc(fb.markingNote) + '</p>' : '';
   const aiFeedbackLabel = fb.marker ? (fb.marker.mode === 'local-ai' ? (currentLanguage() !== 'en' ? tOr('marker.nextStep', 'Next step:') : 'Next step:') : tOr('marker.aiFeedback', 'AI feedback:')) : '';
@@ -677,8 +682,8 @@ function lessonFeedbackHtml(lesson, view, session, isFinal) {
       '<div class="ll-actions"><button type="button" class="btn btn-primary btn-lg" data-action="lessonAdvance" data-autofocus>' + esc(nextLabel) + ' ' + icon('arrowRight', 18) + '</button></div></section>';
   }
   return '<section class="ll-card ll-feedback is-wrong" aria-labelledby="ll-feedback-title"><div class="ll-feedback-mark">' + icon('rotate', 28) + '</div><p class="eyebrow">' + (isFinal ? 'Final check' : 'Marked') + ' · not quite</p><h1 class="ll-heading" id="ll-feedback-title">Not quite yet. Let us look at it another way.</h1>' +
-    (fb.summary && !/^not quite(?: yet)?\.?$/i.test(String(fb.summary).trim()) ? '<p class="ll-feedback-sum">' + esc(fb.summary) + (fb.nearMiss ? ' You are very close — check the spelling.' : '') + '</p>' : (fb.nearMiss ? '<p class="ll-feedback-sum">You are very close — check the spelling.</p>' : '')) + aiFeedbackHtml + whyWrongHtml +
-    (fb.pointsHit || fb.pointsMissed ? lessonPointsHtml(fb, isMaths, isCs) : '') + diagHtml + markerHtml + markingUnsureHtml + teachPointsHtml +
+    (fb.summary && !/^not quite(?: yet)?\.?$/i.test(String(fb.summary).trim()) ? '<p class="ll-feedback-sum">' + esc(fb.summary) + (fb.nearMiss ? ' You are very close — check the spelling.' : '') + '</p>' : (fb.nearMiss ? '<p class="ll-feedback-sum">You are very close — check the spelling.</p>' : '')) + aiFeedbackHtml + diagHtml + whyWrongHtml +
+    (fb.pointsHit || fb.pointsMissed ? lessonPointsHtml(fb, isMaths, isCs) : '') + markerHtml + markingUnsureHtml + teachPointsHtml +
     '<div class="ll-reteach"><p class="eyebrow">Re-teach this exact step</p><p>' + mh(fb.reteach || q.reteach || '') + '</p></div>' + matchNote +
     '<p class="form-hint">' + (fb.goBackToTeach ? 'OnTask goes back to this exact step, then gives you a fresh question on the same skill.' : fb.retryNext ? 'OnTask will give you a fresh question on the same skill.' : 'You have another try. The answer is not shown yet. Use the re-teach above.') + '</p>' +
     '<div class="ll-actions"><button type="button" class="btn btn-primary btn-lg" data-action="lessonAdvance" data-autofocus>' + me(nextLabel) + ' ' + icon('rotate', 18) + '</button></div></section>';
@@ -1155,7 +1160,7 @@ function lessonLockHtml() {
       '<div class="ll-actions"><button type="button" class="btn btn-primary btn-lg" data-action="lessonAdvance" data-autofocus>Try a fresh question ' + icon('arrowRight', 18) + '</button></div></section>';
   } else if (stage === 'teach' && step) {
     const tf = v => (lesson.csCourse || lesson.dtCourse) ? csNl2br(v) : ((isMaths && !lesson.proofTrack) ? mathNl2br(v) : plainSourceHtml(v));
-    const workedPathHtml = (step.worked && step.worked.length) ? '<div class="ll-example ll-worked-path" data-worked-path><p class="eyebrow">' + icon('spark', 15) + ' Step-by-step path</p><ol>' + step.worked.map(function (w) { return '<li><span>' + tf(w.text) + '</span>' + (w.why ? '<small>' + tf(w.why) + '</small>' : '') + '</li>'; }).join('') + '</ol></div>' : '';
+    const workedPathHtml = (step.worked && step.worked.length) ? '<div class="ll-example ll-worked-path" data-worked-path><p class="eyebrow">' + icon('spark', 15) + ' Step-by-step path</p><ol>' + step.worked.map(function (w) { return '<li><span>' + tf(w.text) + '</span>' + (w.why ? ' <small>' + tf(w.why) + '</small>' : '') + '</li>'; }).join('') + '</ol></div>' : '';
     const anotherWayHtml = (!view.reteachFirst && view.reminder && step.styles && (step.styles.analogy || step.styles.formal)) ? '<div class="ll-reteach ll-another-way" data-another-way><p class="eyebrow">' + icon('spark', 15) + ' Another way to see it</p><p>' + tf(step.styles.analogy || step.styles.formal) + '</p></div>' : '';
     section = '<section class="ll-card ll-teach" aria-labelledby="ll-heading">' +
       (view.reteachFirst ? '<div class="ll-reteach-first" role="note"><p class="eyebrow">' + icon('rotate', 14) + ' Re-teach first</p><p>You missed this topic before. Read this explanation first, then try the question again.</p>' + (view.reteachReminder ? '<p class="ll-reteach-line">' + esc(view.reteachReminder) + '</p>' : '') + '</div>' : '') +

@@ -287,47 +287,114 @@
     part = part.replace(/[.!?]+$/g, '').trim();
     return part;
   }
+  function answerPhraseNorm(v) {
+    return normalizeText(v).replace(/[^a-z0-9\u00c0-\u024f]+/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+  function numberTokens(text) {
+    var out = [];
+    var s = String(text == null ? '' : text);
+    var re = /-?\d+(?:,\d{3})*(?:\.\d+)?(?:\s*\/\s*\d+)?/g, m;
+    while ((m = re.exec(s))) {
+      var raw = m[0].replace(/,/g, '').replace(/\s+/g, '');
+      var v = parseNumber(raw);
+      if (Number.isFinite(v)) out.push({ start: m.index, end: m.index + m[0].length, raw: raw, value: v });
+    }
+    return out;
+  }
+  function exampleTailText(ex) {
+    var text = String(ex || '').trim();
+    if (!text) return '';
+    var lines = text.split(/\n+/).map(function (x) { return x.trim(); }).filter(Boolean);
+    if (lines.length > 1) return lines[lines.length - 1];
+    var ss = text.split(/(?<=[.!?])\s+/).filter(Boolean);
+    return ss.length ? ss[ss.length - 1] : text;
+  }
+  function lastValueText(text) {
+    var t = String(text || '');
+    var re = /(?:=|≡|→|=>|⇒|\bmeans\b|\bis\b|\bare\b|\bgives?\b|\bequals?\b)/gi, m, idx = -1;
+    while ((m = re.exec(t))) idx = m.index + m[0].length;
+    return idx >= 0 ? t.slice(idx).trim() : t.trim();
+  }
+  function answerNumericValues(q) {
+    var answers = questionAnswerTexts(q).slice();
+    if (q && q.type === 'numeric' && q.answer != null) answers.push(String(q.answer));
+    if (q && q.type === 'numeric' && Number.isFinite(Number(q.answer))) answers.push(String(Number(q.answer)));
+    var out = [];
+    answers.forEach(function (a) {
+      var s = String(a == null ? '' : a).trim();
+      if (!s || !/^[−-]?\d/.test(s)) return;
+      var nv = parseNumber(s);
+      if (Number.isFinite(nv) && out.indexOf(nv) < 0) out.push(nv);
+    });
+    return out;
+  }
   function exampleShowsAnswer(ex, q) {
     if (q && q.type === 'written') return false; // a model answer is the teaching, not a leak
     var text = String(ex || '').trim();
     if (!text) return false;
-    var lastLine = text.split(/\n+/).pop().trim();
-    if (lastLine === '?' || lastLine === '= ?' || /(?:→|⇒|=>)\s*\?$/.test(lastLine)) return false;
-    var tail = exampleFinalRaw(text);
+    var tail = exampleTailText(text);
     if (!tail) return false;
-    var tCanon = canonicalMathText(tail);
-    var tNorm = normalizeText(tail).replace(/[^a-z0-9]+/g, ' ').trim();
-    var numericQ = q && (q.type === 'numeric' || (q.type === 'typed' && questionAnswerTexts(q).some(function (a) { return /^-?[0-9][0-9.,/^ ]*$/.test(String(a).trim()); })));
-    var ssEx = String(ex || '').replace(/\r?\n/g, ' ').trim().split(/(?<=[.!?])\s+/).filter(Boolean);
-    var lastSentenceText = ssEx.length ? ssEx[ssEx.length - 1] : '';
-    var lastSentenceNorm = ' ' + normalizeText(lastSentenceText).replace(/[^a-z0-9]+/g, ' ').trim() + ' ';
-    return questionAnswerTexts(q).some(function (a) {
-      var aStr = String(a == null ? '' : a).trim();
-      if (!aStr) return false;
-      if (aStr.length < 2 && !numericQ && !/^[−\-0-9.,/^ ()]+$/.test(aStr)) return false;
-      var aCanon = canonicalMathText(aStr);
-      var aNorm = normalizeText(aStr).replace(/[^a-z0-9]+/g, ' ').trim();
-      if (tCanon && aCanon && tCanon === aCanon) return true;
-      if (tCanon && aCanon && !numericQ && typeof MathAnswer !== 'undefined' && MathAnswer && MathAnswer.equivalent && !/[a-z]{3,}/i.test(tCanon) && !/[a-z]{3,}/i.test(aCanon)) {
-        try { if (MathAnswer.equivalent(tCanon, aCanon)) return true; } catch (e) {}
+    if (/^\s*(?:=|→|⇒|=>)?\s*\?\s*[.?!]?\s*$/.test(tail)) return false;
+    if (/(?:=|→|⇒|=>)\s*\?\s*[.?!]?\s*$/.test(tail)) return false;
+    var tailNorm = ' ' + answerPhraseNorm(tail) + ' ';
+    var valueText = lastValueText(tail);
+    var valueNums = numberTokens(valueText);
+    var tailNums = numberTokens(tail);
+    var ansNums = answerNumericValues(q);
+    if (ansNums.length) {
+      var lastNum = valueNums.length ? valueNums[valueNums.length - 1].value : (tailNums.length ? tailNums[tailNums.length - 1].value : null);
+      var numHit = function (v) {
+        for (var nk = 0; nk < ansNums.length; nk++) {
+          var av = ansNums[nk];
+          if (Math.abs(v - av) <= 0.000001) return true;
+          if (av < 0 && Math.abs(v - Math.abs(av)) <= 0.000001) return true;
+        }
+        return false;
+      };
+      if (lastNum != null && numHit(lastNum)) return true;
+      // Round 38: an answer number shown earlier in the last sentence is also a leak.
+      for (var ti = 0; ti < tailNums.length; ti++) {
+        if (numHit(tailNums[ti].value)) return true;
       }
-      // A number that only appears in the set-up (not as the final value) is
-      // part of the worked method, not the answer. Do not mangle it.
-      if (numericQ) {
-        // Short last sentence that states the answer number (for example a
-        // dated example ending "October 1917") still gives the answer away.
-        return !!aNorm && lastSentenceText.length <= 80 && lastSentenceNorm.indexOf(' ' + aNorm + ' ') >= 0;
+    }
+    var answers = questionAnswerTexts(q);
+    for (var i = 0; i < answers.length; i++) {
+      var aStr = String(answers[i] == null ? '' : answers[i]).trim();
+      if (!aStr) continue;
+      var aNorm = answerPhraseNorm(aStr);
+      if (!aNorm) continue;
+      if (aNorm.length < 2) {
+        if (q && q.type === 'numeric' && tailNorm.indexOf(' ' + aNorm + ' ') >= 0) return true;
+        continue;
       }
-      if (aNorm.length >= 2 && (' ' + tNorm + ' ').indexOf(' ' + aNorm + ' ') >= 0) {
-        // Only treat it as an answer leak when the final clause is short,
-        // so a teaching paragraph that mentions the term in passing stays whole.
-        return tail.length <= 70;
-      }
-      // The answer word or phrase inside the last sentence gives the answer
-      // away too (for example "saved is the verb" or "four times larger").
-      if (aNorm.length >= 2 && lastSentenceNorm.indexOf(' ' + aNorm + ' ') >= 0) return true;
-      return false;
+      if (/^[0-9]+(?:\.[0-9]+)?$/.test(aNorm)) continue;
+      if (tailNorm.indexOf(' ' + aNorm + ' ') >= 0) return true;
+    }
+    return false;
+  }
+  function hidePhraseInText(text, q) {
+    var out = String(text == null ? '' : text);
+    var changed = false;
+    var answers = questionAnswerTexts(q).map(function (a) { return String(a == null ? '' : a).trim(); }).filter(Boolean);
+    answers.sort(function (a, b) { return b.length - a.length; });
+    answers.forEach(function (c) {
+      if (c.length < 2 || /^[−-]?[0-9]+(?:\.[0-9]+)?$/.test(c)) return;
+      var esc = c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+').replace(/[-−]/g, '[-−]');
+      var re = new RegExp('(?<![A-Za-z0-9])' + esc + '(?:s|es)?(?![A-Za-z0-9])', 'gi');
+      var next = out.replace(re, '?');
+      if (next !== out) { out = next; changed = true; }
     });
+    return changed ? out : null;
+  }
+  function maskAnswerInSentence(text, q) {
+    var out = String(text || '');
+    var answers = questionAnswerTexts(q).filter(function (a) { return String(a || '').trim().length >= 3; }).map(String);
+    answers.sort(function (a, b) { return b.length - a.length; });
+    answers.forEach(function (c) {
+      var esc = c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+').replace(/[-−]/g, '[-−]');
+      out = out.replace(new RegExp('(?<![A-Za-z0-9])' + esc + '(?:s|es)?(?![A-Za-z0-9])', 'gi'), '___');
+    });
+    return out;
   }
   function lastSentenceStart(text) {
     var s = String(text || '');
@@ -336,21 +403,44 @@
     return last;
   }
   function hideAnswerInText(text, q) {
-    var cands = questionAnswerTexts(q).map(function (a) { return String(a == null ? '' : a).trim(); }).filter(function (a) { return a.length >= 1; });
-    if (q && q.type === 'numeric' && q.answer != null) cands.push(String(q.answer));
-    cands.sort(function (a, b) { return b.length - a.length; });
-    for (var i = 0; i < cands.length; i++) {
-      var c = cands[i], out;
-      if (/^[0-9]+(?:\.[0-9]+)?$/.test(c)) {
-        var nRe = new RegExp('(?<![0-9.])' + c.replace('.', '\\.') + '(?![0-9])', 'g');
-        out = text.replace(nRe, '?');
-      } else {
-        var esc = c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
-        out = text.replace(new RegExp(esc, 'gi'), '?');
+    var out = hidePhraseInText(text, q);
+    if (out != null) return out;
+    var src = String(text == null ? '' : text);
+    var nums = answerNumericValues(q);
+    if (!nums.length) return null;
+    var toks = numberTokens(src);
+    if (!toks.length) return null;
+    for (var i = toks.length - 1; i >= 0; i--) {
+      var tv = toks[i].value;
+      if (nums.some(function (av) { return Math.abs(tv - av) <= 0.000001 || (av < 0 && Math.abs(tv - Math.abs(av)) <= 0.000001); })) {
+        return src.slice(0, toks[i].start) + '?' + src.slice(toks[i].end);
       }
-      if (out !== text) return out;
     }
     return null;
+  }
+  function fadeRegion(region, q) {
+    var out = String(region == null ? '' : region);
+    for (var pass = 0; pass < 4; pass++) {
+      if (!exampleShowsAnswer(out, q)) break;
+      var ph = hidePhraseInText(out, q);
+      if (ph != null && ph !== out) { out = ph; continue; }
+      var toks = numberTokens(out);
+      if (toks.length) {
+        var nums = answerNumericValues(q);
+        var pick = null;
+        for (var i = toks.length - 1; i >= 0; i--) {
+          var tv = toks[i].value;
+          if (nums.some(function (av) { return Math.abs(tv - av) <= 0.000001 || (av < 0 && Math.abs(tv - Math.abs(av)) <= 0.000001); })) { pick = toks[i]; break; }
+        }
+        if (!pick) pick = toks[toks.length - 1];
+        out = out.slice(0, pick.start) + '?' + out.slice(pick.end);
+        continue;
+      }
+      var faded = fadeMathExample(out);
+      if (faded !== out) { out = faded; break; }
+      out = out.replace(/[^.?!]+([.?!]?)$/, '?$1');
+    }
+    return out;
   }
   function fadeShownAnswer(example, q) {
     var ex = String(example || '').trim();
@@ -359,87 +449,134 @@
     if (lines.length > 1) {
       var last = lines[lines.length - 1].trim();
       if (/^[=→⇒]/.test(last)) { lines[lines.length - 1] = '= ?'; return lines.join('\n'); }
-      var hideLast = hideAnswerInText(last, q);
-      if (hideLast != null) { lines[lines.length - 1] = hideLast; return lines.join('\n'); }
-      lines[lines.length - 1] = last.replace(/[^.?!]*([.?!]?)\s*$/, '?$1');
+      lines[lines.length - 1] = fadeRegion(last, q);
       return lines.join('\n');
     }
-    // Single line: hide the answer in the last sentence only, so the rest of
-    // the worked example stays readable.
     var start = lastSentenceStart(ex);
     var tail = ex.slice(start);
-    var hideTail = hideAnswerInText(tail, q);
-    if (hideTail != null) return ex.slice(0, start) + hideTail;
-    var faded = fadeMathExample(ex);
-    if (/^\s*\?/.test(faded)) {
-      // fadeMathExample blanked the whole line. Keep the set-up and hide only the answer token.
-      var v = questionAnswerTexts(q)[0] || '';
-      if (v) {
-        var esc = String(v).replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/-/g, '[-−]');
-        var re = new RegExp(esc + '(?![0-9A-Za-z])', 'gi');
-        var idx = -1, m;
-        while ((m = re.exec(ex))) idx = m.index;
-        if (idx >= 0) return ex.slice(0, idx) + '?' + ex.slice(idx + String(v).length);
-      }
-      return ex.replace(/[^.?!]+([.?!]?)$/, '?$1');
+    var masked = fadeRegion(tail, q);
+    if (masked !== tail) return ex.slice(0, start) + masked;
+    return fadeMathExample(ex);
+  }
+  function fallbackExampleFor(st, q) {
+    var why = String((q && q.why) || '').replace(/^The correct answer is:[^.]*\.\s*/i, '').replace(/^Key idea:\s*/i, '').trim();
+    var sents = why.split(/(?<=[.!?])\s+/).map(function (s) { return s.trim(); }).filter(function (s) { return s.length >= 15 && !/^the correct answer is\b/i.test(s); });
+    var teachSents = String((st && st.teach) || '').split(/(?<=[.!?])\s+/).map(function (s) { return s.trim(); }).filter(function (s) { return s.length >= 15 && !/^this question focuses on:/i.test(s); });
+    var cands = sents.concat(teachSents);
+    for (var i = 0; i < cands.length; i++) {
+      var masked = hidePhraseInText(cands[i], q) || maskAnswerInSentence(cands[i], q);
+      masked = fadeRegion(masked || '', q);
+      masked = String(masked || '').replace(/\s+/g, ' ').trim();
+      if (masked.replace(/[_\s?.!,;:]/g, '').length < 8) continue;
+      var ex = 'Worked example: ' + masked + (/\?\s*[.!?]?\s*$/.test(masked) ? '' : ' Now finish the last step: ?');
+      if (!exampleShowsAnswer(ex, q)) return ex;
     }
-    return faded;
+    var prompt = String((q && q.prompt) || '').replace(/^(?:Practice:\s*|Choose the correct answer:\s*|Harder:\s*)/i, '').trim();
+    var showPrompt = q && q.type !== 'written' ? prompt : '';
+    return ('Worked example: start from the rule in the explanation, one step at a time.' + (showPrompt ? ' Question: ' + showPrompt : '') + ' Now finish the last step: ?').slice(0, 600);
   }
   function avoidExampleAnswerRepeats(steps, finalQuestion, markFinalHard) {
-    // Round 19/37: a worked example must not show the answer to the question
-    // that follows it. If it does, fade the last step to "?" so the learner
-    // must complete the reasoning instead of copying the answer.
+    // Round 19/37/38: a worked example must not show the answer to the question
+    // that follows it. If it does, fade the answer to "?" and, when the whole
+    // example was the answer, build a readable worked example from the rule.
     (steps || []).forEach(function (st) {
       if (!st || !st.question || !st.example) return;
       if (!exampleShowsAnswer(st.example, st.question)) return;
-      var faded = fadeShownAnswer(st.example, st.question);
-      // If the whole example was the answer (for example a one-sentence model
-      // answer), fading it would leave only "?". Keep the example readable.
-      if (faded && faded.trim() !== '?') {
-        var fText = faded.trim();
-        if (fText.length < 11) fText = 'Complete the pattern yourself: ' + fText;
-        if (fText.length >= 8) st.example = fText;
+      var fText = '';
+      if (/ — /.test(st.example)) {
+        // Keep the vocabulary pair shape "Spanish — English" while hiding the answer.
+        fText = String(st.example).split(/\n+/).map(function (line) {
+          return line.split(' — ').map(function (seg) {
+            if (!exampleShowsAnswer(seg, st.question)) return seg;
+            var m = hidePhraseInText(seg, st.question) || maskAnswerInSentence(seg, st.question);
+            return (m && !exampleShowsAnswer(m, st.question) && m.replace(/[_?\s.!,;:]/g, '').length >= 1) ? m : '?';
+          }).join(' — ');
+        }).join('\n');
+      } else {
+        var faded = fadeShownAnswer(st.example, st.question);
+        fText = String(faded || '').trim();
       }
+      if (!fText || fText === '?' || fText.replace(/[^?\s.!,;:]/g, '').length === 0 || fText.length < 11 || exampleShowsAnswer(fText, st.question)) {
+        fText = fallbackExampleFor(st, st.question);
+      }
+      if (fText && fText.trim() !== '?' && fText.length >= 8) st.example = fText;
     });
     if (finalQuestion && markFinalHard) finalQuestion.hard = true;
   }
-  var GENERIC_HINT_RE = /^(look at the key [a-z ]+ for this lesson\.?|look for the key word in the description\.?|match the exact meaning to the key term\.?|match the exact meaning of the term\.?|eliminate the answers that contradict the explanation\.?|use the key facts in the explanation\.?|use the key points in the mark scheme\.?|look at the worked example\.?|read the explanation again\.?|one key term is enough\.?|spelling matters for key words\.? check the worked example if you are unsure\.?)$/i;
+  var GENERIC_HINT_RE = /^(?:look at the key [a-z ]+ for this lesson\.?|look for the key word in the description\.?|identify the key word in the description\.?|match the exact meaning to the key term\.?|match the exact meaning of the term\.?|eliminate the answers that contradict the explanation\.?|use the key facts in the explanation\.?|use the key points in the mark scheme\.?|look at the worked example\.?|read the explanation again\.?|one key term is enough\.?|spelling matters for key words\.? check the worked example if you are unsure\.?)$/i;
+  function isLetterCountHint(s) {
+    return /\bbegins with [“"']?[^”"']+[”"']? and has \d+ letters?\b/i.test(s) || /\bstarts with [“"']?[^”"']+[”"']? and has \d+ words?\b/i.test(s) || /\bhas \d+ letters?\b.*\bread the description again\b/i.test(s) || /\bis \d+ characters long\b/i.test(s);
+  }
+  function textHasPrimaryAnswer(text, q) {
+    var p = String(displayAnswer(q) || '').trim();
+    if (!p) return false;
+    var fake = { type: q.type, answer: q.answer, options: q.options, accept: [p], display: p, unit: '' };
+    return maskAnswerInSentence(text, fake) !== text;
+  }
+  function descriptionCueFor(q) {
+    var rawPrompt = String((q && q.prompt) || '').replace(/^(?:Practice:\s*|Choose the correct answer:\s*|Harder:\s*)/i, '').trim();
+    var dm = rawPrompt.match(/^(?:Name the scientific term|Which term matches this description|Which key term matches this description|Which definition matches the key term)\s*(?::|\?)\s*(.+)$/i);
+    if (!dm || !dm[1]) return '';
+    var desc = String(dm[1]).trim().replace(/[?.!]+$/, '').trim().replace(/^["“”']+/, '').replace(/["“”']+$/, '').trim();
+    if (desc.length < 12) return '';
+    if (maskAnswerInSentence(desc, q) !== desc) return '';
+    desc = desc.replace(/[.]+$/, '');
+    return 'Think about the description: ' + desc + '. Which key term matches it?';
+  }
+  function conceptCueFor(q, teach) {
+    var rawPrompt = String(q.prompt || '').replace(/^(?:Practice:\s*|Choose the correct answer:\s*|Harder:\s*)/i, '').trim();
+    var dCue = descriptionCueFor(q);
+    if (dCue) return dCue;
+    var inputs = [q.why, q.reteach, teach];
+    for (var i = 0; i < inputs.length; i++) {
+      var text = String(inputs[i] || '').trim();
+      if (!text) continue;
+      var sents = text.split(/(?<=[.!?])\s+/);
+      for (var j = 0; j < sents.length; j++) {
+        var s = String(sents[j] || '').replace(/^Key idea:\s*/i, '').replace(/^Hint:\s*/i, '').trim();
+        if (!s || /^the correct answer is\b/i.test(s) || /^another way to see it\b/i.test(s) || /^follow the worked example\b/i.test(s) || /^spec point\b/i.test(s) || /^start again with the worked example\b/i.test(s)) continue;
+        var masked = maskAnswerInSentence(s, q);
+        if (masked.replace(/[_\s?!.,;:]/g, '').length < 8) continue;
+        if (masked !== s) return 'Think about this idea: ' + masked;
+        return 'Start from this idea: ' + s;
+      }
+    }
+    if (rawPrompt.length >= 12) return 'Think about the question: ' + rawPrompt + ' Which idea in the explanation does it test?';
+    if (q.type === 'numeric') return 'Choose the rule for this quantity, substitute the values carefully, and check the units or percent sign.';
+    return 'Name the key idea, then check each word of your answer against the explanation.';
+  }
   function autoHintFor(q, teach) {
     if (!q) return;
     var have = String(q.hint || '').trim();
-    var weak = !have || GENERIC_HINT_RE.test(have);
+    var weak = !have || GENERIC_HINT_RE.test(have) || isLetterCountHint(have);
     if (!weak) return;
-    var ans = String(displayAnswer(q) || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    var dCue = descriptionCueFor(q);
+    if (dCue) { q.hint = dCue.slice(0, 320); return; }
     var cands = [q.reteach, q.why, teach];
     var hint = '';
     for (var i = 0; i < cands.length && !hint; i++) {
       var text = String(cands[i] || '').trim();
       if (!text || /^spec point\b/i.test(text) || /^start again with the worked example\b/i.test(text)) continue;
-      var first = (text.split(/(?<=[.!?])\s+/)[0] || text).trim();
-      if (first.length > 170) first = first.slice(0, 167).replace(/\s+\S*$/, '') + '...';
-      var low = first.toLowerCase().replace(/[^a-z0-9]+/g, ' ');
-      if (ans.length >= 3 && low.indexOf(ans) >= 0) continue;
-      first = first.replace(/^Key idea:\s*/i, '').replace(/^The correct answer is:\s*[^.]*\.\s*/i, '');
+      var sents = text.split(/(?<=[.!?])\s+/);
+      var first = '';
+      for (var si = 0; si < sents.length; si += 1) {
+        var cand = String(sents[si] || '').trim()
+          .replace(/^Key idea:\s*/i, '').replace(/^Hint:\s*/i, '')
+          .replace(/^This question focuses on:\s*/i, '')
+          .replace(/^The correct answer is:\s*[^.]*\.\s*/i, '');
+        if (cand.length < 12) continue;
+        if (/^another way to see it\b/i.test(cand) || /^follow the worked example\b/i.test(cand)) continue;
+        if (GENERIC_HINT_RE.test(cand) || isLetterCountHint(cand)) continue;
+        if (/^this shows that\b/i.test(cand)) continue;
+        if (textHasPrimaryAnswer(cand, q)) continue;
+        first = cand; break;
+      }
       if (!first) continue;
+      if (first.length > 170) first = first.slice(0, 167).replace(/\s+\S*$/, '') + '...';
       hint = (i === 0 ? 'Try this: ' : 'Start from: ') + first;
     }
-    if (hint) { q.hint = hint.slice(0, 320); return; }
-    // Every rule phrase contained the answer word. Give a real clue that does
-    // not reveal the answer: the first letter and letter count of the key word.
-    var ansDisp = String(displayAnswer(q) || '').trim().split('|')[0].trim();
-    if (/^[A-Za-z][A-Za-z -]{2,40}$/.test(ansDisp)) {
-      var wordCount = ansDisp.split(/\s+/).filter(Boolean).length;
-      if (wordCount <= 1) q.hint = 'The key word begins with “' + ansDisp[0].toUpperCase() + '” and has ' + ansDisp.replace(/[^A-Za-z]/g, '').length + ' letters. Read the description again.';
-      else q.hint = 'The key phrase starts with “' + ansDisp.split(/\s+/)[0] + '” and has ' + wordCount + ' words. Read the description again.';
-    } else if (/^[A-Za-z0-9][A-Za-z0-9 /^+×%().-]{1,40}$/.test(ansDisp)) {
-      q.hint = 'The answer starts with “' + ansDisp.slice(0, 3) + '…” and is ' + ansDisp.length + ' characters long. Check the worked example for the exact form.';
-    } else if (/^[0-9][0-9.,%^+-]*$/.test(ansDisp)) {
-      q.hint = 'Work out the value carefully and check the units or percent sign.';
-    } else if (q.type === 'choice') {
-      q.hint = 'Compare each option with the rule in the explanation, then rule out the ones that do not match.';
-    } else if (!have) {
-      q.hint = 'Re-read the rule, name the first step you need, then try the question.';
-    }
+    if (!hint) hint = conceptCueFor(q, teach);
+    q.hint = String(hint).slice(0, 320);
   }
   function teachCoreKey(text) {
     return String(text || '').toLowerCase()
@@ -447,6 +584,12 @@
       .replace(/^this is a fresh practice question on the same idea\.\s*/i, '')
       .replace(/^apply this idea to a new problem\.\s*/i, '')
       .replace(/\s+/g, ' ').trim();
+  }
+  function cleanPointText(raw) {
+    return String(raw == null ? '' : raw).replace(/\s+/g, ' ').trim()
+      .replace(/^(?:this question focuses on|another way to see it|key idea|hint)\s*:\s*/i, '')
+      .replace(/^spec point\b[^.]*\.\s*/i, '')
+      .replace(/^the correct answer is:[^.]*\.\s*/i, '').trim();
   }
   function isJunkTeachPoint(raw) {
     var s = String(raw == null ? '' : raw).replace(/\s+/g, ' ').trim();
@@ -459,7 +602,140 @@
     if (/^remember the key idea from each step\.?$/i.test(s)) return true;
     if (/\bis part of the reliable\b.*\bmethod\.?$/i.test(s)) return true;
     if (/\(non-bold\)|\(bold\)/i.test(s) && !/[.!?].+[.!?]/.test(s)) return true;
+    if (/^(?:real source|official answers?|source note|source|answers?|mark scheme)\s*:/i.test(s)) return true;
+    if (/^all questions in this lesson\b/i.test(s)) return true;
+    if (s.indexOf('·') >= 0 && /^(?:AQA|Edexcel|OCR|WJEC|Eduqas|CIE|CCEA|Pearson)\b/i.test(s)) return true;
+    if (s.indexOf('·') >= 0 && /\b(?:Paper \d|Core|Higher|Foundation|Tier|GCSE|IGCSE|A level)\b/i.test(s) && /(?:\b\d{4}\b|\b[45][A-Z]{2}\d\b|\b\d{2}[A-Z]{2}\b|\b[45][A-Z]1\b)/i.test(s)) return true;
     return false;
+  }
+  function splitSentencesText(text) {
+    return String(text || '').split(/(?<=[.!?])\s+/).map(function (s) { return s.trim(); }).filter(Boolean);
+  }
+  function bestSharedSentences(shared, probe, max) {
+    var sents = splitSentencesText(shared);
+    if (sents.length <= 1) return sents;
+    var uniq = answerPhraseNorm(probe).split(' ').filter(function (w) { return w.length > 2; }).filter(function (w, i, a) { return a.indexOf(w) === i; });
+    var scored = sents.map(function (s, i) {
+      var sn = ' ' + answerPhraseNorm(s) + ' ';
+      var score = 0;
+      uniq.forEach(function (w) { if (sn.indexOf(' ' + w + ' ') >= 0) score += 1; });
+      return { s: s, i: i, score: score };
+    });
+    var picked = scored.filter(function (x) { return x.score > 0; });
+    if (!picked.length) picked = [scored[0]];
+    picked.sort(function (a, b) { return b.score - a.score || a.i - b.i; });
+    picked = picked.slice(0, max || 1);
+    picked.sort(function (a, b) { return a.i - b.i; });
+    return picked.map(function (x) { return x.s; });
+  }
+  function stepTeachFor(sharedTeach, q, st) {
+    var shared = String(sharedTeach || '').trim();
+    var prompt = String((q && q.prompt) || '').replace(/^(?:Practice:\s*|Choose the correct answer:\s*|Harder:\s*)/i, '').replace(/\s+/g, ' ').trim();
+    var why = String((q && q.why) || '').replace(/^The correct answer is:[^.]*\.\s*/i, '').replace(/^Key idea:\s*/i, '').trim();
+    var sharedNorm = answerPhraseNorm(shared);
+    var specific = splitSentencesText(why).filter(function (s) {
+      var n = answerPhraseNorm(s);
+      if (n.length <= 10 || sharedNorm.indexOf(n) >= 0) return false;
+      if (/^real (?:UKChO|IMO|BBO)\b/i.test(s) || /^official mark scheme\b/i.test(s) || /^the correct answer is\b/i.test(s)) return false;
+      var masked = hidePhraseInText(s, q) || maskAnswerInSentence(s, q);
+      if (masked !== s) return false;
+      if (q && q.type === 'numeric' && q.answer != null && String(q.answer) && s.indexOf(String(q.answer)) >= 0) return false;
+      return true;
+    });
+    var chosen = bestSharedSentences(shared, prompt + ' ' + specific.join(' ') + ' ' + ((q && q.hint) || ''), 1);
+    var core = specific.length ? specific.join(' ') : (chosen.length ? chosen.join(' ') : 'the idea in the question');
+    var extra = '';
+    if (specific.length && chosen.length && answerPhraseNorm(chosen.join(' ')) !== answerPhraseNorm(core)) extra = ' ' + chosen.join(' ');
+    var focus = prompt ? ' The question asks: ' + prompt : '';
+    return ('This question focuses on: ' + core + extra + focus).slice(0, 900);
+  }
+  function stepSpecificExampleFor(st, q) {
+    var prompt = String((q && q.prompt) || '').replace(/^(?:Practice:\s*|Choose the correct answer:\s*|Harder:\s*)/i, '').replace(/\s+/g, ' ').trim();
+    var why = String((q && q.why) || '').replace(/^The correct answer is:[^.]*\.\s*/i, '').replace(/^Key idea:\s*/i, '').trim();
+    if (!why) why = splitSentencesText(st && st.teach)[0] || '';
+    if (!why) return '';
+    if ((q && q.type === 'numeric') || /[=×÷^]|\b\d/.test(why)) {
+      return (prompt ? prompt + '\n' : '') + why;
+    }
+    return 'Worked example: ' + why + (prompt ? ' The question asks: ' + prompt : '') + ' Now finish the last step: ?';
+  }
+  function safeVaryCandidates(st) {
+    var q = (st && st.question) || {};
+    var out = [];
+    var asExample = function (raw) {
+      var s = String(raw || '').replace(/\s+/g, ' ').trim();
+      if (!s || s.replace(/[_?.!,;:\s]/g, '').length < 8) return '';
+      return 'Worked example: ' + s + (/\?\s*[.!?]?\s*$/.test(s) ? '' : ' Now finish the last step: ?');
+    };
+    var maskedLine = function (line) {
+      var s = String(line || '').replace(/^Key idea:\s*/i, '').replace(/^Hint:\s*/i, '').trim();
+      if (!s || /^another way to see it\b/i.test(s) || /^follow the worked example\b/i.test(s) || /^this question focuses on:/i.test(s)) return '';
+      var safe = hidePhraseInText(s, q) || maskAnswerInSentence(s, q);
+      safe = fadeRegion(String(safe || ''), q).replace(/\s+/g, ' ').trim();
+      return asExample(safe);
+    };
+    var h = String(q.hint || '').trim();
+    if (h) out.push('Worked example: ' + h + ' Now finish the last step: ?');
+    var pr = String(q.prompt || '').replace(/^(?:Practice:\s*|Choose the correct answer:\s*|Harder:\s*)/i, '').trim();
+    if (q.type !== 'written' && pr) out.push('Worked example: use the rule from the explanation. Question: ' + pr + ' Now finish the last step: ?');
+    if (q.type === 'written') out.push('Worked example: plan the answer in steps, then write the final line, checking each step against the explanation.');
+    var why = String(q.why || '').replace(/^The correct answer is:[^.]*\.\s*/i, '').replace(/^Key idea:\s*/i, '').trim();
+    splitSentencesText(why).forEach(function (s) { var c = maskedLine(s); if (c) out.push(c); });
+    if (why) {
+      var whole = hidePhraseInText(why, q) || maskAnswerInSentence(why, q);
+      whole = fadeRegion(String(whole || ''), q).replace(/\s+/g, ' ').trim();
+      var wc = asExample(whole);
+      if (wc) out.push(wc);
+    }
+    splitSentencesText(q.reteach).forEach(function (s) { var c = maskedLine(s); if (c) out.push(c); });
+    splitSentencesText(st && st.teach).forEach(function (s) { var c = maskedLine(s); if (c) out.push(c); });
+    var fb = fallbackExampleFor(st, q);
+    if (fb) out.push(fb);
+    return out;
+  }
+  function varyRepeatedExamples(steps) {
+    var seen = {};
+    var baseEx = {};
+    (steps || []).forEach(function (st) { if (st && !st.practice && st.example) baseEx[answerPhraseNorm(st.example)] = true; });
+    (steps || []).forEach(function (st) {
+      if (!st || !st.example || !st.question) return;
+      var key = answerPhraseNorm(st.example);
+      if (!key) return;
+      // Vocabulary examples use "Spanish — English"; keep that pair format.
+      if (/ — /.test(st.example)) {
+        if (seen[key]) {
+          var vLines = st.example.split(/\n+/).filter(Boolean);
+          if (vLines.length > 1) {
+            for (var vi = 1; vi < vLines.length; vi += 1) {
+              var rot = vLines.slice(vi).concat(vLines.slice(0, vi)).join('\n');
+              if (!seen[answerPhraseNorm(rot)] && !exampleShowsAnswer(rot, st.question)) { st.example = rot; key = answerPhraseNorm(rot); break; }
+            }
+          }
+        }
+        seen[key] = (seen[key] || 0) + 1;
+        return;
+      }
+      var duplicate = !!seen[key];
+      var baseRepeat = !!(st.practice && baseEx[key]);
+      if (!duplicate && !baseRepeat) { seen[key] = true; return; }
+      var cands = safeVaryCandidates(st);
+      var picked = '';
+      for (var ci = 0; ci < cands.length; ci += 1) {
+        var cand = String(cands[ci] || '').trim();
+        var ck = answerPhraseNorm(cand);
+        if (!cand || cand.length < 10 || !ck || ck === key) continue;
+        if (seen[ck] || / — /.test(cand)) continue;
+        if (st.practice && baseEx[ck]) continue;
+        if (exampleShowsAnswer(cand, st.question)) continue;
+        picked = cand; break;
+      }
+      if (picked) {
+        st.example = picked.slice(0, 600);
+        seen[answerPhraseNorm(st.example)] = true;
+      } else {
+        seen[key] = true;
+      }
+    });
   }
   function parseNumber(raw) {
     if (raw == null) return null;
@@ -720,7 +996,15 @@
     if (Teaching) {
       try {
         var faded = Teaching.buildFaded(srcStep, srcQ);
-        if (faded && Array.isArray(faded.steps) && faded.steps.length) return lead + faded.steps.join('\n');
+            if (faded && Array.isArray(faded.steps) && faded.steps.length) {
+          var pSteps = faded.steps.slice();
+          var pLast = String(faded.lastLine || '').trim();
+          if (pLast && !pSteps.some(function (x) { return /\?\s*[.!?]?\s*$/.test(String(x)); })) {
+            var pHidden = hideAnswerInText(pLast, srcQ) || maskAnswerInSentence(pLast, srcQ);
+            if (pHidden && pHidden !== pLast) pSteps.push(pHidden.split(/\n+/)[0]);
+          }
+          return lead + pSteps.join('\n');
+        }
       } catch (e) {}
     }
     return lead + fadeShownAnswer(srcStep.example, srcQ);
@@ -897,9 +1181,64 @@
     return { steps: newSteps, finalQuestion: newFinal };
   }
 
+  function retryPathStepsFor(outQ, origQ, step) {
+    var q = outQ || origQ || {};
+    var lines = [];
+    if (step && step.example && !/https?:\/\//.test(String(step.example)) && Teaching) {
+      try {
+        var faded = Teaching.buildFaded(step, step.question || origQ || q);
+        var accept = (faded && Array.isArray(faded.accept) ? faded.accept : []).map(String);
+        var origAns = String(displayAnswer(origQ || q) || '');
+        if (accept.length && faded.steps && faded.steps.length && normAns(accept[0]) !== normAns(origAns)) {
+          faded.steps.slice(0, 5).forEach(function (x) { lines.push(String(x)); });
+        }
+      } catch (e) {}
+    }
+    if (!lines.length) {
+      var sources = [origQ && origQ.reteach, outQ && outQ.reteach, origQ && origQ.hint, outQ && outQ.hint];
+      sources.forEach(function (src) {
+        if (lines.length >= 2) return;
+        var sents = splitSentencesText(String(src || '').replace(/^Key idea:\s*/i, ''));
+        sents.forEach(function (s) {
+          if (lines.length >= 2) return;
+          if (s.length <= 12 || /^the correct answer is\b/i.test(s) || /^another way to see it\b/i.test(s) || /^follow the worked example\b/i.test(s) || /^hint:\s*look at the key\b/i.test(s)) return;
+          var masked = hidePhraseInText(s, origQ || q) || maskAnswerInSentence(s, origQ || q);
+          masked = String(masked || '').replace(/\s+/g, ' ').trim();
+          if (masked.replace(/[_\s?.!,;:]/g, '').length < 8) return;
+          if (lines.some(function (x) { return answerPhraseNorm(x) === answerPhraseNorm(masked); })) return;
+          lines.push(masked);
+        });
+      });
+    }
+    if (!lines.length && step && step.teach) {
+      var best = bestSharedSentences(step.teach, String(q.prompt || '') + ' ' + String((origQ && origQ.why) || ''), 1)[0];
+      if (best) {
+        var maskedT = hidePhraseInText(best, origQ || q) || maskAnswerInSentence(best, origQ || q);
+        if (String(maskedT || '').replace(/[_\s?.!,;:]/g, '').length >= 8) lines.push(maskedT);
+      }
+    }
+    lines = lines.slice(0, 3);
+    var lastLine = (q.type === 'choice') ? 'Choose the option that fits this reasoning: ?' : (q.type === 'numeric' ? 'Work out the value and finish the last step: ?' : 'Now finish the last step: ?');
+    if (!lines.length || !/\?\s*$/.test(lines[lines.length - 1])) lines.push(lastLine);
+    return lines;
+  }
+  function attachRetryPath(out, origQ, lesson, session, isFinal, sourceKey) {
+    if (!out) return out;
+    if (!out.masteryKey) out.masteryKey = sourceKey;
+    var lastLine = (out.type === 'choice') ? 'Choose the option that fits this reasoning: ?' : (out.type === 'numeric' ? 'Work out the value and finish the last step: ?' : 'Now finish the last step: ?');
+    if (Array.isArray(out.pathSteps) && out.pathSteps.length) {
+      if (!/\?\s*$/.test(out.pathSteps[out.pathSteps.length - 1])) out.pathSteps.push(lastLine);
+      return out;
+    }
+    var stepsForPath = effectiveSteps(lesson, session);
+    var step = isFinal ? (stepsForPath[stepsForPath.length - 1] || null) : stepsForPath[session.stepIndex];
+    var path = retryPathStepsFor(out, origQ, step);
+    if (path && path.length) out.pathSteps = path;
+    return out;
+  }
   function freshRetryQuestion(q, diag, lesson, session, isFinal, sourceKey) {
     if (diag && diag.similar) {
-      try { var sim = normalizeQuestion(diag.similar, q.prompt); sim.masteryKey = sourceKey; return sim; } catch (e) {}
+      try { var sim = normalizeQuestion(diag.similar, q.prompt); return attachRetryPath(sim, q, lesson, session, isFinal, sourceKey); } catch (e) {}
     }
     var stepsForPath = effectiveSteps(lesson, session);
     // Round 37: typed and numeric retries no longer repeat the same question.
@@ -910,7 +1249,7 @@
       var stForPath = isFinal
         ? { title: lesson.title, teach: '', example: stepsForPath.length ? stepsForPath[stepsForPath.length - 1].example : '', question: finalQuestionFor(lesson, session) }
         : stepsForPath[session.stepIndex];
-      if (stForPath && stForPath.example) {
+      if (stForPath && stForPath.example && !/https?:\/\//.test(String(stForPath.example))) {
         try {
           var faded = Teaching.buildFaded(stForPath, stForPath.question || q);
           var fAccept = (faded && Array.isArray(faded.accept) ? faded.accept : []).map(String).filter(function (x) { return x && x !== 'answer' && x.length <= 60; });
@@ -924,7 +1263,7 @@
             }, 'Practice');
             pathQ.masteryKey = sourceKey;
             pathQ.pathSteps = faded.steps.slice(0, 6);
-            return pathQ;
+            return attachRetryPath(pathQ, q, lesson, session, isFinal, sourceKey);
           }
         } catch (e) {}
       }
@@ -941,8 +1280,7 @@
     } else {
       out = normalizeQuestion(Object.assign({}, clone(q), { prompt: tag + ': ' + cleanPromptBase(q.prompt), hard: q.hard === true }), cleanPromptBase(q.prompt));
     }
-    if (out) out.masteryKey = sourceKey;
-    return out || q;
+    return attachRetryPath(out || q, q, lesson, session, isFinal, sourceKey);
   }
 
   function courseBadge(l) {
@@ -959,8 +1297,9 @@
     var example = String((step && step.example) || '').trim();
     var cmp = function (v) { return String(v || '').toLowerCase().replace(/\s+/g, ' ').trim(); };
     var repeatedTeach = teach && reteach.length > 120 && cmp(reteach).indexOf(cmp(teach).slice(0, 60)) >= 0;
-    // Round 37: a re-teach with nearly the same words as the first explanation is not a new explanation.
-    var wordSet = function (v) { var o = {}; cmp(v).split(/[^a-z0-9]+/).filter(function (w) { return w.length > 3; }).forEach(function (w) { o[w] = 1; }); return o; };
+    // Round 37/38: a re-teach with nearly the same words as the first explanation is not a new explanation.
+    var wordSet = function (v) { var o = {}; cmp(v).split(/[^a-z0-9]+/).filter(Boolean).forEach(function (w) { o[w] = 1; }); return o; };
+    var overlap = function (a, b) { var wa = wordSet(a), wb = wordSet(b), ks = Object.keys(wa), hit = 0; ks.forEach(function (k) { if (wb[k]) hit += 1; }); return ks.length ? hit / ks.length : 0; };
     var nearCopy = false;
     if (teach && reteach && reteach.length > 80) {
       var wa = wordSet(teach), wb = wordSet(reteach);
@@ -968,17 +1307,33 @@
       keys.forEach(function (k) { if (wb[k]) hit += 1; });
       nearCopy = keys.length >= 6 && (hit / Math.max(keys.length, Object.keys(wb).length)) >= 0.75;
     }
-    var generic = !reteach || nearCopy || /^(start again with the worked example|read the explanation again|go back to the worked example|go back to the teaching|use the worked example|let us try that a different way)/i.test(reteach) || repeatedTeach;
+    if (!nearCopy && teach && reteach) {
+      var tSent = String(teach).split(/(?<=[.!?])\s+/), rLower = cmp(reteach);
+      for (var si = 0; si < tSent.length; si++) {
+        var ts = cmp(tSent[si]);
+        if (ts.length >= 40 && rLower.indexOf(ts) >= 0) { nearCopy = true; break; }
+      }
+    }
+    var keyWhyRepeats = false;
+    if (teach && q.why && /^key idea:\s*/i.test(reteach)) {
+      var rw = String(q.why).replace(/^key idea:\s*/i, '').replace(/^the correct answer is:\s*[^.]*\.\s*/i, '');
+      keyWhyRepeats = rw.length > 20 && overlap(rw, teach) >= 0.6;
+    }
+    var generic = !reteach || nearCopy || keyWhyRepeats || /^(start again with the worked example|read the explanation again|go back to the worked example|go back to the teaching|use the worked example|let us try that a different way)/i.test(reteach) || repeatedTeach;
     if (!generic) return;
     var parts = [];
     if (q.why) {
       var whyText = String(q.why).trim();
-      // If the reason is just the whole first explanation again, keep only its
-      // first sentence (the answer) so the re-teach is a fresh, short explanation.
-      if (teach && whyText.length > 160 && cmp(whyText).indexOf(cmp(teach).slice(0, 50)) >= 0) {
-        whyText = (whyText.split(/(?<=[.!?])\s+/)[0] || whyText).slice(0, 220);
+      var whyCore = whyText.replace(/^key idea:\s*/i, '').replace(/^the correct answer is:\s*[^.]*\.\s*/i, '');
+      var whyInTeach = whyCore.length > 20 && overlap(whyCore, teach) >= 0.6;
+      if (!whyInTeach) {
+        // If the reason is just the whole first explanation again, keep only its
+        // first sentence (the answer) so the re-teach is a fresh, short explanation.
+        if (teach && whyText.length > 160 && cmp(whyText).indexOf(cmp(teach).slice(0, 50)) >= 0) {
+          whyText = (whyText.split(/(?<=[.!?])\s+/)[0] || whyText).slice(0, 220);
+        }
+        parts.push('Key idea: ' + whyText);
       }
-      parts.push('Key idea: ' + whyText);
     }
     // A second explanation: the same idea in another way (usually an analogy),
     // so the learner does not just read the first explanation again.
@@ -996,7 +1351,12 @@
       var exLines = String(example).split(/\n+/).map(function (x) { return x.trim(); }).filter(Boolean);
       parts.push('Follow the worked example step by step' + (exLines.length > 1 ? ': ' + exLines[0] + ' ...' : '.') );
     } else if (teach) { var first = teach.split(/(?<=[.!?])\s+/)[0] || teach; parts.push('Read this step again: ' + first); }
-    if (q.hint) parts.push('Hint: ' + q.hint);
+    if (q.hint) {
+      var hintText = String(q.hint).trim();
+      var hintCore = hintText.replace(/^(?:Start from|Try this):\s*/i, '');
+      var hintRepeats = teach && Object.keys(wordSet(hintCore)).length >= 5 && overlap(hintCore, teach) >= 0.6;
+      if (!hintRepeats) parts.push('Hint: ' + hintText);
+    }
     q.reteach = (parts.join(' ') || ('Re-read the step "' + ((step && step.title) || fallbackTitle || 'this step') + '" and follow its first line, then try a fresh question.')).slice(0, 3000);
   }
 
@@ -1023,32 +1383,31 @@
     const finalCheck = expanded.finalCheck;
     steps.forEach(function (st) { improveQuestionReteach(st, st.question, '', { subject: l.subject, category: l.category, track: l.track }); });
     improveQuestionReteach(steps[steps.length - 1] || { title: str(l.title, 160) || 'Final step' }, finalCheck, str(l.title, 160) || 'Final step', { subject: l.subject, category: l.category, track: l.track });
-    // Round 37: when several steps share one concept paragraph (course lessons
-    // use one page for all 19 questions), give each later step its own focus
-    // sentence from that question's re-teach or reason. The learner then gets
-    // an explanation aimed at this question, not the same page again.
+    // Round 38: repeated course pages get a step-specific explanation and
+    // example, so the shared concept paragraph is not the whole teaching and
+    // examples are varied inside one lesson.
     var seenTeachKey = {};
     steps.forEach(function (st) {
       if (!st || !st.teach) return;
       var baseKey = teachCoreKey(st.teach);
       if (!baseKey) return;
       if (seenTeachKey[baseKey]) {
-        var q = st.question || {};
-        var focus = String(q.reteach || q.why || '').trim().replace(/^Key idea:\s*/i, '');
-        if (focus && !/^start again with the worked example\b/i.test(focus) && !/^spec point\b/i.test(focus)) {
-          if (String(st.teach).toLowerCase().replace(/\s+/g, ' ').indexOf(focus.toLowerCase().replace(/\s+/g, ' ')) < 0) {
-            st.teach = String(st.teach).trim() + '\n\nThis question focuses on: ' + focus;
-          }
-        }
+        st.teach = stepTeachFor(st.teach, st.question || {}, st);
       } else {
         seenTeachKey[baseKey] = true;
       }
     });
-    // Round 37: every subject fades a worked example that gives away the answer,
-    // and every question without an authored hint gets a hint from the rule.
+    // Round 37/38: every subject fades a worked example that gives away the
+    // answer, varies repeated examples, and gives every question a concept cue.
+    varyRepeatedExamples(steps);
     avoidExampleAnswerRepeats(steps, finalCheck, maths);
+    varyRepeatedExamples(steps);
     steps.forEach(function (st) { autoHintFor(st.question, st.teach); });
     autoHintFor(finalCheck, (steps[steps.length - 1] || {}).teach || l.summary || '');
+    // Re-check re-teach against the final explanation and hint, so a re-teach
+    // never repeats the first explanation word for word.
+    steps.forEach(function (st) { improveQuestionReteach(st, st.question, '', { subject: l.subject, category: l.category, track: l.track }); });
+    improveQuestionReteach(steps[steps.length - 1] || { title: str(l.title, 160) || 'Final step' }, finalCheck, str(l.title, 160) || 'Final step', { subject: l.subject, category: l.category, track: l.track });
     if (maths) {
       for (let mi = Math.max(0, steps.length - 2); mi < steps.length; mi++) {
         steps[mi].hard = true;
@@ -1068,8 +1427,8 @@
       // points from the first ideas in its first steps.
       var extraPoints = [];
       var addPoint = function (raw) {
-        var s = String(raw || '').replace(/^key idea:\s*/i, '').replace(/^spec point\b[^.]*\.\s*/i, '').replace(/^the correct answer is:[^.]*\.\s*/i, '').trim();
-        if (!s || isJunkTeachPoint(s)) return;
+        var s = cleanPointText(raw);
+        if (!s || isJunkTeachPoint(s) || GENERIC_HINT_RE.test(s) || isLetterCountHint(s)) return;
         s = str((s.split(/(?<=[.!?])\s+/)[0] || s), 220);
         if (!s || extraPoints.some(function (x) { return x.toLowerCase() === s.toLowerCase(); })) return;
         extraPoints.push(s);
@@ -1244,13 +1603,22 @@
     }
     // Round 18: every lesson has a teach-back check at the end. Lessons without
     // their own teach-back points use their recap points (or glossary/title).
-    let teachBack = Array.isArray(l.teachBack) ? l.teachBack.filter(function (x) {
+    let teachBack = Array.isArray(l.teachBack) ? l.teachBack.map(function (x) {
+      if (!x) return null;
+      if (typeof x === 'string') return cleanPointText(x);
+      var rawLabel = String(x.label || x[0] || '').trim();
+      var cleaned = cleanPointText(rawLabel);
+      if (!cleaned) return null;
+      if (Array.isArray(x)) { var arr = x.slice(); arr[0] = cleaned; return arr; }
+      var obj = Object.assign({}, x, { label: cleaned });
+      return obj;
+    }).filter(function (x) {
       if (!x) return false;
       var label = typeof x === 'string' ? x : String(x.label || x[0] || '');
       return !!label.trim() && !isJunkTeachPoint(label);
     }).slice(0, 5) : [];
     if (!teachBack.length) {
-      const rp = lesson.recap && Array.isArray(lesson.recap.points) ? lesson.recap.points.filter(function (p) { return p && String(p).trim() && !isJunkTeachPoint(p); }).slice(0, 4) : [];
+      const rp = lesson.recap && Array.isArray(lesson.recap.points) ? lesson.recap.points.map(cleanPointText).filter(function (p) { return p && String(p).trim() && !isJunkTeachPoint(p); }).slice(0, 4) : [];
       if (rp.length) teachBack = rp.map(function (p) { return String(p); });
       else {
         const gl = Array.isArray(lesson.glossary) ? lesson.glossary.slice(0, 3) : [];
@@ -1726,24 +2094,83 @@
     return prev[b.length];
   }
 
+  function learnerAnswerText(q, raw, marked) {
+    if (q && q.type === 'choice') {
+      if (marked && marked.result && marked.result.given != null && String(marked.result.given).trim()) return String(marked.result.given);
+      var rawTrim = String(raw == null ? '' : raw).trim();
+      var hm = /^#(\d+)$/.exec(rawTrim);
+      if (hm && q.options && q.options[Number(hm[1])] != null) return String(q.options[Number(hm[1])]);
+      var idx = Number(rawTrim);
+      if (Number.isInteger(idx) && q.options && q.options[idx] != null) return String(q.options[idx]);
+    }
+    return str(raw, 160).replace(/\s+/g, ' ').trim();
+  }
+  function heuristicDiagnosis(q, raw, marked) {
+    if (!q || q.type === 'written') return null;
+    var expected = String((marked && marked.result && marked.result.expected) || displayAnswer(q) || '').trim();
+    if (!expected) return null;
+    var given = q.type === 'choice' ? learnerAnswerText(q, raw, marked) : str(raw, 200).trim();
+    if (!given) return null;
+    var rule = String(q.why || q.reteach || '').trim();
+    var mk = function (id, label, text) { return { id: id, label: label, diagnosis: text, mini: rule || q.reteach || '' }; };
+    if (q.type === 'numeric' || q.type === 'typed') {
+      var ansNum = q.type === 'numeric' ? Number(q.answer) : parseNumber(expected);
+      var gotNum = parseNumber(given);
+      if (Number.isFinite(ansNum) && Number.isFinite(gotNum) && Math.abs(ansNum - gotNum) > 1e-9) {
+        var tol = Math.max(1e-6, Number(q.tolerance) || 0);
+        if (Math.abs(gotNum + ansNum) <= tol + 1e-9) return mk('sign-slip', 'Sign slip', 'You got the right size but the wrong sign. Check whether the quantity should be positive or negative before you write it.');
+        if (ansNum !== 0) {
+          var ratio = Math.abs(gotNum / ansNum);
+          var powers = [10, 100, 1000, 1000000, 0.1, 0.01, 0.001, 0.000001];
+          for (var pi = 0; pi < powers.length; pi += 1) {
+            if (Math.abs(ratio - powers[pi]) / powers[pi] < 0.03) return mk('unit-slip', 'Unit or conversion slip', 'Your number has the right digits but the wrong scale. Check the unit conversion (for example cm to m, g to kg, or minutes to seconds) before you finish.');
+          }
+          if (Math.abs(gotNum * ansNum - 1) < 0.01) return mk('reversed-rule', 'Reversed the rule', 'Your answer is the reciprocal of the expected value. Check which quantity is divided by which.');
+        }
+      }
+    }
+    if (q.type === 'typed') {
+      var eNorm = answerPhraseNorm(expected), gNorm = answerPhraseNorm(given);
+      if (eNorm !== gNorm) {
+        var stripSign = function (s) { return s.replace(/[−-]/g, ''); };
+        if (stripSign(eNorm) === stripSign(gNorm)) return mk('sign-slip', 'Sign slip', 'You got the right terms but lost or added a minus sign. Check each sign separately.');
+        var flip = function (c) { return c === '<' ? '>' : c === '>' ? '<' : c === '≤' ? '≥' : c === '≥' ? '≤' : c; };
+        if (eNorm.replace(/[<>≤≥]/g, flip) === gNorm) return mk('reversed-rule', 'Reversed the rule', 'You reversed the inequality or comparison sign. Check whether dividing or multiplying by a negative flips it.');
+        var ew = eNorm.split(' ').filter(function (w) { return w.length > 2; });
+        var gw = gNorm.split(' ').filter(function (w) { return w.length > 2; });
+        if (ew.length && gw.length) {
+          var hit = ew.filter(function (w) { return gw.indexOf(w) >= 0; }).length;
+          var overlap = hit / Math.max(ew.length, gw.length);
+          if (overlap >= 0.4 && overlap < 1) return mk('mixed-up-ideas', 'Mixed up two ideas', 'You have a related idea but changed a key word. Check which term matches the exact description.');
+        }
+      }
+    }
+    if (q.type === 'choice') {
+      var eN = answerPhraseNorm(expected), gN = answerPhraseNorm(given);
+      if (eN && gN && eN !== gN) {
+        return mk('mixed-up-ideas', 'Mixed up two ideas', 'You picked an option that belongs to a different idea. Compare the key word in the question with the exact wording of each option.');
+      }
+    }
+    return null;
+  }
   function diagnose(rawQuestion, raw, marked) {
-    if (!Teaching) return null;
-    try { return Teaching.diagnose(normalizeQuestion(rawQuestion), raw, marked); } catch (e) { return null; }
+    var q = normalizeQuestion(rawQuestion);
+    var d = null;
+    if (Teaching) { try { d = Teaching.diagnose(q, raw, marked); } catch (e) { d = null; } }
+    return d || heuristicDiagnosis(q, raw, marked);
   }
   function teachBackCheck(lesson, raw) {
     return Teaching ? Teaching.checkTeachBack(lesson, raw) : { ok: false, summary: 'Teach-back is not available.', pointsHit: [], pointsMissed: [], pointsTotal: 0, pointsNeeded: 1 };
   }
   function wrongReasonFor(q, raw, marked, diag) {
-    if (diag && diag.diagnosis) return String(diag.diagnosis);
-    var why = String((q && q.why) || '').trim();
-    var given = str(raw, 160).replace(/\s+/g, ' ').trim();
     if (q && q.type === 'written') {
-      return 'Your answer did not yet state all the mark-scheme points this question asks for. ' + (why || '');
+      return 'Your answer did not yet state all the mark-scheme points this question asks for.';
     }
+    var given = learnerAnswerText(q, raw, marked);
     var expected = String((marked && marked.result && marked.result.expected) || displayAnswer(q) || '').trim();
-    if (!given) return 'No answer was entered. ' + (why || '');
-    if (expected && normAns(given) === normAns(expected)) return why || '';
-    return 'You answered “' + given + '”. ' + (expected ? 'The answer this step needs is “' + expected + '”. ' : '') + (why || '');
+    if (!given) return 'No answer was entered.';
+    if (expected && normAns(given) === normAns(expected)) return '';
+    return 'You answered “' + given + '”. ' + (expected ? 'The answer this step needs is “' + expected + '”.' : '');
   }
   function submitAnswer(session, lesson, raw, now, aiMark) {
     const t = nowMs(now);
@@ -2119,6 +2546,7 @@
     ensurePastPaper: ensurePastPaper, pastPaperSummary: pastPaperSummary, pastPaperView: pastPaperView, cleanPastPaperRecord: cleanPastPaperRecord,
     createSession: createSession, markAnswer: markAnswer, markSchemeFor: markSchemeFor, submitAnswer: submitAnswer, advance: advance, summary: summary, cleanHistoryRecord: cleanHistoryRecord,
     displayAnswer: displayAnswer, diagnose: diagnose, teachBackCheck: teachBackCheck,
+    exampleShowsAnswer: exampleShowsAnswer, fadeShownAnswer: fadeShownAnswer, hideAnswerInText: hideAnswerInText, answerPhraseNorm: answerPhraseNorm, learnerAnswerText: learnerAnswerText,
     sourceTextHtml: sourceTextHtml, sourceLinkHtml: sourceLinkHtml, keyPointsAsserted: keyPointsAsserted,
     assertedRawClauses: assertedRawClauses, showsDoubt: showsDoubt, teachPointsFor: teachPointsFor
   };

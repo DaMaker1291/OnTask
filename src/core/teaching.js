@@ -162,7 +162,7 @@
       let why = it.why || '';
       if (!why) {
         if (i === items.length - 1 && q && q.why) why = str(q.why, 300);
-        else if (i === 0 && q && q.reteach) why = str(q.reteach, 300);
+        else if (i === 0 && q && q.reteach) why = str((String(q.reteach).split(/(?<=[.!?])\s+/)[0] || q.reteach).replace(/^Key idea:\s*/i, ''), 220);
         else why = whyDefault[Math.min(i, whyDefault.length - 1)];
       }
       return { text: it.text, why: why };
