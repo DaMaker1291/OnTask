@@ -56,7 +56,7 @@
     const scheme = document.getElementById('pp-scheme-band');
     if (scheme) {
       scheme.innerHTML = P.schemeText
-        ? '<pre class="pp-scheme-pre">' + esc(P.schemeText) + '</pre>'
+        ? '<pre class="pp-scheme-pre">' + esc(PastPaperMode.normalisePrivateUse(P.schemeText)) + '</pre>'
         : '<p class="pp-muted">' + (P.analyzeBusy ? 'Reading the mark scheme band…' : 'No mark scheme band for this question yet.') + '</p>';
     }
     const err = document.getElementById('pp-analysis-error');
@@ -280,7 +280,7 @@
           '<h4 class="pp-points-head">Missed (' + missed.length + ')</h4><ul class="pp-point-list">' + missedHtml + '</ul>' +
         '</section>' +
       '</div>' +
-      '<section class="pp-official" aria-label="Real mark scheme"><h3 class="pp-subtitle">Official mark scheme for question ' + esc(r.questionNumber) + '</h3><pre class="pp-scheme-pre">' + esc(r.markSchemeText || '') + '</pre></section>' +
+      '<section class="pp-official" aria-label="Real mark scheme"><h3 class="pp-subtitle">Official mark scheme for question ' + esc(r.questionNumber) + '</h3><pre class="pp-scheme-pre">' + esc(PastPaperMode.normalisePrivateUse(r.markSchemeText || '')) + '</pre></section>' +
       (P.saveError ? '<p class="pp-inline-error" role="alert">' + esc(P.saveError) + '</p>' : '') +
       '<div class="pp-result-actions">' +
         (r.savedAttempt
@@ -313,7 +313,7 @@
         '<input id="pp-qnum" class="input pp-qnum" type="text" value="' + attr(P.qNum) + '" data-input="ppQNum" autocomplete="off" spellcheck="false" placeholder="e.g. 1 or 2(b)">' +
         '<p id="pp-marks" class="pp-marks">' + (P.marksAvailable ? ('Marks available: ' + esc(P.marksRaw && P.marksRaw !== 'from mark scheme' ? P.marksRaw : P.marksAvailable + ' mark' + (P.marksAvailable === 1 ? '' : 's'))) : 'Marks available: not detected yet') + '</p>' +
         '<p id="pp-analysis-error" class="pp-inline-error" role="alert"' + (P.analysisError ? '' : ' hidden') + '>' + esc(P.analysisError) + '</p>' +
-        '<div class="pp-scheme-band-wrap"><h3 class="pp-subtitle">Mark scheme band for this question</h3><div id="pp-scheme-band" class="pp-scheme-band">' + (schemeFound ? '<pre class="pp-scheme-pre">' + esc(P.schemeText) + '</pre>' : '<p class="pp-muted">' + (P.analyzeBusy ? 'Reading the mark scheme band…' : 'No mark scheme band for this question yet.') + '</p>') + '</div></div>' +
+        '<div class="pp-scheme-band-wrap"><h3 class="pp-subtitle">Mark scheme band for this question</h3><div id="pp-scheme-band" class="pp-scheme-band">' + (schemeFound ? '<pre class="pp-scheme-pre">' + esc(PastPaperMode.normalisePrivateUse(P.schemeText)) + '</pre>' : '<p class="pp-muted">' + (P.analyzeBusy ? 'Reading the mark scheme band…' : 'No mark scheme band for this question yet.') + '</p>') + '</div></div>' +
         '<label class="pp-field-label" for="pp-answer">Type your full answer</label>' +
         '<textarea id="pp-answer" class="input pp-answer-box" data-input="ppAnswer" rows="10" placeholder="Write your full answer here. Include working, units and key words.">' + esc(P.answer) + '</textarea>' +
         '<p id="pp-mark-error" class="pp-inline-error" role="alert"' + (P.markError ? '' : ' hidden') + '>' + esc(P.markError) + '</p>' +
@@ -461,8 +461,8 @@
     P.marking = true; P.markError = ''; updateInfoDom();
     try {
       const res = await api.pastPapersMark({
-        questionNumber: String(P.qNum || '').trim(), questionText: P.questionText,
-        markSchemeText: P.schemeText, markSchemeLines: P.schemeLines,
+        questionNumber: String(P.qNum || '').trim(), questionText: PastPaperMode.normalisePrivateUse(P.questionText),
+        markSchemeText: PastPaperMode.normalisePrivateUse(P.schemeText), markSchemeLines: (P.schemeLines || []).map(PastPaperMode.normalisePrivateUse),
         answer: String(P.answer || ''), marksAvailable: P.marksAvailable,
         paperName: P.questionFile, schemeName: P.schemeFile, page: P.page
       });

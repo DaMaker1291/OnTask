@@ -13,6 +13,26 @@
   function pdfBase(name) { return String(name == null ? '' : name).replace(/^.*[\\/]/, '').replace(/\.pdf$/i, ''); }
   function isPdfName(name) { return /\.pdf$/i.test(String(name == null ? '' : name)); }
   function escapeRe(s) { return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+  // Symbol-font private-use codes from exam-board PDFs. Mappings follow the
+  // Adobe Symbol Encoding to Unicode table (unicode.org symbol.txt), plus the
+  // U+F0E0 arrow observed in the real Jan 2020 Core Paper mark scheme PDF.
+  const SYMBOL_PUA = {
+    0xF0A2: '′', 0xF0A3: '≤', 0xF0A4: '⁄', 0xF0A5: '∞',
+    0xF0AB: '↔', 0xF0AC: '←', 0xF0AD: '↑', 0xF0AE: '→', 0xF0AF: '↓',
+    0xF0B0: '°', 0xF0B1: '±', 0xF0B2: '″', 0xF0B3: '≥', 0xF0B4: '×',
+    0xF0B5: '∝', 0xF0B6: '∂', 0xF0B7: '•', 0xF0B8: '÷', 0xF0B9: '≠',
+    0xF0BA: '≡', 0xF0BB: '≈', 0xF0BC: '…',
+    0xF0D6: '√', 0xF0D7: '⋅',
+    0xF0DB: '⇔', 0xF0DC: '⇐', 0xF0DD: '⇑', 0xF0DE: '⇒', 0xF0DF: '⇓',
+    0xF0E0: '→', 0xF0E5: '∑'
+  };
+  const PUA_RE = /[\u{E000}-\u{F8FF}\u{F0000}-\u{FFFFD}\u{100000}-\u{10FFFD}]/gu;
+  function normalisePrivateUse(s) {
+    return String(s == null ? '' : s).replace(PUA_RE, function (ch) {
+      const cp = ch.codePointAt(0);
+      return Object.prototype.hasOwnProperty.call(SYMBOL_PUA, cp) ? SYMBOL_PUA[cp] : '[?]';
+    });
+  }
 
   function isMarkSchemeName(name) {
     const n = pdfBase(name);
@@ -227,7 +247,7 @@
           // A new top-level number in the same main question (e.g. 1 followed by 2 on the same page) is caught above.
           block.push(lines[j]);
         }
-        const questionText = block.join('\n').trim();
+        const questionText = normalisePrivateUse(block.join('\n').trim());
         const mk = marksFromText(questionText);
         return {
           found: true, questionText: questionText, pageIndex: pi,
@@ -292,7 +312,7 @@
       if (isColumnHeaderLine(flat[i].line)) continue;
       collected.push(flat[i].line);
     }
-    const schemeLines = stripTrailingColumnHeader(collected);
+    const schemeLines = stripTrailingColumnHeader(collected).map(normalisePrivateUse);
     const text = schemeLines.join('\n').trim();
     const schemeMarks = countSchemeMarks(schemeLines);
     return { found: true, lines: schemeLines, text: text, pageIndex: flat[start].pageIndex, marksAvailableFromScheme: schemeMarks };
@@ -328,6 +348,6 @@
     extractMarkSchemeFromPages: extractMarkSchemeFromPages, countSchemeMarks: countSchemeMarks, isColumnHeaderLine: isColumnHeaderLine,
     isColumnHeaderGroup: isColumnHeaderGroup,
     hasTextLayer: hasTextLayer, nextQuestionNumber: nextQuestionNumber, pdfBase: pdfBase,
-    examinerLabel: examinerLabel
+    normalisePrivateUse: normalisePrivateUse, examinerLabel: examinerLabel
   };
 });

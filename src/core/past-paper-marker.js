@@ -6,6 +6,7 @@
  * learner answer. Every returned point is checked against the real scheme.
  */
 const Groq = require('./groq-marker');
+const Mode = require('./past-paper-mode');
 
 function str(v, max) { return String(v == null ? '' : v).replace(/\r\n/g, '\n').trim().slice(0, max || 20000); }
 function normCmp(s) {
@@ -18,7 +19,7 @@ function buildStrictExaminerPrompt(input, opts) {
   const x = input && typeof input === 'object' ? input : {};
   const retry = !!(opts && opts.retry);
   const marksAvailable = Number(x.marksAvailable);
-  const schemeLines = Array.isArray(x.markSchemeLines) ? x.markSchemeLines.map(function (l) { return str(l, 500); }).filter(Boolean).join('\n') : str(x.markSchemeText, 12000);
+  const schemeLines = Array.isArray(x.markSchemeLines) ? x.markSchemeLines.map(function (l) { return str(Mode.normalisePrivateUse(l), 500); }).filter(Boolean).join('\n') : str(Mode.normalisePrivateUse(x.markSchemeText), 12000);
   const system = [
     'You are a strict external examiner marking one real past-paper answer.',
     'Award a mark ONLY when the learner answer matches a mark-scheme point. No benefit of the doubt. No marks for restating the question. Use the exact mark-scheme wording. Never invent a mark-scheme point.',
@@ -34,7 +35,7 @@ function buildStrictExaminerPrompt(input, opts) {
     'Marks available on the paper: ' + (Number.isFinite(marksAvailable) && marksAvailable > 0 ? marksAvailable : '(unknown)'),
     '',
     'Question text (extracted from the paper page):',
-    str(x.questionText, 6000) || '(missing)',
+    str(Mode.normalisePrivateUse(x.questionText), 6000) || '(missing)',
     '',
     'Exact mark scheme lines for this question:',
     schemeLines || '(missing)',
@@ -201,8 +202,8 @@ async function markWithGroq(input, opts) {
   if (!cfg.enabled) return fail('off', 'Groq AI marking is off in Settings. Turn on Groq AI and save a key before marking a past paper.');
   if (!cfg.apiKey) return fail('no-key', 'No Groq API key is saved. Add a Groq API key in Settings.');
   const x = input && typeof input === 'object' ? input : {};
-  const questionText = str(x.questionText, 6000);
-  const markSchemeText = str(x.markSchemeText, 12000);
+  const questionText = Mode.normalisePrivateUse(str(x.questionText, 6000));
+  const markSchemeText = Mode.normalisePrivateUse(str(x.markSchemeText, 12000));
   const answer = str(x.answer, 8000);
   const marksAvailable = Number(x.marksAvailable);
   if (!questionText || !markSchemeText) return fail('unclear', 'The question text or mark scheme lines for this question are missing. Nothing was marked.');

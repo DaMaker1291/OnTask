@@ -1,7 +1,7 @@
 'use strict';
 /*
- * Round 43 UI check: the Past papers mark-scheme band draws the reaction arrow
- * and other scheme symbols, not a missing-glyph box.
+ * Round 43/44 UI check: the Past papers mark-scheme band normalises the
+ * Symbol-font private-use arrow U+F0E0 and draws a real arrow, not a box.
  * Run under a virtual display:
  *   .tools/run-with-display.sh node tests/ui/round43-scheme-symbols.js
  */
@@ -12,15 +12,17 @@ const assert = require('assert');
 const { _electron: electron } = require('playwright-core');
 
 const ROOT = path.resolve(__dirname, '..', '..');
+// Use raw U+F0xx private-use codes from exam-board PDFs; the app must normalise them.
 const SYMBOL_TEXT = [
   '1(a) Sulfur burns in oxygen.',
-  'S + O2 → SO2',
+  'S + O2 \uF0E0 SO2',
   '(1) arrow equation',
   'N2 + 3H2 ⇌ 2NH3',
+  'A \uF0DB B (1)',
   '(1) reversible arrow',
-  'Work: 2 × 3 = 6; 6 ÷ 2 = 3',
+  'Work: 2 \uF0B4 3 = 6; 6 \uF0B8 2 = 3',
   'Area = 4 cm², volume = 8 cm³, 2⁻² = 1/4',
-  'H₂O, CO₂ and NH₃; ±0.5 °C; ≈ 25 °C; ≤ 30 °C; ≥ 20 °C; ΔH < 0'
+  'H₂O, CO₂ and NH₃; \uF0B1 0.5 \uF0B0C; \uF0BB 25 \uF0B0C; \uF0A3 30 \uF0B0C; \uF0B3 20 \uF0B0C; ΔH < 0'
 ].join('\n');
 
 function escapePdfText(s) { return String(s).replace(/\\/g, '\\\\').replace(/\(/g, '\\(').replace(/\)/g, '\\)'); }
@@ -109,14 +111,18 @@ function makePdf(lines) {
       }
       return {
         text: pre.textContent,
+        puaLeft: /[\uE000-\uF8FF]/.test(pre.textContent),
+        rawHadPua: symbolText.indexOf('\uF0E0') >= 0,
         fontFamily: style.fontFamily,
         arrow: glyphShape('→'),
         missing: glyphShape('\uE000'),
-        symbolsPresent: ['→', '⇌', '×', '÷', '²', '³', '₂', '₃', '⁻', '±', '°', '≈', '≤', '≥', 'Δ'].every(function (c) { return pre.textContent.indexOf(c) >= 0; })
+        symbolsPresent: ['→', '⇌', '⇔', '×', '÷', '²', '³', '₂', '₃', '⁻', '±', '°', '≈', '≤', '≥', 'Δ'].every(function (c) { return pre.textContent.indexOf(c) >= 0; })
       };
     }, SYMBOL_TEXT);
+    assert.equal(result.rawHadPua, true, 'the UI test supplied U+F0E0');
     assert.equal(result.symbolsPresent, true, 'all test symbols are in the band text: ' + JSON.stringify(result.text));
-    assert.ok(result.text.includes('S + O2 → SO2'), 'the band text keeps the reaction equation: ' + result.text);
+    assert.equal(result.puaLeft, false, 'no private-use character remains in the band text');
+    assert.ok(result.text.includes('S + O2 → SO2'), 'the band text normalises the reaction equation: ' + result.text);
     assert.ok(/Apple Symbols|Arial Unicode MS|Segoe UI Symbol|Cambria Math|DejaVu Sans/.test(result.fontFamily), 'scheme font stack has symbol fallbacks: ' + result.fontFamily);
     assert.ok(result.arrow.dark > 30, 'the arrow draws visible ink: ' + JSON.stringify(result.arrow));
     assert.ok(result.arrow.aspect > 1.15, 'the arrow is wider than tall, not a square missing-glyph box: ' + JSON.stringify(result.arrow));
@@ -124,7 +130,20 @@ function makePdf(lines) {
     assert.notDeepEqual(result.arrow, result.missing, 'the arrow shape differs from a missing-glyph box');
     assert.deepEqual(errors, []);
     await page.screenshot({ path: path.join(ROOT, 'out', 'r43-scheme-arrow.png'), fullPage: false });
-    console.log(JSON.stringify({ ok: true, result: result, errors: errors }, null, 2));
+    const resultPanel = await page.evaluate(function () {
+      const P = window.PastPapersUI.state;
+      P.result = {
+        marksAwarded: 1, marksAvailable: 1, questionNumber: '1(a)',
+        markSchemeText: 'S + O2 \uF0E0 SO2', answer: 'SO2', earned: [], missed: [], why: [],
+        savedAt: new Date().toISOString()
+      };
+      window.renderApp();
+      const pre = document.querySelector('.pp-official .pp-scheme-pre');
+      return { text: pre ? pre.textContent : '', puaLeft: pre ? /[\uE000-\uF8FF]/.test(pre.textContent) : true };
+    });
+    assert.ok(resultPanel.text.includes('S + O2 → SO2'), 'the result panel normalises U+F0E0: ' + JSON.stringify(resultPanel.text));
+    assert.equal(resultPanel.puaLeft, false, 'no private-use character remains in the result panel');
+    console.log(JSON.stringify({ ok: true, result: result, resultPanel: resultPanel, errors: errors }, null, 2));
   } finally {
     await app.close();
   }
