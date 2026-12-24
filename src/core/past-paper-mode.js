@@ -132,6 +132,18 @@
     return String(text == null ? '' : text).replace(/\r\n?/g, '\n')
       .split('\n').map(function (l) { return normSpace(l); }).filter(Boolean);
   }
+  function isColumnHeaderLine(line) {
+    const s = normSpace(line).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    if (!s || s.length > 90) return false;
+    const words = s.split(' ');
+    if (words.length > 10) return false;
+    const has = function (w) { return words.indexOf(w) !== -1; };
+    const question = has('question');
+    const answer = has('answer') || has('answers');
+    const notes = has('note') || has('notes');
+    const marks = has('mark') || has('marks');
+    return question && answer && notes && marks;
+  }
   function normaliseQuestionToken(q) {
     return String(q == null ? '' : q).trim().replace(/\s+/g, '');
   }
@@ -250,6 +262,7 @@
     for (let i = start + 1; i < flat.length; i += 1) {
       const nextLine = i + 1 < flat.length ? flat[i + 1].line : '';
       if (isNextQuestionStart(flat[i].line, nextLine, main)) break;
+      if (isColumnHeaderLine(flat[i].line)) continue;
       schemeLines.push(flat[i].line);
     }
     const text = schemeLines.join('\n').trim();
@@ -284,7 +297,7 @@
     suggestMarkScheme: suggestMarkScheme, pairingStatus: pairingStatus,
     splitLines: splitLines, questionStartRe: questionStartRe, lineQuestionNumber: lineQuestionNumber,
     marksFromText: marksFromText, extractQuestionFromPages: extractQuestionFromPages,
-    extractMarkSchemeFromPages: extractMarkSchemeFromPages, countSchemeMarks: countSchemeMarks,
+    extractMarkSchemeFromPages: extractMarkSchemeFromPages, countSchemeMarks: countSchemeMarks, isColumnHeaderLine: isColumnHeaderLine,
     hasTextLayer: hasTextLayer, nextQuestionNumber: nextQuestionNumber, pdfBase: pdfBase,
     examinerLabel: examinerLabel
   };
