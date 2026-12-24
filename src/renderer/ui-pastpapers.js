@@ -8,7 +8,7 @@
 
 (function () {
   const P = {
-    loaded: false, loading: false, lastFolder: '', pdfs: [], folderError: '',
+    loaded: false, loading: false, lastFolder: '', pdfs: [], folderError: '', folderTruncated: false, folderTotal: 0, folderLimit: 0,
     questionFile: '', schemeFile: '', pairMessage: '', openBusy: false,
     questionDoc: null, schemeDoc: null, questionDocPath: '', schemeDocPath: '',
     docs: {}, pageTexts: {}, page: 1, pageCount: 0, zoom: 1, fitWidth: true,
@@ -28,8 +28,13 @@
     return bytes;
   }
   function basename(p) { return String(p || '').replace(/^.*[\\/]/, '').replace(/\.pdf$/i, ''); }
-  function pdfNames() { return P.pdfs.map(function (f) { return f.name; }); }
-  function findPdf(name) { return P.pdfs.find(function (f) { return f.name === name; }) || null; }
+  function pdfKey(f) { return String(f && (f.rel || f.name) || ''); }
+  function pdfLabel(f) {
+    if (!f) return '';
+    return f.subfolder ? (f.name + ' — ' + f.subfolder) : f.name;
+  }
+  function pdfNames() { return P.pdfs.map(function (f) { return pdfKey(f); }); }
+  function findPdf(key) { return P.pdfs.find(function (f) { return pdfKey(f) === key; }) || null; }
   function setMarkButton() {
     const btn = document.getElementById('pp-mark-btn');
     if (!btn) return;
@@ -75,7 +80,8 @@
           const res = await api.pastPapersListFolder(P.lastFolder);
           P.lastFolder = res.lastFolder || P.lastFolder;
           P.pdfs = res.files || [];
-        } catch (e) { P.folderError = e.message || 'The last folder could not be read. Choose it again.'; P.pdfs = []; }
+          P.folderTruncated = !!res.truncated; P.folderTotal = res.totalFound || P.pdfs.length; P.folderLimit = res.limit || 0;
+        } catch (e) { P.folderError = e.message || 'The last folder could not be read. Choose it again.'; P.pdfs = []; P.folderTruncated = false; }
       }
     } catch (e) { P.folderError = e.message || 'Past papers could not be loaded.'; }
     P.loaded = true; P.loading = false;
@@ -233,10 +239,11 @@
     }
   }
 
-  function selectOptions(names, selected, placeholder) {
+  function selectOptions(keys, selected, placeholder) {
     let html = '<option value="">' + esc(placeholder) + '</option>';
-    names.forEach(function (n) {
-      html += '<option value="' + attr(n) + '"' + (n === selected ? ' selected' : '') + '>' + esc(n) + '</option>';
+    keys.forEach(function (key) {
+      const f = findPdf(key);
+      html += '<option value="' + attr(key) + '"' + (key === selected ? ' selected' : '') + '>' + esc(f ? pdfLabel(f) : key) + '</option>';
     });
     return html;
   }
@@ -258,8 +265,10 @@
         (p.quote ? '<p class="pp-point-quote">You wrote: “' + esc(p.quote) + '”</p>' : '<p class="pp-point-quote">No matching words in your answer.</p>') +
         (why ? '<p class="pp-point-why">' + esc(why) + '</p>' : '') + '</li>';
     }).join('') : '<li class="pp-point is-none">No mark-scheme points were missed.</li>';
+    const examiner = PastPaperMode.examinerLabel(r);
     return '<section class="card pp-result" aria-labelledby="pp-result-title">' +
       '<div class="pp-result-head"><div><p class="eyebrow">' + (r.savedAttempt ? 'Saved attempt' : 'Strict examiner result') + '</p>' +
+      (examiner ? '<p class="pp-examiner-label">' + esc(examiner) + '</p>' : '') +
       '<h2 class="section-title" id="pp-result-title">' + esc(r.marksAwarded) + ' / ' + esc(r.marksAvailable) + ' marks</h2>' +
       '<p class="pp-muted">Question ' + esc(r.questionNumber) + (r.paperName ? ' · ' + esc(basename(r.paperName)) : '') + (r.schemeName ? ' · mark scheme: ' + esc(basename(r.schemeName)) : '') + (r.savedAt ? ' · saved ' + esc(String(r.savedAt).replace('T', ' ').slice(0, 16)) : '') + '</p></div>' +
       '<span class="badge ' + (r.marksAwarded === r.marksAvailable ? 'is-done' : 'is-warn') + '">' + (r.marksAwarded === r.marksAvailable ? 'Full marks' : 'Marks lost') + '</span></div>' +
@@ -335,10 +344,10 @@
       '<div class="pp-folder-actions"><button type="button" class="btn btn-secondary" data-action="ppChooseFolder">' + icon('file', 17) + (P.lastFolder ? 'Change folder' : 'Choose folder') + '</button>' +
       (P.lastFolder ? '<button type="button" class="btn btn-secondary" data-action="ppRefreshFolder">Refresh list</button>' : '') + '</div></div>' +
       (P.folderError ? '<p class="pp-inline-error" role="alert">' + esc(P.folderError) + '</p>' : '') +
-      '<p class="pp-muted">OnTask reads PDFs from this folder when you open them. It does not copy or change your papers. ' + (P.lastFolder ? esc(P.pdfs.length + ' PDF' + (P.pdfs.length === 1 ? '' : 's') + ' found.') : '') + '</p></section>';
+      '<p class="pp-muted">OnTask reads PDFs from this folder and its subfolders when you open them. It does not copy or change your papers. ' + (P.lastFolder ? esc(P.folderTruncated ? ('Showing the first ' + P.pdfs.length + ' PDFs found. This folder has more PDFs; choose a narrower folder to see the rest.') : (P.pdfs.length + ' PDF' + (P.pdfs.length === 1 ? '' : 's') + ' found.')) : '') + '</p></section>';
     if (!P.lastFolder) return '<div class="page past-papers-page">' + head + folderBar + '</div>';
     if (!P.pdfs.length) {
-      return '<div class="page past-papers-page">' + head + folderBar + '<section class="card"><p class="pp-empty">No PDF files were found in this folder. Choose another folder that contains your past papers and mark schemes.</p></section></div>';
+      return '<div class="page past-papers-page">' + head + folderBar + '<section class="card"><p class="pp-empty">No PDF files were found in this folder or its subfolders. Choose another folder that contains your past papers and mark schemes.</p></section></div>';
     }
     const names = pdfNames();
     const info = pairInfo();
@@ -364,6 +373,7 @@
       if (!res || res.canceled) return;
       P.lastFolder = res.lastFolder || '';
       P.pdfs = res.files || [];
+      P.folderTruncated = !!res.truncated; P.folderTotal = res.totalFound || P.pdfs.length; P.folderLimit = res.limit || 0;
       P.questionFile = ''; P.schemeFile = ''; P.pairMessage = ''; P.result = null; P.reviewing = false;
       P.questionDoc = null; P.schemeDoc = null; P.docs = {}; P.pageTexts = {}; P.page = 1; P.pageCount = 0;
       P.answer = ''; P.questionText = ''; P.schemeText = ''; P.schemeLines = []; P.marksAvailable = null; P.marksRaw = '';
@@ -377,6 +387,7 @@
     try {
       const res = await api.pastPapersListFolder(P.lastFolder);
       P.pdfs = res.files || [];
+      P.folderTruncated = !!res.truncated; P.folderTotal = res.totalFound || P.pdfs.length; P.folderLimit = res.limit || 0;
       if (P.questionFile && !findPdf(P.questionFile)) { P.questionFile = ''; P.schemeFile = ''; P.questionDoc = null; P.schemeDoc = null; P.result = null; }
       if (P.schemeFile && !findPdf(P.schemeFile)) { P.schemeFile = ''; P.schemeDoc = null; P.result = null; }
       P.attempts = ((await api.pastPapersGetState()) || {}).attempts || P.attempts;
@@ -462,7 +473,7 @@
       }
       const m = res.mark;
       const record = {
-        paperName: basename(P.questionFile), schemeName: basename(P.schemeFile), page: P.page,
+        paperName: P.questionFile, schemeName: P.schemeFile, page: P.page,
         questionNumber: String(P.qNum || '').trim(), questionText: P.questionText,
         markSchemeText: P.schemeText, answer: String(P.answer || ''),
         marksAwarded: m.marksAwarded, marksAvailable: m.marksAvailable,
@@ -489,6 +500,7 @@
 
   window.PastPapersUI.actions = {
     async ppChooseFolder() { await chooseFolder(); },
+    // Folder picker accepts a parent folder; recursive scan shows nested PDFs with subfolder labels.
     async ppRefreshFolder() { await refreshFolder(); },
     async ppOpenPaper() { await openPaper(); },
     ppPrevPage() { changePage(P.page - 1); },

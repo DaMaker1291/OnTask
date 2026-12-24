@@ -50,22 +50,63 @@
     score += Math.min(0.2, sharedPrefix * 0.05);
     return score;
   }
+  function paperNumber(name) {
+    const raw = pdfBase(name);
+    let m = raw.match(/\bpaper[\s._-]*(\d{1,2})(?![0-9])/i);
+    if (m) return String(Number(m[1]));
+    m = raw.match(/(?:^|[^a-z0-9])(?:qp|q\.p\.|ms|m\.s\.|question[\s._-]*paper|mark[\s._-]*scheme)[\s._-]*(\d{1,2})(?=[^0-9]|$)/i);
+    if (m) return String(Number(m[1]));
+    return '';
+  }
+  function paperSeries(name) {
+    const pn = paperNumber(name);
+    return tokens(normalisePairKey(name)).filter(function (t) {
+      if (t === 'paper') return false;
+      if (pn && String(Number(t)) === pn) return false;
+      return true;
+    }).join(' ');
+  }
   function suggestMarkScheme(questionName, pdfNames) {
     const list = Array.isArray(pdfNames) ? pdfNames.filter(isPdfName) : [];
     const q = String(questionName == null ? '' : questionName);
     if (!q) return null;
-    let best = null;
+    const qKey = q.replace(/\\/g, '/').toLowerCase();
+    const qBase = normalisePairKey(q);
+    const qPaper = paperNumber(q);
+    const qSeries = paperSeries(q);
+    const seen = {};
+    let candidates = [];
     list.forEach(function (name) {
-      if (name === q) return;
+      const key = String(name).replace(/\\/g, '/').toLowerCase();
+      if (key === qKey || seen[key]) return;
+      seen[key] = true;
       if (isQuestionPaperName(name) && !isMarkSchemeName(name)) return;
-      let score = similarity(q, name);
       const ms = isMarkSchemeName(name);
-      if (ms) score += 0.5;
-      if (score <= 0) return;
-      if (!best || score > best.score) best = { name: name, score: score };
+      const score = similarity(q, name);
+      if (!ms && score < 0.75) return;
+      const base = normalisePairKey(name);
+      const paper = paperNumber(name);
+      const series = paperSeries(name);
+      candidates.push({
+        name: name, ms: ms, score: score, paper: paper,
+        baseExact: !!qBase && base === qBase,
+        sameSeriesPaper: !!(qPaper && paper && qPaper === paper && qSeries && series && qSeries === series)
+      });
     });
-    if (!best) return null;
-    if (!isMarkSchemeName(best.name) && best.score < 0.75) return null;
+    if (!candidates.length) return null;
+    // Prefer real mark-scheme files over a loose non-scheme fallback.
+    if (candidates.some(function (c) { return c.ms; })) candidates = candidates.filter(function (c) { return c.ms; });
+    // A same-number scheme exists: never suggest a different paper number.
+    const hasSameNumber = candidates.some(function (c) { return qPaper && c.paper === qPaper; });
+    if (hasSameNumber) candidates = candidates.filter(function (c) { return !c.paper || c.paper === qPaper; });
+    candidates.sort(function (a, b) {
+      if (a.baseExact !== b.baseExact) return a.baseExact ? -1 : 1;
+      if (a.sameSeriesPaper !== b.sameSeriesPaper) return a.sameSeriesPaper ? -1 : 1;
+      if (a.score !== b.score) return b.score - a.score;
+      return String(a.name).localeCompare(String(b.name));
+    });
+    const best = candidates[0];
+    if (!best.ms && best.score < 0.75) return null;
     return best.name;
   }
   function pairingStatus(questionName, schemeName, pdfNames) {
@@ -170,40 +211,50 @@
     });
     return total > 0 ? total : null;
   }
+  function isNextQuestionStart(line, nextLine, main) {
+    const qn = lineQuestionNumber(line);
+    if (!qn) return false;
+    const n = Number(qn.number), m = Number(main);
+    // Only the next question number can stop the band. A standalone mark such
+    // as "5" inside question 1 is not the next question (2).
+    if (!Number.isFinite(n) || !Number.isFinite(m) || n !== m + 1) return false;
+    if (qn.part) return true;
+    const rest = String(line || '').replace(/^(?:Question\s+)?\d{1,2}\s*[.):]?\s*/i, '').trim();
+    if (rest) return true;
+    // A bare "2" on its own line can also be a mark (or page number). If the
+    // next line is a later part such as "(b)" or "1(b)", the band continues.
+    const nx = String(nextLine || '').trim();
+    const pm = nx.match(/^(?:\(\s*([a-z])\s*\)|(\d{1,2})\s*\(\s*([a-z])\s*\))/i);
+    if (pm) {
+      const letter = String(pm[1] || pm[3] || '').toLowerCase();
+      const partNum = pm[2] || '';
+      if (letter && (letter !== 'a' || (partNum && partNum !== String(m + 1)))) return false;
+    }
+    return true;
+  }
   function extractMarkSchemeFromPages(pages, qNum) {
     const list = Array.isArray(pages) ? pages : [pages];
     const startRe = questionStartRe(qNum);
     const main = baseQuestionNumber(qNum);
-    const part = partOfQuestion(qNum);
     if (!startRe) return { found: false, errorState: 'no-question', message: 'Type a question number first so OnTask can find the mark scheme band.' };
-    for (let pi = 0; pi < list.length; pi += 1) {
-      let lines = splitLines(list[pi]);
-      for (let li = 0; li < lines.length; li += 1) {
-        if (!startRe.test(lines[li])) continue;
-        const block = [lines[li]];
-        let cp = pi, cj = li + 1;
-        while (true) {
-          if (cj >= lines.length) {
-            if (cp + 1 >= list.length) break;
-            cp += 1; lines = splitLines(list[cp]); cj = 0;
-            if (!lines.length) continue;
-          }
-          const line = lines[cj];
-          const qn = lineQuestionNumber(line);
-          if (qn) {
-            if (qn.number !== main) break;
-            if (part && qn.part && qn.part !== part) break;
-            if (part && !qn.part && qn.number === main && /^\(/.test(line)) break;
-          }
-          block.push(line); cj += 1;
-        }
-        const schemeLines = block.slice(0);
-        const text = schemeLines.join('\n').trim();
-        const schemeMarks = countSchemeMarks(schemeLines);
-        return { found: true, lines: schemeLines, text: text, pageIndex: pi, marksAvailableFromScheme: schemeMarks };
-      }
+    const flat = [];
+    list.forEach(function (pageText, pi) {
+      splitLines(pageText).forEach(function (line) { flat.push({ line: line, pageIndex: pi }); });
+    });
+    let start = -1;
+    for (let i = 0; i < flat.length; i += 1) {
+      if (startRe.test(flat[i].line)) { start = i; break; }
     }
-    return { found: false, errorState: 'scheme-not-found', message: 'The mark scheme band for question ' + normaliseQuestionToken(qNum) + ' was not found in the mark scheme PDF. Nothing will be marked.' };
+    if (start < 0) return { found: false, errorState: 'scheme-not-found', message: 'The mark scheme band for question ' + normaliseQuestionToken(qNum) + ' was not found in the mark scheme PDF. Nothing will be marked.' };
+    const schemeLines = [flat[start].line];
+    for (let i = start + 1; i < flat.length; i += 1) {
+      const nextLine = i + 1 < flat.length ? flat[i + 1].line : '';
+      if (isNextQuestionStart(flat[i].line, nextLine, main)) break;
+      schemeLines.push(flat[i].line);
+    }
+    const text = schemeLines.join('\n').trim();
+    const schemeMarks = countSchemeMarks(schemeLines);
+    return { found: true, lines: schemeLines, text: text, pageIndex: flat[start].pageIndex, marksAvailableFromScheme: schemeMarks };
   }
   function hasTextLayer(pages) {
     const list = Array.isArray(pages) ? pages : [pages];
@@ -216,13 +267,25 @@
     if (m[3]) return m[1] + '(' + String.fromCharCode(m[3].toLowerCase().charCodeAt(0) + 1) + ')';
     return String(Number(m[1]) + 1);
   }
+  function examinerLabel(result) {
+    const r = result && typeof result === 'object' ? result : {};
+    const model = str(r.model || r.aiModel || '', 120);
+    if (!model) return '';
+    const kind = [r.source, r.provider, r.markedBy, r.marker, r.engine, r.grader, r.method]
+      .map(function (v) { return String(v == null ? '' : v); }).join(' ').toLowerCase();
+    if (/\b(?:rules?|built[\s_-]*in|builtin|local|offline|fallback)\b/.test(kind)) return '';
+    if (/\b(?:built[\s_-]*in|builtin|rules?)\b/i.test(model)) return '';
+    return 'Marked by Groq AI · ' + model;
+  }
 
   return {
     isPdfName: isPdfName, isMarkSchemeName: isMarkSchemeName, isQuestionPaperName: isQuestionPaperName,
-    normalisePairKey: normalisePairKey, similarity: similarity, suggestMarkScheme: suggestMarkScheme, pairingStatus: pairingStatus,
+    normalisePairKey: normalisePairKey, similarity: similarity, paperNumber: paperNumber, paperSeries: paperSeries,
+    suggestMarkScheme: suggestMarkScheme, pairingStatus: pairingStatus,
     splitLines: splitLines, questionStartRe: questionStartRe, lineQuestionNumber: lineQuestionNumber,
     marksFromText: marksFromText, extractQuestionFromPages: extractQuestionFromPages,
     extractMarkSchemeFromPages: extractMarkSchemeFromPages, countSchemeMarks: countSchemeMarks,
-    hasTextLayer: hasTextLayer, nextQuestionNumber: nextQuestionNumber, pdfBase: pdfBase
+    hasTextLayer: hasTextLayer, nextQuestionNumber: nextQuestionNumber, pdfBase: pdfBase,
+    examinerLabel: examinerLabel
   };
 });

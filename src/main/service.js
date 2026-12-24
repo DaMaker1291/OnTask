@@ -19,6 +19,7 @@ const PastPaperStore = require('../core/past-paper-store');
 const PROTECTED_BUNDLE_IDS = Engine.helpers.PROTECTED_BUNDLE_IDS;
 const PROTECTED_NAMES = Engine.helpers.PROTECTED_NAMES;
 const clone = Engine.helpers.clone;
+const PAST_PAPER_LIST_LIMIT = 500;
 
 class OnTaskService {
   constructor(opts) {
@@ -1112,41 +1113,74 @@ class OnTaskService {
     let stat;
     try { stat = fs.statSync(dir); } catch (e) { throw new Error('That folder could not be read. Check the folder and try again.'); }
     if (!stat.isDirectory()) throw new Error('That is not a folder.');
-    let entries;
-    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { throw new Error('That folder could not be read. Check your permissions and try again.'); }
-    return entries.filter((x) => x.isFile() && PastPaperMode.isPdfName(x.name)).map((x) => {
-      let st = null;
-      try { st = fs.statSync(path.join(dir, x.name)); } catch (e) { st = null; }
-      return { name: x.name, path: path.join(dir, x.name), size: st ? st.size : 0, mtimeMs: st ? st.mtimeMs : 0 };
-    }).sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
+    const root = path.resolve(dir);
+    try { fs.readdirSync(root, { withFileTypes: true }); } catch (e) { throw new Error('That folder could not be read. Check your permissions and try again.'); }
+    const found = [];
+    let totalFound = 0;
+    let truncated = false;
+    const stack = [{ abs: root, rel: '' }];
+    while (stack.length) {
+      const cur = stack.pop();
+      let entries;
+      try { entries = fs.readdirSync(cur.abs, { withFileTypes: true }); } catch (e) { continue; }
+      const dirs = [];
+      entries.forEach((x) => {
+        const rel = cur.rel ? cur.rel + '/' + x.name : x.name;
+        if (x.isDirectory()) {
+          dirs.push({ abs: path.join(cur.abs, x.name), rel: rel });
+          return;
+        }
+        if (!x.isFile() || !PastPaperMode.isPdfName(x.name)) return;
+        totalFound += 1;
+        if (found.length >= PAST_PAPER_LIST_LIMIT) { truncated = true; return; }
+        let st = null;
+        try { st = fs.statSync(path.join(cur.abs, x.name)); } catch (e) { st = null; }
+        found.push({
+          name: x.name, rel: rel, subfolder: cur.rel,
+          path: path.join(cur.abs, x.name), size: st ? st.size : 0, mtimeMs: st ? st.mtimeMs : 0
+        });
+      });
+      dirs.sort((a, b) => a.rel.toLowerCase().localeCompare(b.rel.toLowerCase(), undefined, { numeric: true, sensitivity: 'base' }));
+      for (let i = dirs.length - 1; i >= 0; i -= 1) stack.push(dirs[i]);
+    }
+    found.sort((a, b) => a.rel.toLowerCase().localeCompare(b.rel.toLowerCase(), undefined, { numeric: true, sensitivity: 'base' }));
+    return { files: found, totalFound: totalFound, truncated: truncated, limit: PAST_PAPER_LIST_LIMIT };
   }
   pastPapersSetFolder(folder) {
     const raw = String(folder == null ? '' : folder).trim();
     if (!raw) throw new Error('Choose a past papers folder first.');
     const dir = path.resolve(raw);
-    const files = this._pastPaperFiles(dir);
+    const scan = this._pastPaperFiles(dir);
     PastPaperStore.saveMode(this.dataDir, { lastFolder: dir });
-    return { lastFolder: dir, files: files };
+    return { lastFolder: dir, files: scan.files, totalFound: scan.totalFound, truncated: scan.truncated, limit: scan.limit };
   }
   pastPapersListFolder(folder) {
     const dir = folder ? path.resolve(String(folder)) : PastPaperStore.loadMode(this.dataDir).lastFolder;
-    if (!dir) return { lastFolder: '', files: [] };
-    return { lastFolder: dir, files: this._pastPaperFiles(dir) };
+    if (!dir) return { lastFolder: '', files: [], totalFound: 0, truncated: false, limit: PAST_PAPER_LIST_LIMIT };
+    const scan = this._pastPaperFiles(dir);
+    return { lastFolder: dir, files: scan.files, totalFound: scan.totalFound, truncated: scan.truncated, limit: scan.limit };
   }
   pastPapersReadPdf(filePath) {
     const last = PastPaperStore.loadMode(this.dataDir).lastFolder;
     if (!last) throw new Error('Choose a past papers folder first.');
     const dir = path.resolve(last);
     const p = path.resolve(String(filePath == null ? '' : filePath));
-    if (path.dirname(p) !== dir) throw new Error('That PDF is not in the chosen past papers folder.');
     if (!PastPaperMode.isPdfName(p)) throw new Error('Choose a PDF file.');
+    let realDir;
+    try { realDir = fs.realpathSync(dir); } catch (e) { throw new Error('That folder could not be read. Choose the past papers folder again.'); }
+    let realP;
+    try { realP = fs.realpathSync(p); } catch (e) { throw new Error('That PDF could not be read. Nothing was marked.'); }
+    const rel = path.relative(realDir, realP);
+    if (!rel || rel === '..' || rel.indexOf('..' + path.sep) === 0 || path.isAbsolute(rel)) {
+      throw new Error('That PDF is not in the chosen past papers folder.');
+    }
     let stat;
-    try { stat = fs.statSync(p); } catch (e) { throw new Error('That PDF could not be read. Nothing was marked.'); }
+    try { stat = fs.statSync(realP); } catch (e) { throw new Error('That PDF could not be read. Nothing was marked.'); }
     if (!stat.isFile()) throw new Error('That PDF could not be read. Nothing was marked.');
     if (stat.size > 150 * 1024 * 1024) throw new Error('That PDF is too large to open (over 150 MB). Nothing was marked.');
     let buf;
-    try { buf = fs.readFileSync(p); } catch (e) { throw new Error('That PDF could not be read. Nothing was marked.'); }
-    return { name: path.basename(p), size: stat.size, base64: buf.toString('base64') };
+    try { buf = fs.readFileSync(realP); } catch (e) { throw new Error('That PDF could not be read. Nothing was marked.'); }
+    return { name: path.basename(p), rel: rel.split(path.sep).join('/'), size: stat.size, base64: buf.toString('base64') };
   }
   pastPapersSuggestMatch(questionName, pdfNames) {
     return { suggestion: PastPaperMode.suggestMarkScheme(questionName, Array.isArray(pdfNames) ? pdfNames : []) };
