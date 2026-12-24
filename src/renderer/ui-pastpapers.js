@@ -58,7 +58,7 @@
   }
   function resetParts() {
     P.parts = []; P.partMode = false; P.activePart = 0; P.markingPart = -1; P.resultPart = -1;
-    P.analysisKey = ''; P.pageHighlightLabel = '';
+    P.analysisKey = ''; P.pageHighlightLabel = ''; P.renderedMode = '';
   }
   function clearPaperSelection() {
     P.questionFile = ''; P.schemeFile = ''; P.pairMessage = ''; P.result = null; P.reviewing = false;
@@ -144,18 +144,42 @@
     P.docs[key] = doc;
     return doc;
   }
+  function pageFontName(page, fontName) {
+    try {
+      if (page && page.commonObjs && typeof page.commonObjs.get === 'function') {
+        const f = page.commonObjs.get(fontName);
+        return (f && f.name) || '';
+      }
+    } catch (e) {}
+    return '';
+  }
   async function getPageText(docKey, doc, pageNum) {
     const key = docKey + '|' + pageNum;
     if (Object.prototype.hasOwnProperty.call(P.pageTexts, key)) return P.pageTexts[key];
     const page = await doc.getPage(pageNum);
     const tc = await page.getTextContent();
+    const items = tc.items || [];
+    const puaRe = /[\uE000-\uF8FF\u{F0000}-\u{FFFFD}\u{100000}-\u{10FFFD}]/u;
+    const hasPua = items.some(function (it) { return it && typeof it.str === 'string' && puaRe.test(it.str); });
+    if (hasPua) {
+      // Resolve font names so Wingdings, Symbol and Euclid private-use codes get
+      // the right glyph: the same code can mean different symbols per font.
+      try { await page.getOperatorList(); } catch (e) {}
+    }
+    const fontNames = {};
     let out = '';
     let lastY = null;
-    (tc.items || []).forEach(function (it) {
+    items.forEach(function (it) {
       if (!it || typeof it.str !== 'string') return;
       const y = it.transform && it.transform.length >= 6 ? it.transform[5] : null;
       if (lastY !== null && y !== null && Math.abs(y - lastY) > 2.2) out += '\n';
-      out += it.str;
+      let text = it.str;
+      if (hasPua) {
+        const fn = it.fontName || '';
+        if (!Object.prototype.hasOwnProperty.call(fontNames, fn)) fontNames[fn] = pageFontName(page, fn);
+        text = PastPaperMode.normalisePrivateUse(text, fontNames[fn]);
+      }
+      out += text;
       if (it.hasEOL) out += '\n';
       lastY = y;
     });
@@ -189,8 +213,12 @@
     if (!qNum) { resetParts(); P.analysisError = 'Type a question number, for example 1 or 2(b).'; updateInfoDom(); return; }
     const key = P.questionFile + '|' + P.schemeFile + '|' + P.page + '|' + qNum;
     const prevByLabel = {};
-    if (P.analysisKey === key) (P.parts || []).forEach(function (p) { prevByLabel[p.questionNumber] = p; });
-    else resetParts();
+    let prevActiveLabel = '';
+    if (P.analysisKey === key) {
+      (P.parts || []).forEach(function (p) { prevByLabel[p.questionNumber] = p; });
+      const curPart = P.parts[P.activePart];
+      if (curPart) prevActiveLabel = curPart.label || curPart.questionNumber || '';
+    } else resetParts();
     P.analyzeBusy = true;
     updateInfoDom();
     try {
@@ -248,7 +276,12 @@
       P.analysisKey = key;
       P.parts = built;
       P.partMode = built.length > 1 || built.some(function (p) { return /\(\s*[a-z]\s*\)/i.test(p.label || ''); });
-      P.activePart = P.partMode ? Math.max(0, built.findIndex(function (p) { return !p.skipped; })) : 0;
+      let activeIndex = P.partMode ? Math.max(0, built.findIndex(function (p) { return !p.skipped; })) : 0;
+      if (P.partMode && prevActiveLabel) {
+        const kept = built.findIndex(function (p) { return (p.label || p.questionNumber) === prevActiveLabel; });
+        if (kept >= 0) activeIndex = kept;
+      }
+      P.activePart = activeIndex;
       if (P.partMode) {
         syncActivePart();
         P.analysisError = '';
@@ -316,7 +349,6 @@
       if (token !== P.renderToken) return;
       P.pageHighlightLabel = highlightedLabel;
       setPageStatus('');
-      scheduleAnalyze();
     } catch (e) {
       if (token === P.renderToken) {
         if (e && e.name === 'RenderingCancelledException') return;
@@ -351,6 +383,30 @@
     });
     return rows;
   }
+  function rowLabelList(rows, main) {
+    const labels = [];
+    let letter = '';
+    let started = false;
+    const mainStr = String(main || '');
+    const startRe = PastPaperMode.questionStartRe(mainStr);
+    rows.forEach(function (row) {
+      if (!started) {
+        if (startRe && startRe.test(row.text)) started = true;
+        labels.push('');
+        return;
+      }
+      const qn = PastPaperMode.lineQuestionNumber(row.text);
+      if (qn && String(qn.number) !== mainStr) { started = false; labels.push(''); return; }
+      const info = PastPaperMode.partFromLine(row.text, mainStr, letter);
+      if (info && String(info.base) === mainStr) {
+        if (info.letter) letter = info.letter;
+        labels.push(info.label);
+      } else {
+        labels.push('');
+      }
+    });
+    return labels;
+  }
   async function highlightQuestionPart(page, viewport, ctx) {
     if (!P.partMode || !P.parts.length) return '';
     const part = P.parts[P.activePart];
@@ -358,18 +414,18 @@
     const tc = await page.getTextContent();
     const rows = buildTextRows(tc);
     if (!rows.length) return '';
-    const startRe = PastPaperMode.questionStartRe(part.label);
-    let start = startRe ? rows.findIndex(function (r) { return startRe.test(r.text); }) : -1;
-    if (start < 0) return '';
     const info = PastPaperMode.parseQuestionLabel(part.label);
-    let end = rows.length - 1;
+    const base = info ? info.base : String(part.label || '').replace(/^(\d+).*$/, '$1');
+    const labels = rowLabelList(rows, base);
+    const start = labels.indexOf(part.label);
+    if (start < 0) return '';
+    let end = start;
     for (let i = start + 1; i < rows.length; i += 1) {
-      const t = rows[i].text;
-      const m = t.match(/^\s*(?:Question\s+)?(\d{1,2})\s*(?:\(\s*([a-z])\s*\))?\s*(?:\(\s*(i{1,3}|iv|v|vi{1,3}|ix|x)\s*\))?(?=\s|$|[):])/i);
-      if (!m) continue;
-      const label = m[1] + (m[2] ? '(' + m[2].toLowerCase() + ')' : '') + (m[3] ? '(' + m[3].toLowerCase() + ')' : '');
-      if (info && m[1] !== info.base) { end = i - 1; break; }
-      if (info && m[1] === info.base && (m[2] || m[3]) && label !== part.label) { end = i - 1; break; }
+      if (PastPaperMode.isTotalLine(rows[i].text)) break;
+      if (labels[i] && !PastPaperMode.isPartDescendant(labels[i], part.label)) break;
+      const qn = PastPaperMode.lineQuestionNumber(rows[i].text);
+      if (qn && String(qn.number) !== String(base)) break;
+      end = i;
     }
     if (end < start) end = start;
     function toViewport(x, y) {
@@ -420,14 +476,22 @@
     rows.forEach(function (row) {
       row.text = row.items.sort(function (a, b) { return a.x - b.x; }).map(function (it) { return it.str; }).join(' ').replace(/\s+/g, ' ').trim();
     });
-    const startRe = PastPaperMode.questionStartRe(qNum);
-    let row = startRe ? rows.find(function (r) { return startRe.test(r.text); }) : null;
+    const info = PastPaperMode.parseQuestionLabel(qNum);
+    const baseMatch = String(qNum || '').trim().match(/^(\d{1,2})/);
+    const baseNum = info ? info.base : (baseMatch ? baseMatch[1] : '');
+    let row = null;
+    if (info) {
+      const labels = rowLabelList(rows, info.base);
+      const idx = labels.indexOf(info.label);
+      if (idx >= 0) row = rows[idx];
+    }
     if (!row) {
-      const base = String(qNum || '').trim().match(/^(\d{1,2})/);
-      if (base) {
-        const baseRe = new RegExp('^(?:Question\\s+)?' + base[1] + '(?![0-9A-Za-z])', 'i');
-        row = rows.find(function (r) { return baseRe.test(r.text); });
-      }
+      const startRe = PastPaperMode.questionStartRe(qNum);
+      row = startRe ? rows.find(function (r) { return startRe.test(r.text); }) : null;
+    }
+    if (!row && baseNum) {
+      const baseRe = new RegExp('^(?:Question\\s+)?' + baseNum + '(?![0-9A-Za-z])', 'i');
+      row = rows.find(function (r) { return baseRe.test(r.text); });
     }
     if (!row) return null;
     const a = toViewport(row.minX, row.minY);
@@ -625,6 +689,21 @@
       '<p class="pp-muted pp-scheme-hidden-note">' + (result ? 'Scheme shown only for this marked part.' : 'Mark scheme appears after you mark this part.') + '</p>' +
     '</article>';
   }
+  function updateActivePartDom() {
+    const active = P.parts[P.activePart] || null;
+    const cards = document.querySelectorAll('.pp-part-card');
+    for (let i = 0; i < cards.length; i += 1) {
+      const on = i === P.activePart;
+      cards[i].classList.toggle('is-active', on);
+      const btn = cards[i].querySelector('[data-action="ppSelectPart"]');
+      if (btn) btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+    const note = document.querySelector('.pp-active-part-note');
+    if (note) {
+      if (active && active.skipped) note.textContent = (active.label || '') + ' is skipped because it needs a drawing.';
+      else note.textContent = 'Highlighted on the page: ' + (active ? (active.label || '') : '');
+    }
+  }
   function workHtml() {
     P.renderedMode = P.partMode ? 'parts' : 'single';
     const info = pairInfo();
@@ -806,6 +885,7 @@
       P.pageCount = qDoc.numPages; P.page = 1;
       P.openBusy = false;
       try { renderApp(); } catch (e) {}
+      scheduleAnalyze();
     } catch (err) {
       P.questionDoc = null; P.schemeDoc = null; P.openBusy = false;
       const msg = (err && err.message) || 'The PDF could not be opened.';
@@ -823,6 +903,7 @@
     P.page = n; P.markError = ''; P.analysisError = '';
     P.questionText = ''; P.marksAvailable = null; P.marksRaw = ''; P.schemeText = ''; P.schemeLines = [];
     try { renderApp(); } catch (e) {}
+    scheduleAnalyze();
   }
   function changeQuestionFile(el) {
     P.questionFile = el.value || '';
@@ -924,29 +1005,44 @@
     if (!part.questionText) { part.markError = 'The question text could not be read from this page. Nothing was marked.'; try { renderApp(); } catch (e) {} return; }
     if (!part.schemeText) { part.markError = 'No mark scheme lines were found for this part. Nothing was marked.'; try { renderApp(); } catch (e) {} return; }
     if (!part.marksAvailable) { part.markError = 'The marks for this part could not be read. Nothing was marked.'; try { renderApp(); } catch (e) {} return; }
+    const partLabel = String(part.label || part.questionNumber || '').trim();
+    const partQuestionText = part.questionText;
+    const partSchemeText = part.schemeText;
+    const partSchemeLines = (part.schemeLines || []).slice();
+    const partSchemePage = part.schemePage || 0;
+    const partSchemePageCount = part.schemePageCount || 0;
+    const partMarksAvailable = part.marksAvailable;
+    const partAnswer = String(part.answer || '');
     P.saveError = ''; part.markError = '';
     P.marking = true; P.markingPart = index; P.activePart = index;
     syncActivePart();
     try { renderApp(); } catch (e) {}
+    function livePart() {
+      const found = P.parts.find(function (p) { return String(p.label || p.questionNumber || '').trim() === partLabel; });
+      return found || P.parts[index] || part;
+    }
     try {
       const res = await api.pastPapersMark({
-        questionNumber: String(part.questionNumber || '').trim(), questionText: PastPaperMode.normalisePrivateUse(part.questionText),
-        markSchemeText: PastPaperMode.normalisePrivateUse(part.schemeText), markSchemeLines: (part.schemeLines || []).map(PastPaperMode.normalisePrivateUse),
-        answer: String(part.answer || ''), marksAvailable: part.marksAvailable,
+        questionNumber: partLabel, questionText: PastPaperMode.normalisePrivateUse(partQuestionText),
+        markSchemeText: PastPaperMode.normalisePrivateUse(partSchemeText), markSchemeLines: partSchemeLines.map(PastPaperMode.normalisePrivateUse),
+        answer: partAnswer, marksAvailable: partMarksAvailable,
         paperName: P.questionFile, schemeName: P.schemeFile, page: P.page
       });
       P.marking = false; P.markingPart = -1;
+      // The part list can be rebuilt while the mark request is in flight. Always
+      // attach the result to the part object that is in P.parts now.
+      let live = livePart();
       if (!res || !res.ok) {
-        part.markError = (res && (res.message || res.error)) || 'Groq did not return a mark. No marks were shown.';
+        live.markError = (res && (res.message || res.error)) || 'Groq did not return a mark. No marks were shown.';
         try { renderApp(); } catch (e) {}
         return;
       }
       const m = res.mark;
       const record = {
         paperName: P.questionFile, schemeName: P.schemeFile, page: P.page,
-        schemePage: part.schemePage || 1, schemePageCount: part.schemePageCount || (P.schemeDoc && P.schemeDoc.numPages) || 1,
-        questionNumber: String(part.questionNumber || '').trim(), questionText: part.questionText,
-        markSchemeText: part.schemeText, answer: String(part.answer || ''),
+        schemePage: partSchemePage || 1, schemePageCount: partSchemePageCount || (P.schemeDoc && P.schemeDoc.numPages) || 1,
+        questionNumber: partLabel, questionText: partQuestionText,
+        markSchemeText: partSchemeText, answer: partAnswer,
         marksAwarded: m.marksAwarded, marksAvailable: m.marksAvailable,
         earned: m.earned, missed: m.missed, why: m.why, model: res.model || ''
       };
@@ -958,10 +1054,15 @@
       } catch (saveErr) {
         P.saveError = 'Marked, but this attempt could not be saved offline: ' + ((saveErr && saveErr.message) || 'unknown error') + '.';
       }
+      live = livePart();
       const result = Object.assign({}, record, m, saved ? { id: saved.id, savedAt: saved.savedAt } : { savedAt: new Date().toISOString() });
-      part.result = result;
+      live.result = result;
+      live.answer = partAnswer;
+      live.markError = '';
+      const liveIndex = P.parts.indexOf(live);
+      P.activePart = liveIndex >= 0 ? liveIndex : index;
       P.result = result;
-      P.resultPart = index;
+      P.resultPart = P.activePart;
       P.schemeViewPage = Math.max(1, Number(record.schemePage) || 1);
       P.schemeViewPageCount = Math.max(1, Number(record.schemePageCount) || 1);
       P.resultSchemeDoc = P.schemeDoc; P.resultSchemeDocPath = record.schemeName;
@@ -969,7 +1070,7 @@
       try { renderApp(); } catch (e) {}
     } catch (err) {
       P.marking = false; P.markingPart = -1;
-      part.markError = (err && err.message) || 'Groq could not be reached. No marks were shown.';
+      livePart().markError = (err && err.message) || 'Groq could not be reached. No marks were shown.';
       try { renderApp(); } catch (e) {}
     }
   }
@@ -991,9 +1092,13 @@
     ppSelectPart(btn) {
       const index = Number(btn && btn.dataset ? btn.dataset.partIndex : -1);
       if (!P.partMode || !P.parts[index]) return;
-      P.activePart = index;
-      syncActivePart();
-      try { renderApp(); } catch (e) {}
+      if (P.activePart !== index) {
+        P.activePart = index;
+        syncActivePart();
+      }
+      // Update the card and note in place so the scroll position and page stay put.
+      updateActivePartDom();
+      try { renderCurrentPage(); } catch (e) {}
     },
     ppViewPartResult(btn) {
       const index = Number(btn && btn.dataset ? btn.dataset.partIndex : -1);

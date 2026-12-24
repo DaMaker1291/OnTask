@@ -13,24 +13,84 @@
   function pdfBase(name) { return String(name == null ? '' : name).replace(/^.*[\\/]/, '').replace(/\.pdf$/i, ''); }
   function isPdfName(name) { return /\.pdf$/i.test(String(name == null ? '' : name)); }
   function escapeRe(s) { return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
-  // Symbol-font private-use codes from exam-board PDFs. Mappings follow the
-  // Adobe Symbol Encoding to Unicode table (unicode.org symbol.txt), plus the
-  // U+F0E0 arrow observed in the real Jan 2020 Core Paper mark scheme PDF.
+  // Symbol-font private-use codes from exam-board PDFs. 0xF020-0xF0F5 follow
+  // the Adobe Symbol Encoding to Unicode table (unicode.org symbol.txt).
+  // Edexcel papers also use Wingdings, Wingdings2, Wingdings3 and EuclidExtra,
+  // which reuse some of the same private-use codes for different glyphs. The
+  // font-specific sets below resolve those conflicts; DEFAULT_PUA covers codes
+  // from extracted text when the font name is not available.
   const SYMBOL_PUA = {
-    0xF0A2: '′', 0xF0A3: '≤', 0xF0A4: '⁄', 0xF0A5: '∞',
+    0xF020: ' ', 0xF021: '!', 0xF022: '∀', 0xF023: '#', 0xF024: '∃',
+    0xF025: '%', 0xF026: '&', 0xF027: '∋', 0xF028: '(', 0xF029: ')',
+    0xF02A: '∗', 0xF02B: '+', 0xF02C: ',', 0xF02D: '−', 0xF02E: '.',
+    0xF02F: '/', 0xF030: '0', 0xF031: '1', 0xF032: '2', 0xF033: '3',
+    0xF034: '4', 0xF035: '5', 0xF036: '6', 0xF037: '7', 0xF038: '8',
+    0xF039: '9', 0xF03A: ':', 0xF03B: ';', 0xF03C: '<', 0xF03D: '=',
+    0xF03E: '>', 0xF03F: '?', 0xF040: '≅', 0xF041: 'Α', 0xF042: 'Β',
+    0xF043: 'Χ', 0xF044: 'Δ', 0xF045: 'Ε', 0xF046: 'Φ', 0xF047: 'Γ',
+    0xF048: 'Η', 0xF049: 'Ι', 0xF04A: 'ϑ', 0xF04B: 'Κ', 0xF04C: 'Λ',
+    0xF04D: 'Μ', 0xF04E: 'Ν', 0xF04F: 'Ο', 0xF050: 'Π', 0xF051: 'Θ',
+    0xF052: 'Ρ', 0xF053: 'Σ', 0xF054: 'Τ', 0xF055: 'Υ', 0xF056: 'ς',
+    0xF057: 'Ω', 0xF058: 'Ξ', 0xF059: 'Ψ', 0xF05A: 'Ζ', 0xF05B: '[',
+    0xF05C: '∴', 0xF05D: ']', 0xF05E: '⊥', 0xF05F: '_', 0xF061: 'α',
+    0xF062: 'β', 0xF063: 'χ', 0xF064: 'δ', 0xF065: 'ε', 0xF066: 'φ',
+    0xF067: 'γ', 0xF068: 'η', 0xF069: 'ι', 0xF06A: 'ϕ', 0xF06B: 'κ',
+    0xF06C: 'λ', 0xF06D: 'µ', 0xF06E: 'ν', 0xF06F: 'ο', 0xF070: 'π',
+    0xF071: 'θ', 0xF072: 'ρ', 0xF073: 'σ', 0xF074: 'τ', 0xF075: 'υ',
+    0xF076: 'ϖ', 0xF077: 'ω', 0xF078: 'ξ', 0xF079: 'ψ', 0xF07A: 'ζ',
+    0xF07B: '{', 0xF07C: '|', 0xF07D: '}', 0xF07E: '∼', 0xF0A0: '€',
+    0xF0A1: 'ϒ', 0xF0A2: '′', 0xF0A3: '≤', 0xF0A4: '⁄', 0xF0A5: '∞',
+    0xF0A6: 'ƒ', 0xF0A7: '♣', 0xF0A8: '♦', 0xF0A9: '♥', 0xF0AA: '♠',
     0xF0AB: '↔', 0xF0AC: '←', 0xF0AD: '↑', 0xF0AE: '→', 0xF0AF: '↓',
     0xF0B0: '°', 0xF0B1: '±', 0xF0B2: '″', 0xF0B3: '≥', 0xF0B4: '×',
     0xF0B5: '∝', 0xF0B6: '∂', 0xF0B7: '•', 0xF0B8: '÷', 0xF0B9: '≠',
-    0xF0BA: '≡', 0xF0BB: '≈', 0xF0BC: '…',
-    0xF0D6: '√', 0xF0D7: '⋅',
-    0xF0DB: '⇔', 0xF0DC: '⇐', 0xF0DD: '⇑', 0xF0DE: '⇒', 0xF0DF: '⇓',
-    0xF0E0: '→', 0xF0E5: '∑'
+    0xF0BA: '≡', 0xF0BB: '≈', 0xF0BC: '…', 0xF0BF: '↵', 0xF0C0: 'ℵ',
+    0xF0C1: 'ℑ', 0xF0C2: 'ℜ', 0xF0C3: '℘', 0xF0C4: '⊗', 0xF0C5: '⊕',
+    0xF0C6: '∅', 0xF0C7: '∩', 0xF0C8: '∪', 0xF0C9: '⊃', 0xF0CA: '⊇',
+    0xF0CB: '⊄', 0xF0CC: '⊂', 0xF0CD: '⊆', 0xF0CE: '∈', 0xF0CF: '∉',
+    0xF0D0: '∠', 0xF0D1: '∇', 0xF0D5: '∏', 0xF0D6: '√', 0xF0D7: '⋅',
+    0xF0D8: '¬', 0xF0D9: '∧', 0xF0DA: '∨', 0xF0DB: '⇔', 0xF0DC: '⇐',
+    0xF0DD: '⇑', 0xF0DE: '⇒', 0xF0DF: '⇓', 0xF0E0: '◊', 0xF0E1: '〈',
+    0xF0E5: '∑', 0xF0E6: '⎛', 0xF0E7: '⎜', 0xF0E8: '⎝', 0xF0E9: '⎡',
+    0xF0EA: '⎢', 0xF0EB: '⎣', 0xF0EC: '⎧', 0xF0ED: '⎨', 0xF0EE: '⎩',
+    0xF0EF: '⎪', 0xF0F1: '〉', 0xF0F2: '∫', 0xF0F3: '⌠', 0xF0F4: '⎮',
+    0xF0F5: '⌡', 0xF0F6: '⎞', 0xF0F7: '⎟', 0xF0F8: '⎠', 0xF0F9: '⎤',
+    0xF0FA: '⎥', 0xF0FB: '⎦', 0xF0FC: '⎫', 0xF0FD: '⎬', 0xF0FE: '⎭'
   };
+  const DEFAULT_PUA = Object.assign({}, SYMBOL_PUA, {
+    0xF022: '→', 0xF044: 'Δ', 0xF050: '✓', 0xF072: 'Δ', 0xF083: '⇌',
+    0xF084: '≤', 0xF085: '≥', 0xF097: '•', 0xF098: '○', 0xF09F: '•', 0xF0A2: '′',
+    0xF0E0: '→', 0xF0EE: '✸', 0xF0FC: '✓',
+    0xF8E5: '‾', 0xF8E6: '│', 0xF8E7: '—', 0xF8E8: '®', 0xF8E9: '©', 0xF8EA: '™',
+    0xF8EB: '⎛', 0xF8EC: '⎜', 0xF8ED: '⎝', 0xF8EE: '⎡', 0xF8EF: '⎢', 0xF8F0: '⎣',
+    0xF8F1: '⎧', 0xF8F2: '⎨', 0xF8F3: '⎩', 0xF8F4: '⎪', 0xF8F5: '⎮', 0xF8F6: '⎞',
+    0xF8F7: '⎟', 0xF8F8: '⎠', 0xF8F9: '⎤', 0xF8FA: '⎥', 0xF8FB: '⎦', 0xF8FC: '⎫',
+    0xF8FD: '⎬', 0xF8FE: '⎭'
+  });
+  const WINGDINGS_PUA = { 0xF09F: '•', 0xF0E0: '→', 0xF0FC: '✓' };
+  const WINGDINGS2_PUA = { 0xF050: '✓', 0xF097: '•', 0xF098: '○', 0xF0A2: '■', 0xF0EE: '✸' };
+  const WINGDINGS3_PUA = { 0xF022: '→', 0xF072: 'Δ' };
+  const EUCLID_PUA = Object.assign({}, SYMBOL_PUA, {
+    0xF061: '↦', 0xF06F: '°', 0xF083: '⇌', 0xF084: '≤', 0xF085: '≥',
+    0xF097: '•', 0xF09F: '•', 0xF0E0: '→', 0xF0FC: '✓'
+  });
+  function fontPuaSet(fontName) {
+    const n = String(fontName == null ? '' : fontName).toLowerCase();
+    if (/wingdings\s*2|wingdings2/.test(n)) return WINGDINGS2_PUA;
+    if (/wingdings\s*3|wingdings3/.test(n)) return WINGDINGS3_PUA;
+    if (/wingdings/.test(n)) return WINGDINGS_PUA;
+    if (/euclid|mt-extra/.test(n)) return EUCLID_PUA;
+    if (/symbol/.test(n)) return SYMBOL_PUA;
+    return null;
+  }
   const PUA_RE = /[\u{E000}-\u{F8FF}\u{F0000}-\u{FFFFD}\u{100000}-\u{10FFFD}]/gu;
-  function normalisePrivateUse(s) {
+  function normalisePrivateUse(s, fontName) {
+    const fontMap = fontPuaSet(fontName);
     return String(s == null ? '' : s).replace(PUA_RE, function (ch) {
       const cp = ch.codePointAt(0);
-      return Object.prototype.hasOwnProperty.call(SYMBOL_PUA, cp) ? SYMBOL_PUA[cp] : '[?]';
+      if (fontMap && Object.prototype.hasOwnProperty.call(fontMap, cp)) return fontMap[cp];
+      if (Object.prototype.hasOwnProperty.call(DEFAULT_PUA, cp)) return DEFAULT_PUA[cp];
+      return '[?]';
     });
   }
 
@@ -215,6 +275,7 @@
   // ----- Round 46: real question parts and drawing-only questions -----
   const DRAWING_SKIP_REASON = 'Needs a drawing, so it is skipped.';
   const ROMAN = ['i', 'ii', 'iii', 'iv', 'v', 'vi', 'vii', 'viii', 'ix', 'x'];
+  const ROMAN_RE = /^(?:i{1,3}|iv|v|vi{1,3}|ix|x)$/i;
   function romanNext(token) {
     const i = ROMAN.indexOf(String(token || '').toLowerCase());
     return i >= 0 && i + 1 < ROMAN.length ? ROMAN[i + 1] : '';
@@ -223,12 +284,52 @@
     return String(value == null ? '' : value).toLowerCase()
       .replace(/^\s*question\s*/i, '').replace(/\s+/g, '');
   }
+  function isRomanToken(tok) { return ROMAN_RE.test(String(tok || '')); }
+  function buildPartInfo(base, letter, roman) {
+    const b = String(base || '');
+    if (!b) return null;
+    const l = String(letter || '').toLowerCase();
+    const r = String(roman || '').toLowerCase();
+    if (l && !/^[a-z]$/.test(l)) return null;
+    if (r && !isRomanToken(r)) return null;
+    return { base: b, letter: l, roman: r, label: b + (l ? '(' + l + ')' : '') + (r ? '(' + r + ')' : '') };
+  }
+  function readLabelTokens(text) {
+    let rest = String(text || '');
+    const tokens = [];
+    while (tokens.length < 2) {
+      const m = rest.match(/^\(\s*([a-z]{1,4})\s*\)/i);
+      if (!m) break;
+      const tok = m[1].toLowerCase();
+      // Reject ordinary words in brackets such as "(from)".
+      if (!(tok.length === 1 || isRomanToken(tok))) break;
+      tokens.push(tok);
+      rest = rest.slice(m[0].length).replace(/^\s+/, '');
+    }
+    return { tokens: tokens, rest: rest };
+  }
+  function tokensToPartInfo(base, tokens, currentLetter) {
+    if (!tokens.length) return buildPartInfo(base, '', '');
+    const first = tokens[0], second = tokens[1] || '';
+    if (second) {
+      if (first.length === 1 && isRomanToken(second)) return buildPartInfo(base, first, second);
+      return null;
+    }
+    // A single (i), (v) or (x) is a roman numeral, never a letter part. Inside
+    // a letter part it continues that part, for example 1(a) then (i).
+    if (isRomanToken(first)) return buildPartInfo(base, currentLetter || '', first);
+    if (first.length === 1) return buildPartInfo(base, first, '');
+    return null;
+  }
   function partInfo(value) {
     const s = normPartLabel(value);
-    const m = s.match(/^(\d{1,2})(?:\(([a-z])\))?(?:\((i{1,3}|iv|v|vi{1,3}|ix|x)\))?$/i);
+    if (!s) return null;
+    const m = s.match(/^(\d{1,2})(.*)$/);
     if (!m) return null;
-    const base = m[1], letter = (m[2] || '').toLowerCase(), roman = (m[3] || '').toLowerCase();
-    return { base: base, letter: letter, roman: roman, label: base + (letter ? '(' + letter + ')' : '') + (roman ? '(' + roman + ')' : '') };
+    const parsed = readLabelTokens(m[2]);
+    if (parsed.rest) return null;
+    if (!parsed.tokens.length) return buildPartInfo(m[1], '', '');
+    return tokensToPartInfo(m[1], parsed.tokens, '');
   }
   function samePart(a, b) {
     const pa = partInfo(a), pb = partInfo(b);
@@ -243,23 +344,19 @@
   }
   function partFromLine(line, fallbackBase, currentLetter) {
     const raw = normSpace(line);
-    let m = raw.match(/^(?:Question\s+)?(\d{1,2})\s*(?:\(\s*([a-z])\s*\))?\s*(?:\(\s*(i{1,3}|iv|v|vi{1,3}|ix|x)\s*\))?(?=\s|$|[):]|\.(?=\s|$))/i);
+    if (!raw) return null;
+    const m = raw.match(/^(?:Question\s+)?(\d{1,2})(?=\s|\(|$|[.):])/i);
     if (m) {
-      const base = m[1], letter = (m[2] || '').toLowerCase(), roman = (m[3] || '').toLowerCase();
-      return { base: base, letter: letter, roman: roman, label: base + (letter ? '(' + letter + ')' : '') + (roman ? '(' + roman + ')' : '') };
+      let rest = raw.slice(m[0].length).replace(/^\s+/, '').replace(/^[.)]\s*/, '');
+      if (rest.charAt(0) !== '(') return null;
+      const parsed = readLabelTokens(rest);
+      if (!parsed.tokens.length) return null;
+      return tokensToPartInfo(m[1], parsed.tokens, '');
     }
-    if (!fallbackBase) return null;
-    m = raw.match(/^\(\s*([a-z])\s*\)\s*(?:\(\s*(i{1,3}|iv|v|vi{1,3}|ix|x)\s*\))?(?=\s|$|[):]|\.(?=\s|$))/i);
-    if (m) {
-      const letter = m[1].toLowerCase(), roman = (m[2] || '').toLowerCase();
-      return { base: String(fallbackBase), letter: letter, roman: roman, label: String(fallbackBase) + '(' + letter + ')' + (roman ? '(' + roman + ')' : '') };
-    }
-    m = raw.match(/^\(\s*(i{1,3}|iv|v|vi{1,3}|ix|x)\s*\)(?=\s|$|[):]|\.(?=\s|$))/i);
-    if (m && currentLetter) {
-      const roman = m[1].toLowerCase();
-      return { base: String(fallbackBase), letter: currentLetter, roman: roman, label: String(fallbackBase) + '(' + currentLetter + ')(' + roman + ')' };
-    }
-    return null;
+    if (!fallbackBase || raw.charAt(0) !== '(') return null;
+    const parsed = readLabelTokens(raw);
+    if (!parsed.tokens.length) return null;
+    return tokensToPartInfo(String(fallbackBase), parsed.tokens, currentLetter || '');
   }
   // Detect only tasks that need marks made on paper: a graph, diagram, apparatus,
   // circuit or grid. A written question that merely mentions a graph stays in.
@@ -274,8 +371,14 @@
     if (/\b(?:shade|colour|color)\s+the\s+(?:diagram|graph|circuit|figure|shape)\b/.test(s)) return true;
     return false;
   }
+  function isTotalLine(line) {
+    let s = normSpace(line);
+    if (!s) return false;
+    s = s.replace(/^[(\[]\s*/, '').replace(/\s*[)\]]\s*$/, '').replace(/\.\s*$/, '').trim();
+    return /^total(?:\s+(?:for|of)\s+(?:(?:this|the)\s+)?(?:question|paper|section)(?:\s+\d+)?)?\s*(?:=|:|-)?\s*\d{1,2}\s*(?:marks?)?$/i.test(s);
+  }
   function marksForPartLines(lines) {
-    const list = Array.isArray(lines) ? lines : [];
+    const list = (Array.isArray(lines) ? lines : []).filter(function (l) { return !isTotalLine(l); });
     const first = String(list[0] || '');
     const firstMarks = marksFromText(first);
     if (firstMarks.marksAvailable) return firstMarks;
@@ -289,6 +392,8 @@
     let current = null;
     let currentLetter = '';
     (block || []).forEach(function (entry) {
+      // A whole-question total line is never part of a part's text or marks.
+      if (isTotalLine(entry.line)) { current = null; return; }
       const info = partFromLine(entry.line, main, currentLetter);
       if (info && info.letter) currentLetter = info.letter;
       const isPart = !!(info && info.base === main && (info.letter || info.roman));
@@ -308,11 +413,10 @@
     // A printed parent heading such as 1(a) with no marks and only child parts
     // (i), (ii) is a heading, not an answer part. Do not invent an answer box.
     const leafParts = parts.filter(function (p) {
-      const pi = partInfo(p.label);
       const text = p.lines.map(function (x) { return x.line; }).join('\n');
       const mk = marksForPartLines(p.lines.map(function (x) { return x.line; }));
       const hasChild = parts.some(function (q) { return q !== p && isPartDescendant(q.label, p.label) && !isPartDescendant(p.label, q.label); });
-      return !hasChild || mk.marksAvailable || needsDrawing(text) || text.length > 260;
+      return !hasChild || mk.marksAvailable || needsDrawing(text);
     });
     let chosen = leafParts.length ? leafParts : parts;
     if (requested && (requested.letter || requested.roman)) {
@@ -342,8 +446,10 @@
   }
   function extractQuestionPartsFromPages(pages, qNum) {
     const list = Array.isArray(pages) ? pages : [pages];
-    const startRe = questionStartRe(qNum);
     const main = baseQuestionNumber(qNum);
+    // A typed label such as 1(a)(ii) still starts at the question 1 line: the
+    // paper may print only tail labels (a), (i), (ii) on separate lines.
+    const startRe = questionStartRe(main || qNum);
     if (!startRe) return { found: false, errorState: 'no-question', message: 'Type a question number first, for example 1 or 2(b).' };
     for (let pi = 0; pi < list.length; pi += 1) {
       const lines = splitLines(list[pi]);
@@ -419,6 +525,7 @@
   function countSchemeMarks(lines) {
     let total = 0;
     (lines || []).forEach(function (line) {
+      if (isTotalLine(line)) return;
       // Only clear per-point mark tokens at the end of a line: ";1", "(1)", "[1]", or "1 mark".
       const m = line.match(/(?:;\s*(\d{1,2})|\(\s*(\d{1,2})\s*\)|\[\s*(\d{1,2})\s*\]|\b(\d{1,2})\s*marks?)\s*$/i);
       if (m) {
@@ -447,7 +554,48 @@
       const partNum = pm[2] || '';
       if (letter && (letter !== 'a' || (partNum && partNum !== String(m + 1)))) return false;
     }
-    return true;
+    // A bare number on its own line inside a scheme (for example "2" as a mark)
+    // is not a question heading. Real next questions print 2 with a part or text.
+    return false;
+  }
+  function schemeNodesFromFlat(flat) {
+    const nodes = [];
+    let base = '';
+    let letter = '';
+    for (let i = 0; i < flat.length; i += 1) {
+      const info = partFromLine(flat[i].line, base, letter);
+      if (!info) continue;
+      if (info.base !== base) {
+        base = info.base;
+        letter = info.letter || '';
+      } else if (info.letter) {
+        letter = info.letter;
+      }
+      if (!info.letter && !info.roman) continue;
+      nodes.push({ info: info, start: i, pageIndex: flat[i].pageIndex });
+    }
+    return nodes;
+  }
+  function schemeBandForPart(flat, nodes, requested) {
+    const sameBase = nodes.filter(function (n) { return n.info.base === requested.base; });
+    if (!sameBase.length) return null;
+    let chosen = sameBase.filter(function (n) { return n.info.label === requested.label; });
+    if (!chosen.length) {
+      // A letter part such as 1(c) may be printed only as child bands (i), (ii).
+      chosen = sameBase.filter(function (n) {
+        return n.info.label !== requested.label && isPartDescendant(n.info.label, requested.label);
+      });
+    }
+    if (!chosen.length) return null;
+    const firstNode = chosen[0];
+    const lastIndex = nodes.indexOf(chosen[chosen.length - 1]);
+    let end = flat.length;
+    for (let k = lastIndex + 1; k < nodes.length; k += 1) {
+      const nxt = nodes[k];
+      if (nxt.info.base !== requested.base) { end = nxt.start; break; }
+      if (!isPartDescendant(nxt.info.label, requested.label)) { end = nxt.start; break; }
+    }
+    return { start: firstNode.start, end: end, pageIndex: firstNode.pageIndex };
   }
   function extractMarkSchemeFromPages(pages, qNum) {
     const list = Array.isArray(pages) ? pages : [pages];
@@ -460,30 +608,36 @@
     list.forEach(function (pageText, pi) {
       splitLines(pageText).forEach(function (line) { flat.push({ line: line, pageIndex: pi }); });
     });
+    if (specific) {
+      // Scheme bands are a nested tree. Real Edexcel papers print the full label
+      // once, then only the tail: "1 (a) (i)...", then "(ii)...", then "(b)...".
+      const nodes = schemeNodesFromFlat(flat);
+      const band = schemeBandForPart(flat, nodes, requested);
+      if (!band) return { found: false, errorState: 'scheme-not-found', message: 'The mark scheme band for question ' + normaliseQuestionToken(qNum) + ' was not found in the mark scheme PDF. Nothing will be marked.' };
+      const collected = [];
+      for (let i = band.start; i < band.end; i += 1) {
+        const lineText = flat[i].line;
+        if (isColumnHeaderLine(lineText)) continue;
+        // A whole-question total is never part of a part's band or marks.
+        if (isTotalLine(lineText)) continue;
+        collected.push(lineText);
+      }
+      const schemeLines = stripTrailingColumnHeader(collected).map(normalisePrivateUse);
+      const text = schemeLines.join('\n').trim();
+      const schemeMarks = countSchemeMarks(schemeLines);
+      return { found: true, lines: schemeLines, text: text, pageIndex: band.pageIndex, marksAvailableFromScheme: schemeMarks, requestedPart: requested.label };
+    }
     let start = -1;
     for (let i = 0; i < flat.length; i += 1) {
       if (startRe.test(flat[i].line)) { start = i; break; }
     }
     if (start < 0) return { found: false, errorState: 'scheme-not-found', message: 'The mark scheme band for question ' + normaliseQuestionToken(qNum) + ' was not found in the mark scheme PDF. Nothing will be marked.' };
     const collected = [flat[start].line];
-    let letter = requested ? requested.letter : '';
     for (let i = start + 1; i < flat.length; i += 1) {
       const lineText = flat[i].line;
       const nextLine = i + 1 < flat.length ? flat[i + 1].line : '';
       if (isNextQuestionStart(lineText, nextLine, main)) break;
-      if (specific) {
-        // Stop when the scheme reaches a sibling or later part of the same question.
-        const info = partFromLine(lineText, main, letter);
-        if (info && info.letter) letter = info.letter;
-        const isExplicitPart = /^\s*(?:Question\s+)?\d{1,2}\s*\(/i.test(lineText) || /^\s*\(\s*[a-z]\s*\)/i.test(lineText) || /^\s*\(\s*(?:i{1,3}|iv|v|vi{1,3}|ix|x)\s*\)/i.test(lineText);
-        if (info && isExplicitPart && info.letter && !isPartDescendant(info.label, requested.label)) break;
-        if (info && isExplicitPart && info.roman && !isPartDescendant(info.label, requested.label)) break;
-        // A bare new roman item without letters is also a sibling.
-        if (!info && /^\s*\(\s*(?:i{1,3}|iv|v|vi{1,3}|ix|x)\s*\)/i.test(lineText) && requested.roman) break;
-      }
       if (isColumnHeaderLine(lineText)) continue;
-      // A whole-question total is not part of the last part's band.
-      if (specific && /^\s*Total\s+(?:for\s+(?:this\s+)?question\s+)?\d+\s*$/i.test(lineText)) continue;
       collected.push(lineText);
     }
     const schemeLines = stripTrailingColumnHeader(collected).map(normalisePrivateUse);
@@ -808,6 +962,7 @@
     marksFromText: marksFromText, extractQuestionFromPages: extractQuestionFromPages,
     extractQuestionPartsFromPages: extractQuestionPartsFromPages, splitQuestionBlock: splitQuestionBlock,
     parseQuestionLabel: partInfo, partInfo: partInfo, samePart: samePart, isPartDescendant: isPartDescendant,
+    partFromLine: partFromLine, isTotalLine: isTotalLine,
     needsDrawing: needsDrawing, DRAWING_SKIP_REASON: DRAWING_SKIP_REASON,
     extractMarkSchemeFromPages: extractMarkSchemeFromPages, countSchemeMarks: countSchemeMarks, isColumnHeaderLine: isColumnHeaderLine,
     isColumnHeaderGroup: isColumnHeaderGroup,

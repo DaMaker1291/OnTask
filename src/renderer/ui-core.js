@@ -1148,12 +1148,23 @@ function renderApp() {
   else if (UI.view === 'settings') content = settingsView();
   else if (UI.view === 'summary') content = summaryView();
   else content = todayView();
+  const prevWrap = document.querySelector('.main-wrap');
+  const prevWrapScroll = prevWrap ? prevWrap.scrollTop : 0;
+  const prevMain = document.getElementById('main');
+  const prevMainScroll = prevMain ? prevMain.scrollTop : 0;
+  const prevWinScroll = window.scrollY || 0;
   app.innerHTML = '<div class="app-shell">' + sidebarHtml() + '<div class="main-wrap">' + mobileTopHtml() + '<main id="main" class="main" tabindex="-1">' + content + '</main></div>' + mobileNavHtml() + '</div>';
   const key = currentViewKey();
   if (UI.lastViewKey !== key) {
     UI.lastViewKey = key;
     const main = document.getElementById('main'); if (main) { try { main.scrollTop = 0; } catch (e) {} }
+    const wrap = document.querySelector('.main-wrap'); if (wrap) { try { wrap.scrollTop = 0; } catch (e) {} }
     try { window.scrollTo(0, 0); } catch (e) {}
+  } else {
+    // Re-rendering the same view must not jump back to the top.
+    const wrap = document.querySelector('.main-wrap'); if (wrap) { try { wrap.scrollTop = prevWrapScroll; } catch (e) {} }
+    const main = document.getElementById('main'); if (main) { try { main.scrollTop = prevMainScroll; } catch (e) {} }
+    try { window.scrollTo(0, prevWinScroll); } catch (e) {}
   }
   if (UI.view === 'pastpapers' && typeof PastPapersUI !== 'undefined' && PastPapersUI.afterRender) { try { PastPapersUI.afterRender(); } catch (e) {} }
 }
