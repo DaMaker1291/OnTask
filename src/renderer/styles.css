@@ -2207,7 +2207,7 @@ html[data-theme="dark"] .ll-marker.is-local-ai { background: rgba(61, 175, 148, 
 .pp-qnum { max-width: 150px; }
 .pp-marks { margin: 7px 0 2px; font-weight: 700; font-size: 13.5px; color: var(--ink); }
 .pp-scheme-band-wrap { min-width: 0; }
-.pp-scheme-band { max-height: 190px; overflow: auto; border: 1px solid var(--line); border-radius: 9px; background: #f7f7f3; padding: 8px 10px; margin-bottom: 4px; }
+.pp-scheme-band { max-height: min(88vh, 1140px); overflow-y: auto; overflow-x: hidden; border: 1px solid var(--line); border-radius: 9px; background: #f7f7f3; padding: 8px 10px; margin-bottom: 4px; }
 .pp-scheme-pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; line-height: 1.45; color: var(--ink); }
 .pp-answer-box { width: 100%; min-height: 340px; resize: vertical; font-size: 1rem; line-height: 1.5; }
 .pp-mark-btn { align-self: flex-start; margin-top: 6px; }

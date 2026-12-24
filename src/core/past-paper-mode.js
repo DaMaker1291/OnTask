@@ -132,17 +132,44 @@
     return String(text == null ? '' : text).replace(/\r\n?/g, '\n')
       .split('\n').map(function (l) { return normSpace(l); }).filter(Boolean);
   }
-  function isColumnHeaderLine(line) {
-    const s = normSpace(line).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-    if (!s || s.length > 90) return false;
-    const words = s.split(' ');
-    if (words.length > 10) return false;
-    const has = function (w) { return words.indexOf(w) !== -1; };
-    const question = has('question');
-    const answer = has('answer') || has('answers');
-    const notes = has('note') || has('notes');
-    const marks = has('mark') || has('marks');
-    return question && answer && notes && marks;
+  function isColumnHeaderGroup(lines) {
+    if (!Array.isArray(lines) || !lines.length || lines.length > 4) return false;
+    const joined = lines.map(function (l) { return normSpace(l); }).join(' ').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+    if (!joined) return false;
+    const words = joined.split(' ').filter(Boolean);
+    if (!words.length) return false;
+    const found = {};
+    for (let i = 0; i < words.length; i += 1) {
+      let w = words[i];
+      // Allow a standalone mark number on a header line, e.g. "Question 5" or "Question (1)".
+      if (/^\d{1,3}$/.test(w)) continue;
+      // PDF extraction can join a mark number to the word, e.g. "Question1".
+      w = w.replace(/^\d+/, '').replace(/\d+$/, '');
+      if (w === 'question') found.question = true;
+      else if (w === 'number') found.number = true;
+      else if (w === 'answer' || w === 'answers') found.answer = true;
+      else if (w === 'note' || w === 'notes') found.notes = true;
+      else if (w === 'mark' || w === 'marks') found.marks = true;
+      else return false;
+    }
+    return !!(found.question && found.number && found.answer && found.notes && found.marks);
+  }
+  function isColumnHeaderLine(line) { return isColumnHeaderGroup([line]); }
+  function stripTrailingColumnHeader(lines) {
+    const out = (lines || []).slice();
+    let changed = true;
+    while (changed && out.length > 1) {
+      changed = false;
+      const max = Math.min(4, out.length - 1);
+      for (let k = max; k >= 1; k -= 1) {
+        if (isColumnHeaderGroup(out.slice(out.length - k))) {
+          out.splice(out.length - k, k);
+          changed = true;
+          break;
+        }
+      }
+    }
+    return out;
   }
   function normaliseQuestionToken(q) {
     return String(q == null ? '' : q).trim().replace(/\s+/g, '');
@@ -258,13 +285,14 @@
       if (startRe.test(flat[i].line)) { start = i; break; }
     }
     if (start < 0) return { found: false, errorState: 'scheme-not-found', message: 'The mark scheme band for question ' + normaliseQuestionToken(qNum) + ' was not found in the mark scheme PDF. Nothing will be marked.' };
-    const schemeLines = [flat[start].line];
+    const collected = [flat[start].line];
     for (let i = start + 1; i < flat.length; i += 1) {
       const nextLine = i + 1 < flat.length ? flat[i + 1].line : '';
       if (isNextQuestionStart(flat[i].line, nextLine, main)) break;
       if (isColumnHeaderLine(flat[i].line)) continue;
-      schemeLines.push(flat[i].line);
+      collected.push(flat[i].line);
     }
+    const schemeLines = stripTrailingColumnHeader(collected);
     const text = schemeLines.join('\n').trim();
     const schemeMarks = countSchemeMarks(schemeLines);
     return { found: true, lines: schemeLines, text: text, pageIndex: flat[start].pageIndex, marksAvailableFromScheme: schemeMarks };
@@ -298,6 +326,7 @@
     splitLines: splitLines, questionStartRe: questionStartRe, lineQuestionNumber: lineQuestionNumber,
     marksFromText: marksFromText, extractQuestionFromPages: extractQuestionFromPages,
     extractMarkSchemeFromPages: extractMarkSchemeFromPages, countSchemeMarks: countSchemeMarks, isColumnHeaderLine: isColumnHeaderLine,
+    isColumnHeaderGroup: isColumnHeaderGroup,
     hasTextLayer: hasTextLayer, nextQuestionNumber: nextQuestionNumber, pdfBase: pdfBase,
     examinerLabel: examinerLabel
   };
