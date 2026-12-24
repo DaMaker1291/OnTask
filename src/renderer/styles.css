@@ -2208,7 +2208,7 @@ html[data-theme="dark"] .ll-marker.is-local-ai { background: rgba(61, 175, 148, 
 .pp-marks { margin: 7px 0 2px; font-weight: 700; font-size: 13.5px; color: var(--ink); }
 .pp-scheme-band-wrap { min-width: 0; }
 .pp-scheme-band { max-height: min(88vh, 1140px); overflow-y: auto; overflow-x: hidden; border: 1px solid var(--line); border-radius: 9px; background: #f7f7f3; padding: 8px 10px; margin-bottom: 4px; }
-.pp-scheme-pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; line-height: 1.45; color: var(--ink); }
+.pp-scheme-pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-family: ui-monospace, 'SF Mono', Menlo, 'Cascadia Mono', Consolas, 'DejaVu Sans Mono', 'Apple Symbols', 'Arial Unicode MS', 'Segoe UI Symbol', 'Cambria Math', 'Noto Sans Symbols 2', 'Noto Sans Math', 'DejaVu Sans', sans-serif; font-size: 12.5px; line-height: 1.45; color: var(--ink); }
 .pp-answer-box { width: 100%; min-height: 340px; resize: vertical; font-size: 1rem; line-height: 1.5; }
 .pp-mark-btn { align-self: flex-start; margin-top: 6px; }
 .pp-subtitle { margin: 2px 0 8px; font-size: 14px; font-weight: 700; }
