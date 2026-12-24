@@ -250,8 +250,8 @@
     const rawTeach = Array.isArray(r.teachPoints) ? r.teachPoints : [];
     const teachByLabel = {};
     rawTeach.forEach(function (t) { if (t && t.label != null) teachByLabel[normLabel(t.label)] = str(t.tip || t.reason || '', 400); });
-    const reteachLine = str(r.reteach || '', 800) || str(q.reteach || '', 800) || ('Go back over: ' + (missed.map(function (p) { return p.label; }).join('; ') || 'this answer') + '.');
-    const teachPoints = missed.map(function (p) {
+    const reteachLine = correct ? '' : (str(r.reteach || '', 800) || str(q.reteach || '', 800) || ('Go back over: ' + (missed.map(function (p) { return p.label; }).join('; ') || 'this answer') + '.'));
+    const teachPoints = correct ? [] : missed.map(function (p) {
       const tip = teachByLabel[normLabel(p.label)] || p.reason || reteachLine;
       return { label: p.label, tip: str(tip, 400) };
     });

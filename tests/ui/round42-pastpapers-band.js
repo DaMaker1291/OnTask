@@ -90,12 +90,37 @@ async function resize(app, w, h) {
     await page.waitForFunction(function () { const s = document.getElementById('pp-scheme-file'); return s && s.value.length > 0; }, null, { timeout: 8000 });
     await page.click('[data-action="ppOpenPaper"]');
     await page.waitForFunction(function () { const c = document.getElementById('pp-canvas'); return c && c.width > 100 && c.height > 100; }, null, { timeout: 30000 });
-    await page.waitForFunction(function () { const b = document.getElementById('pp-scheme-band'); return b && /Total 6/.test(b.textContent || ''); }, null, { timeout: 30000 });
-    await page.waitForTimeout(600);
+    await page.waitForFunction(function () { const P = window.PastPapersUI.state; return P.schemeText && /Total 6/.test(P.schemeText); }, null, { timeout: 30000 });
+    await page.waitForTimeout(400);
 
+    const preAnswer = await page.evaluate(function () {
+      const P = window.PastPapersUI.state;
+      return {
+        band: !!document.getElementById('pp-scheme-band'),
+        note: document.body.innerText.includes('Mark scheme appears after you mark your answer.'),
+        bodyHasScheme: /Total 6|high melting point|conducts electricity when molten/.test(document.body.innerText),
+        markDisabled: document.getElementById('pp-mark-btn').disabled,
+        schemeInState: /Total 6/.test(P.schemeText || ''),
+        marks: (document.getElementById('pp-marks') || {}).textContent || ''
+      };
+    });
+    assert.equal(preAnswer.band, false, 'no mark scheme band before marking');
+    assert.equal(preAnswer.note, true, 'the plain note replaces the band');
+    assert.equal(preAnswer.bodyHasScheme, false, 'the mark scheme text is not in the page DOM before marking');
+    assert.equal(preAnswer.schemeInState, true, 'the scheme text is kept privately for marking');
+    assert.equal(preAnswer.markDisabled, false, 'Mark my answer is enabled ready to mark');
+    assert.match(preAnswer.marks, /6 marks/, 'the paper marks show 6 marks: ' + preAnswer.marks);
+
+    // The result screen after marking shows the real mark scheme panel.
     const normal = await page.evaluate(function () {
-      const band = document.getElementById('pp-scheme-band');
-      const pre = band.querySelector('.pp-scheme-pre');
+      const P = window.PastPapersUI.state;
+      P.result = {
+        marksAwarded: 6, marksAvailable: 6, questionNumber: '1', answer: 'test',
+        earned: [], missed: [], why: [], markSchemeText: P.schemeText, savedAt: new Date().toISOString()
+      };
+      window.renderApp();
+      const panel = document.querySelector('.pp-official');
+      const pre = panel.querySelector('.pp-scheme-pre');
       const text = pre ? pre.textContent : '';
       const node = pre && pre.firstChild;
       let totalRect = null;
@@ -109,45 +134,41 @@ async function resize(app, w, h) {
           totalRect = { top: q.top, bottom: q.bottom, left: q.left, right: q.right };
         }
       }
-      const br = band.getBoundingClientRect();
+      const br = panel.getBoundingClientRect();
       return {
         text: text, headerGone: !/Question number Answer Notes Marks/i.test(text),
-        bandClientHeight: band.clientHeight, bandScrollHeight: band.scrollHeight,
-        bandTop: br.top, bandBottom: br.bottom, bandHeight: br.height,
-        bandLeft: br.left, bandRight: br.right, totalRect: totalRect,
-        marks: (document.getElementById('pp-marks') || {}).textContent || '',
-        analysisError: (document.getElementById('pp-analysis-error') || {}).textContent || '',
+        panelClientHeight: panel.clientHeight, panelScrollHeight: panel.scrollHeight,
+        panelTop: br.top, panelBottom: br.bottom, panelHeight: br.height,
+        panelLeft: br.left, panelRight: br.right, totalRect: totalRect,
         viewport: { w: window.innerWidth, h: window.innerHeight }
       };
     });
-    assert.ok(normal.text.includes('Total 6'), 'Total 6 is in the scheme band: ' + normal.text);
+    assert.ok(normal.text.includes('Total 6'), 'Total 6 is in the result mark scheme: ' + normal.text);
     assert.equal(normal.headerGone, true, 'the three-line column header is stripped: ' + normal.text);
-    assert.match(normal.marks, /6 marks/, 'the paper marks show 6 marks: ' + normal.marks);
-    assert.ok(normal.bandHeight > 190, 'band box is taller than the old 190 px box, got ' + normal.bandHeight);
-    assert.ok(normal.bandScrollHeight <= normal.bandClientHeight + 1, 'band box shows the whole scheme without inner scrolling: scroll ' + normal.bandScrollHeight + ' client ' + normal.bandClientHeight);
+    assert.ok(normal.panelHeight > 150, 'the result mark scheme panel is tall enough to show the whole scheme, got ' + normal.panelHeight);
+    assert.ok(normal.panelScrollHeight <= normal.panelClientHeight + 1, 'the result panel shows the whole scheme without scrolling: ' + normal.panelScrollHeight + ' > ' + normal.panelClientHeight);
     assert.ok(normal.totalRect, 'Total 6 has a visible text rectangle');
-    assert.ok(normal.totalRect.top >= normal.bandTop - 1 && normal.totalRect.bottom <= normal.bandBottom + 1, 'Total 6 is inside the visible band box: ' + JSON.stringify({ band: normal.bandTop + '..' + normal.bandBottom, total: normal.totalRect }));
+    assert.ok(normal.totalRect.top >= normal.panelTop - 1 && normal.totalRect.bottom <= normal.panelBottom + 1, 'Total 6 is inside the visible result panel: ' + JSON.stringify({ panel: normal.panelTop + '..' + normal.panelBottom, total: normal.totalRect }));
 
     await resize(app, 320, 760);
     const narrow = await page.evaluate(function () {
-      const band = document.getElementById('pp-scheme-band');
-      const pre = band.querySelector('.pp-scheme-pre');
-      const br = band.getBoundingClientRect();
+      const panel = document.querySelector('.pp-official');
+      const pre = panel.querySelector('.pp-scheme-pre');
+      const br = panel.getBoundingClientRect();
       const pr = pre ? pre.getBoundingClientRect() : null;
       return {
         docSW: document.documentElement.scrollWidth, iw: window.innerWidth,
-        bandSW: band.scrollWidth, bandCW: band.clientWidth,
-        bandHeight: band.clientHeight,
-        preRight: pr ? pr.right : 0, bandRight: br.right,
+        panelSW: panel.scrollWidth, panelCW: panel.clientWidth,
+        preRight: pr ? pr.right : 0, panelRight: br.right,
         text: pre ? pre.textContent : ''
       };
     });
-    assert.ok(narrow.text.includes('Total 6'), 'Total 6 stays in the band at 320 px');
+    assert.ok(narrow.text.includes('Total 6'), 'Total 6 stays in the result panel at 320 px');
     assert.ok(narrow.docSW <= narrow.iw + 1, 'no horizontal page overflow at 320 px: ' + narrow.docSW + ' > ' + narrow.iw);
-    assert.ok(narrow.bandSW <= narrow.bandCW + 1, 'scheme text does not overflow the band horizontally at 320 px: ' + narrow.bandSW + ' > ' + narrow.bandCW);
-    assert.ok(narrow.preRight <= narrow.bandRight + 1, 'scheme text stays inside the band at 320 px');
+    assert.ok(narrow.panelSW <= narrow.panelCW + 1, 'scheme text does not overflow the panel horizontally at 320 px: ' + narrow.panelSW + ' > ' + narrow.panelCW);
+    assert.ok(narrow.preRight <= narrow.panelRight + 1, 'scheme text stays inside the result panel at 320 px');
     assert.deepEqual(errors, []);
-    console.log(JSON.stringify({ ok: true, normal: normal, narrow: narrow, errors: errors }, null, 2));
+    console.log(JSON.stringify({ ok: true, preAnswer: preAnswer, normal: normal, narrow: narrow, errors: errors }, null, 2));
   } finally {
     await app.close();
   }

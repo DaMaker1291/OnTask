@@ -1323,7 +1323,7 @@
         kind: 'lesson', title: lesson.title, lessonId: lesson.id, subject: lesson.subject || '', track: lesson.track || '',
         questionRef: lesson.id + ':' + (isFinal ? 'final' : 'step-' + ((s.stepIndex || 0) + 1)),
         stepLabel: 'Question ' + prog.questionNumber + ' of ' + prog.totalQuestions + (isFinal ? ' · Final check' : '') + (prog.hard ? ' · harder' : ''),
-        prompt: q.prompt || '', marks: q.type === 'written' ? Math.max(1, (q.keyPoints || []).length) : (q.unit ? 2 : 1), questionType: q.type,
+        prompt: q.prompt || '', marks: q.type === 'written' ? Math.max(1, (q.keyPoints || []).length) : (Number(q.marks) > 0 ? Math.round(Number(q.marks)) : 1), questionType: q.type,
         keyPoints: (q.keyPoints || []).map(function (k) { return { label: k.label || '', any: k.any || [], marks: Number(k.marks) > 0 ? Math.round(Number(k.marks)) : 1 }; }),
         minPoints: q.minPoints || 1, tolerance: Number(q.tolerance) || 0,
         model: q.model || (q.type === 'written' ? '' : String(q.answer != null ? q.answer : '') + (q.unit ? ' ' + q.unit : '')),

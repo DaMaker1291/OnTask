@@ -2229,8 +2229,26 @@ html[data-theme="dark"] .ll-marker.is-local-ai { background: rgba(61, 175, 148, 
 .pp-point-text { margin: 0; font-weight: 600; font-size: 13.5px; }
 .pp-point-quote { margin: 4px 0 0; font-size: 13px; color: var(--ink-2); font-style: italic; }
 .pp-point-why { margin: 4px 0 0; font-size: 13px; color: #7f2f20; }
+.pp-scheme-page { margin: 12px 0 14px; border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; background: #fbfaf7; }
+.pp-scheme-toolbar { margin-bottom: 8px; }
+.pp-scheme-canvas-wrap { max-height: 70vh; }
 .pp-official { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; background: #f7f7f3; }
 .pp-result-actions { margin-top: 14px; }
+.pp-scheme-hidden-note { margin: 8px 0 2px; }
+.pp-library { margin-bottom: 18px; }
+.pp-scan-summary { margin: 8px 0 4px; padding: 9px 11px; border: 1px solid var(--line); border-radius: 9px; background: #fbfaf7; }
+.pp-scan-summary p { margin: 2px 0; }
+.pp-subject-filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 6px; }
+.pp-subject-filter { display: inline-flex; align-items: center; gap: 2px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 999px; background: #fff; color: var(--ink); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.pp-subject-filter:hover { border-color: var(--accent); }
+.pp-subject-filter.is-on { border-color: var(--accent); color: var(--accent); background: rgba(31, 111, 92, 0.08); font-weight: 700; }
+.pp-count { display: inline-block; min-width: 1.5em; margin-left: 4px; padding: 0 6px; border-radius: 999px; background: rgba(0, 0, 0, 0.06); font-size: 12px; font-weight: 700; text-align: center; }
+.pp-subject-group { margin-top: 14px; }
+.pp-subject-title { display: flex; align-items: center; gap: 4px; margin: 0 0 8px; font-size: 15px; overflow-wrap: anywhere; }
+.pp-paper-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.pp-paper-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 9px 11px; border: 1px solid var(--line); border-radius: 9px; background: #fbfaf7; }
+.pp-paper-main { min-width: 0; flex: 1 1 220px; }
+.pp-paper-name { margin: 0; font-weight: 700; font-size: 13.5px; overflow-wrap: anywhere; }
 .pp-history-list { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .pp-history-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 11px; border: 1px solid var(--line); border-radius: 9px; background: #fbfaf7; flex-wrap: wrap; }
 .pp-history-title { margin: 0; font-weight: 700; font-size: 13.5px; }

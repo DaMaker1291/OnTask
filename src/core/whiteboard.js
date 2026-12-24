@@ -90,15 +90,19 @@
     if (total <= 0) total = cap || 1;
     let awarded = pts.filter(function (p) { return p.earned; }).reduce(function (s, p) { return s + p.marks; }, 0);
     if (awarded > total) awarded = total;
-    const missing = pts.filter(function (p) { return !p.earned; }).map(function (p) { return p.label; });
+    const fullByPoints = (pts.length > 0 && pts.every(function (p) { return p.earned; })) ||
+      (Number(r.awarded) > 0 && Number(r.total) > 0 && Number(r.awarded) >= Number(r.total)) ||
+      (pts.length > 0 && awarded >= total);
     const unsure = !!r.unsure;
-    const correct = !unsure && (pts.length ? awarded >= total : !!r.correct);
+    const correct = !unsure && (pts.length ? (awarded >= total || fullByPoints) : !!r.correct);
+    if (correct) { pts.forEach(function (p) { p.earned = true; }); awarded = total; }
+    const missing = pts.filter(function (p) { return !p.earned; }).map(function (p) { return p.label; });
     return Object.assign({}, baseFallback || {}, {
       marked: true, correct: correct, awarded: awarded, total: total, maxMarks: total,
       summary: r.summary || ('You earned ' + awarded + ' of ' + total + ' marks.'),
-      why: r.feedback || (baseFallback && baseFallback.why) || '', reteach: r.reteach || (baseFallback && baseFallback.reteach) || '', expected: baseFallback && baseFallback.model ? baseFallback.model : '',
+      why: r.feedback || (baseFallback && baseFallback.why) || '', reteach: correct ? '' : (r.reteach || (baseFallback && baseFallback.reteach) || ''), expected: baseFallback && baseFallback.model ? baseFallback.model : '',
       points: pts, missingPoints: missing, teachMissing: missing.join('; '),
-      teachPoints: Array.isArray(r.teachPoints) && r.teachPoints.length ? r.teachPoints : missing.map(function (l) { return { label: l, tip: r.reteach || 'Include this point clearly.' }; }),
+      teachPoints: correct ? [] : (Array.isArray(r.teachPoints) && r.teachPoints.length ? r.teachPoints : missing.map(function (l) { return { label: l, tip: r.reteach || 'Include this point clearly.' }; })),
       model: baseFallback && baseFallback.model ? baseFallback.model : '', retry: true,
       marker: aiMark.marker || { mode: 'ai' },
       markingUnsure: unsure, markingNote: unsure ? 'The AI marker was not sure about this answer' + (r.unsureReason ? ': ' + r.unsureReason + '.' : '.') + ' Check the wording or write it again.' : ''
@@ -204,8 +208,8 @@
       return { ok: true, marked: true, needsTyped: false, record: Object.assign(pqBase, doubt, {
         marked: true, correct: correct, awarded: awarded, total: total, maxMarks: total,
         summary: marked.result.summary || ('You earned ' + awarded + ' of ' + total + ' marks. ' + (correct ? 'Full marks.' : 'Missing: ' + missing.join('; ') + '.')),
-        why: pq.why || '', reteach: marked.result.reteach || pq.reteach || '', expected: pq.model || '', points: pts.points, missingPoints: missing,
-        teachMissing: missing.join('; '), teachPoints: marked.result.teachPoints || Lesson.teachPointsFor(q, missing), model: pq.model || '', retry: true,
+        why: pq.why || '', reteach: correct ? '' : (marked.result.reteach || pq.reteach || ''), expected: pq.model || '', points: pts.points, missingPoints: missing,
+        teachMissing: missing.join('; '), teachPoints: correct ? [] : (marked.result.teachPoints || Lesson.teachPointsFor(q, missing)), model: pq.model || '', retry: true,
         marker: marked.result.marker || null,
         markingUnsure: !!(doubt.markingUnsure || marked.result.markingUnsure), markingNote: doubt.markingNote || marked.result.markingNote || ''
       }) };
@@ -222,9 +226,9 @@
         const okAi = !!markedAi.correct;
         return { ok: true, marked: true, needsTyped: false, record: Object.assign(base, doubt, {
           marked: true, correct: okAi, awarded: okAi ? total : 0, total: total, maxMarks: total,
-          summary: markedAi.result.summary || (okAi ? 'Correct.' : 'Not quite.'), why: markedAi.result.why || q.why || '', reteach: markedAi.result.reteach || q.reteach || '',
+          summary: markedAi.result.summary || (okAi ? 'Correct.' : 'Not quite.'), why: markedAi.result.why || q.why || '', reteach: okAi ? '' : (markedAi.result.reteach || q.reteach || ''),
           expected: q.type === 'written' ? q.model : Lesson.displayAnswer(q),
-          points: [], missingPoints: [], teachMissing: '', teachPoints: markedAi.result.teachPoints || [], model: q.model || '', retry: true,
+          points: [], missingPoints: [], teachMissing: '', teachPoints: okAi ? [] : (markedAi.result.teachPoints || []), model: q.model || '', retry: true,
           marker: markedAi.result.marker || aiMark.marker || null,
           markingUnsure: !!(doubt.markingUnsure || markedAi.result.markingUnsure), markingNote: doubt.markingNote || markedAi.result.markingNote || ''
         }) };
@@ -232,10 +236,10 @@
       return { ok: true, marked: true, needsTyped: false, record: Object.assign(base, doubt, {
         marked: true, correct: !!markedAi.correct, awarded: awarded, total: total, maxMarks: total,
         summary: markedAi.result.summary || ('You earned ' + awarded + ' of ' + total + ' marks.'),
-        why: markedAi.result.why || q.why || '', reteach: markedAi.result.reteach || q.reteach || '',
+        why: markedAi.result.why || q.why || '', reteach: markedAi.correct ? '' : (markedAi.result.reteach || q.reteach || ''),
         expected: q.type === 'written' ? q.model : Lesson.displayAnswer(q),
         points: pts.points, missingPoints: missing, teachMissing: missing.join('; '),
-        teachPoints: markedAi.result.teachPoints || [], model: q.model || '', retry: true,
+        teachPoints: markedAi.correct ? [] : (markedAi.result.teachPoints || []), model: q.model || '', retry: true,
         marker: markedAi.result.marker || aiMark.marker || null,
         markingUnsure: !!(doubt.markingUnsure || markedAi.result.markingUnsure), markingNote: doubt.markingNote || markedAi.result.markingNote || ''
       }) };
@@ -273,8 +277,8 @@
       record: Object.assign(base, doubt, {
         marked: true, correct: !!marked.correct, awarded: awarded, total: total, maxMarks: total,
         summary: marked.result.summary || (marked.correct ? 'Correct.' : 'Not quite.'), why: marked.result.why || q.why || '',
-        reteach: marked.result.reteach || q.reteach || '', expected: q.type === 'written' ? q.model : Lesson.displayAnswer(q),
-        points: pts.points, missingPoints: missing, teachMissing: teach, teachPoints: teachPoints, model: q.model || '', retry: true,
+        reteach: marked.correct ? '' : (marked.result.reteach || q.reteach || ''), expected: q.type === 'written' ? q.model : Lesson.displayAnswer(q),
+        points: pts.points, missingPoints: missing, teachMissing: teach, teachPoints: marked.correct ? [] : teachPoints, model: q.model || '', retry: true,
         marker: marked.result.marker || null,
         markingUnsure: !!(doubt.markingUnsure || marked.result.markingUnsure), markingNote: doubt.markingNote || marked.result.markingNote || ''
       })

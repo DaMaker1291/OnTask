@@ -36,18 +36,18 @@
 
   function isMarkSchemeName(name) {
     const n = pdfBase(name);
-    return /mark[\s._-]*scheme|marking[\s._-]*scheme|(^|[^a-z0-9])(ms|m\.s\.)([^a-z0-9]|$)/i.test(n);
+    return /mark[\s._-]*scheme|marking[\s._-]*scheme|(^|[^a-z0-9])(ms|m\.s\.|msc)([^a-z0-9]|$)/i.test(n);
   }
   function isQuestionPaperName(name) {
     const n = pdfBase(name);
     if (isMarkSchemeName(n)) return false;
-    return /(^|[^a-z0-9])(qp|q\.p\.)([^a-z0-9]|$)|question[\s._-]*paper|questionpaper|question[\s._-]*book/i.test(n);
+    return /(^|[^a-z0-9])(qp|q\.p\.|que)([^a-z0-9]|$)|question[\s._-]*paper|questionpaper|question[\s._-]*book/i.test(n);
   }
   function normalisePairKey(name) {
     return pdfBase(name).toLowerCase()
       .replace(/mark[\s._-]*scheme|marking[\s._-]*scheme/g, ' ')
       .replace(/question[\s._-]*paper|questionpaper|question[\s._-]*book/g, ' ')
-      .replace(/(^|[^a-z0-9])(qp|q\.p\.|ms|m\.s\.)([^a-z0-9]|$)/g, ' ')
+      .replace(/(^|[^a-z0-9])(qp|q\.p\.|ms|m\.s\.|msc|que)([^a-z0-9]|$)/g, ' ')
       .replace(/[^a-z0-9]+/g, ' ')
       .trim();
   }
@@ -339,6 +339,289 @@
     return 'Marked by Groq AI · ' + model;
   }
 
+  // ----- Round 45: classify files in a past-papers folder -----
+  // The default past-papers folder is read by the main process. These helpers
+  // classify one PDF from its file name, folder path and first-page text.
+  function plainName(name) {
+    return String(name == null ? '' : name).replace(/^.*[\\/]/, '').replace(/\.[a-z0-9]{1,5}$/i, '');
+  }
+  function normWords(s) {
+    return String(s == null ? '' : s).toLowerCase()
+      .replace(/[áàâä]/g, 'a').replace(/[éèêë]/g, 'e').replace(/[íìîï]/g, 'i')
+      .replace(/[óòôö]/g, 'o').replace(/[úùûü]/g, 'u').replace(/ñ/g, 'n').replace(/ç/g, 'c')
+      .replace(/[^a-z0-9]+/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+  function wordIn(paddedNorm, phrase) {
+    const p = normWords(phrase);
+    return !!p && (' ' + paddedNorm + ' ').indexOf(' ' + p + ' ') >= 0;
+  }
+  const SUBJECT_RULES = [
+    { key: 'biology', label: 'Biology', words: ['biology', 'biological', 'bio'], codes: ['4bi1', '4bi0', '8461', '0610', '0970', '1bi0'] },
+    { key: 'chemistry', label: 'Chemistry', words: ['chemistry', 'chemical', 'chem'], codes: ['4ch1', '4ch0', '8462', '0620', '0971', '1ch0', '1c', '1cr', '2c', '2cr'] },
+    { key: 'physics', label: 'Physics', words: ['physics', 'phys', 'physis'], codes: ['4ph1', '4ph0', '8463', '0625', '0972', '1ph0'] },
+    { key: 'fsmq', label: 'FSMQ Additional Maths', words: ['fsmq', 'additional mathematics', 'additional maths'], codes: ['6993'] },
+    { key: 'maths', label: 'Maths', words: ['maths', 'mathematics', 'math', 'further mathematics', 'further maths'], codes: ['4ma1', '4ma0', '4mb1', '4pm1', '8300', '1ma1', '0580', '0606', '0607', '9709', 'j560'] },
+    { key: 'computer-science', label: 'Computer Science', words: ['computer science', 'computing', 'computer studies', 'information technology', 'ict'], codes: ['8525', '0478', '0984', '1cp2', 'j277', '4cp0'] },
+    { key: 'geography', label: 'Geography', words: ['geography', 'geographical', 'geog'], codes: ['8035', '0460', '0976', '1gb0', 'j383', '4ge1'] },
+    { key: 'spanish', label: 'Spanish', words: ['spanish', 'espanol', 'span'], codes: ['4sp1', '4sp0', '8698', '0530', '1sp0'] },
+    { key: 'english', label: 'English', words: ['english', 'english language', 'english literature'], codes: ['4ea1', '4et1', '8700', '8702', '0500', '0475', '0990', '0992', '1en0', '1et0', 'j351', 'j352'] },
+    { key: 'dt', label: 'DT', words: ['design and technology', 'design technology', 'd&t', 'dt', 'product design', 'resistant materials', 'textiles technology', 'graphic products', 'electronic products'], codes: ['8552', '8555', '1dt0', '0445', '0979', 'j310', '4dt0'] },
+    { key: 'business', label: 'Business', words: ['business', 'business studies'], codes: ['4bs1', '8132', '0450', '1bs0', 'j204'] },
+    { key: 'economics', label: 'Economics', words: ['economics'], codes: ['4ec1', '8136', '0455', '1ec0', 'j205'] },
+    { key: 'history', label: 'History', words: ['history'], codes: ['4hi1', '8145', '0470', '1hi0', 'j410'] },
+    { key: 'religious-studies', label: 'Religious Studies', words: ['religious studies', 'religious education'], codes: ['8062', '8058', '1rb0', 'j625'] },
+    { key: 'psychology', label: 'Psychology', words: ['psychology'], codes: ['8182', '1ps0', 'j203', '9990'] },
+    { key: 'sociology', label: 'Sociology', words: ['sociology'], codes: ['8192', '1so0', 'j485', '0495'] },
+    { key: 'music', label: 'Music', words: ['music'], codes: ['8271', '1mu0', 'j536'] },
+    { key: 'art', label: 'Art and Design', words: ['art and design', 'art & design', 'fine art', 'art'], codes: ['8201', '1ad0', '0400'] },
+    { key: 'french', label: 'French', words: ['french', 'francais'], codes: ['4fr1', '8658', '0520', '1fr0'] },
+    { key: 'drama', label: 'Drama', words: ['drama', 'theatre studies'], codes: ['8261', '1dr0', 'j316'] },
+    { key: 'latin', label: 'Latin', words: ['latin'], codes: ['j282'] },
+    { key: 'pe', label: 'PE', words: ['physical education', 'pe'], codes: ['8582', '1pe0', '0413'] }
+  ];
+  function subjectRuleMatches(rule, sourceNorm) {
+    const toks = sourceNorm ? sourceNorm.split(' ') : [];
+    for (let i = 0; i < rule.words.length; i += 1) {
+      if (wordIn(sourceNorm, rule.words[i])) return true;
+    }
+    for (let i = 0; i < rule.codes.length; i += 1) {
+      const code = rule.codes[i];
+      for (let j = 0; j < toks.length; j += 1) {
+        const t = toks[j];
+        if (t === code || (code.length >= 4 && t.indexOf(code) === 0 && t.length <= code.length + 2)) return true;
+      }
+    }
+    return false;
+  }
+  function detectSubject(name, relPath, text) {
+    const sources = [
+      { weight: 4, norm: normWords(text) },
+      { weight: 2, norm: normWords(relPath) },
+      { weight: 1, norm: normWords(name) }
+    ];
+    let best = { key: 'other', label: 'Other', score: 0 };
+    SUBJECT_RULES.forEach(function (rule) {
+      let score = 0;
+      sources.forEach(function (src) {
+        if (src.norm && subjectRuleMatches(rule, src.norm)) score += src.weight;
+      });
+      if (score > best.score) best = { key: rule.key, label: rule.label, score: score };
+    });
+    return { key: best.key, label: best.label };
+  }
+  function isClearlyNotPaperName(name) {
+    const base = normWords(plainName(name));
+    if (!base) return false;
+    const padded = ' ' + base + ' ';
+    if (/(?:^| )(?:revision|revise|notes?|summary|summaries|mindmap|mind map|knowledge organiser|knowledge organizer|flashcards?|checklist|check list|formula|formulae|equation sheet|equations sheet|data sheet|specification|syllabus|spec|worksheet|work sheet|contents|glossary|vocab|vocabulary|textbook|revision guide|revision list|revision booklet|topic booklet|topic review|topic list|topic notes|practice|practise|mock)(?: |$)/.test(padded)) return true;
+    // Examiner reports and grade boundaries are not question papers.
+    if (/(?:^| )(?:er|exam report|examiner report|examiners report|grade boundaries?)(?: |$)/.test(padded)) return true;
+    // Revision, exam-technique and study-skills booklets are not question papers.
+    if (/(?:^| )(?:exam technique|exam skills|aiming for|dealing with|difficult topics|drawing diagrams|explaining processes|extendened|extended writing|geographical skills|geographical terms|knowing your|command words|map work|spag|using geographical|using statistics|statistics and graphs|writing good|case study answers|wider world)(?: |$)/.test(padded)) return true;
+    if (/(?:^| )booklet(?: |$)/.test(padded) && !/(?:^| )(?:question booklet|question paper|exam paper|examination paper|past paper)(?: |$)/.test(padded)) return true;
+    return false;
+  }
+  function isClearlyNotPaperText(text) {
+    const t = normWords(text);
+    if (!t) return false;
+    const padded = ' ' + t + ' ';
+    return /(?:^| )(?:revision notes|revision guide|revision list|revision booklet|knowledge organiser|knowledge organizer|topic booklet|formula sheet|equation sheet|equations sheet|data sheet|specification|syllabus|worksheet|work sheet|key words|glossary|contents|exam report|examiner report|examiners report|exam technique|exam skills|geographical skills|spag)(?: |$)/.test(padded);
+  }
+  function hasMarkSchemeText(text) {
+    const t = String(text == null ? '' : text).slice(0, 4000);
+    return /\bmark(?:ing)?[\s/_-]*scheme\b/i.test(t) || /\bmarks?\s*\/\s*notes?\b/i.test(t) || /\bquestion\s+number\b[\s\S]{0,80}\banswer\b[\s\S]{0,80}\bmarks?\b/i.test(t);
+  }
+  function examCoverScore(text) {
+    const t = normWords(text);
+    if (!t) return 0;
+    let score = 0;
+    const strong = [
+      /\btime allowed\b/, /\btotal marks?\b/, /\bcandidate (?:number|name)\b/, /\bcent(?:re|er) number\b/,
+      /\banswer all (?:the )?questions\b/, /\banswer one (?:of the )?questions\b/, /\binstructions to candidates\b/,
+      /\bpaper reference\b/, /\bdo not write (?:in|outside|on)\b/, /\bturn over\b/, /\bexamination paper\b/,
+      /\bquestion paper\b/, /\btime \d/, /\bduration\b/,
+      /\bpearson edexcel\b/, /\bedexcel\b/, /\baqa\b/, /\bocr\b/, /\bcambridge (?:international|assessment)\b/, /\bcambridge igcse\b/, /\bccea\b/, /\bwjec\b/, /\beduqas\b/
+    ];
+    strong.forEach(function (re) { if (re.test(t)) score += 2; });
+    const weak = [/\binstructions?\b/, /\binformation\b/, /\badvice\b/, /\bmaterials\b/, /\byou must have\b/, /\bcalculator\b/, /\btotal for question\b/, /\bmarks? for\b/];
+    weak.forEach(function (re) { if (re.test(t)) score += 1; });
+    if (/\b(?:igcse|gcse|international gcse)\b/.test(t)) score += 1;
+    return score;
+  }
+  function namePaperSignals(name) {
+    const base = normWords(plainName(name));
+    const padded = ' ' + base + ' ';
+    const hard = /(?:^| )(?:qp|q p|que|question paper|questionpaper|question book|question booklet|exam paper|examination paper|past paper|past exam|trial paper|trial exam)(?: |$)/.test(padded);
+    const year = /(?:^| )(?:19|20)\d{2}(?: |$)/.test(padded);
+    const month = /(?:^| )(?:jan|january|feb|february|mar|march|apr|april|may|june|jun|july|jul|aug|august|sep|sept|september|oct|october|nov|november|dec|december|winter|summer|spring|autumn)(?: |$)/.test(padded);
+    const coreExt = /(?:^| )(?:core|ext|extension)(?: |$)/.test(padded);
+    const examCode = /(?:^| )(?:1c|1cr|2c|2cr)(?: |$)/.test(padded);
+    const paperWord = /(?:^| )paper(?: |$)/.test(padded) || coreExt || (examCode && !!(year || month));
+    const context = year || month || examCode || /(?:^| )paper [0-9][a-z]?(?: |$)/.test(padded) || coreExt;
+    return { hard: hard, paperWord: paperWord, context: context };
+  }
+  function pathLooksLikeSchemeFolder(filePath) {
+    const bits = String(filePath == null ? '' : filePath).replace(/\\/g, '/').split('/');
+    bits.pop();
+    return bits.some(function (seg) { return /^(?:mark schemes?|marking schemes?|markschemes?|ms|m s)$/.test(normWords(seg)); });
+  }
+  function pathLooksLikeExamTechniqueFolder(filePath) {
+    const bits = String(filePath == null ? '' : filePath).replace(/\\/g, '/').split('/');
+    bits.pop();
+    return bits.some(function (seg) {
+      const n = normWords(seg);
+      return /(?:^| )exam technique(?: |$)/.test(' ' + n + ' ') || /(?:^| )exam skills(?: |$)/.test(' ' + n + ' ');
+    });
+  }
+  function classifyPaperFile(name, filePath, text) {
+    const base = plainName(name);
+    const rel = String(filePath == null ? '' : filePath);
+    const body = String(text == null ? '' : text);
+    const subj = detectSubject(base, rel, body);
+    const out = { subject: subj.key, subjectLabel: subj.label };
+    if (!base) return Object.assign({ kind: 'skip', reason: 'not-exam-question-paper' }, out);
+    const signals = namePaperSignals(base);
+    if (isMarkSchemeName(base) || (pathLooksLikeSchemeFolder(rel) && !signals.hard)) {
+      return Object.assign({ kind: 'mark-scheme', reason: 'mark-scheme' }, out);
+    }
+    if (isClearlyNotPaperName(base)) return Object.assign({ kind: 'skip', reason: 'not-exam-question-paper' }, out);
+    if (pathLooksLikeExamTechniqueFolder(rel)) return Object.assign({ kind: 'skip', reason: 'not-exam-question-paper' }, out);
+    if (signals.hard) return Object.assign({ kind: 'paper', reason: 'exam-question-paper' }, out);
+    if (hasMarkSchemeText(body)) return Object.assign({ kind: 'mark-scheme', reason: 'mark-scheme' }, out);
+    const softPaper = signals.paperWord && (signals.context || subj.key !== 'other');
+    if (isClearlyNotPaperText(body) && !softPaper) return Object.assign({ kind: 'skip', reason: 'not-exam-question-paper' }, out);
+    if (examCoverScore(body) >= 4) return Object.assign({ kind: 'paper', reason: 'exam-question-paper' }, out);
+    if (softPaper) return Object.assign({ kind: 'paper', reason: 'exam-question-paper' }, out);
+    return Object.assign({ kind: 'skip', reason: 'not-exam-question-paper' }, out);
+  }
+  function dirOfRel(rel) {
+    const p = String(rel == null ? '' : rel).replace(/\\/g, '/');
+    const i = p.lastIndexOf('/');
+    return i >= 0 ? p.slice(0, i) : '';
+  }
+  function buildPastPaperLibrary(entries) {
+    const src = Array.isArray(entries) ? entries : [];
+    const items = src.map(function (entry, idx) {
+      const e = entry && typeof entry === 'object' ? entry : {};
+      const name = String(e.name || '');
+      const rel = String(e.rel || e.path || name).replace(/\\/g, '/');
+      const subfolder = e.subfolder != null ? String(e.subfolder) : dirOfRel(rel);
+      const cls = classifyPaperFile(name, rel, e.text || '');
+      return {
+        _idx: idx, name: name, rel: rel, subfolder: subfolder,
+        path: String(e.path || ''), size: Number(e.size) || 0, mtimeMs: Number(e.mtimeMs) || 0,
+        kind: cls.kind, reason: cls.reason, subject: cls.subject, subjectLabel: cls.subjectLabel
+      };
+    });
+    const papers = items.filter(function (x) { return x.kind === 'paper'; });
+    const schemes = items.filter(function (x) { return x.kind === 'mark-scheme'; });
+    const paired = {};
+    const used = {};
+    function sameFolder(a, b) { return String(a.subfolder || '').toLowerCase() === String(b.subfolder || '').toLowerCase(); }
+    function pairKey(x) { return normalisePairKey(x.name) || normalisePairKey(x.rel); }
+    // 1. Exact base match in the same subfolder.
+    papers.forEach(function (p) {
+      const k = pairKey(p);
+      if (!k) return;
+      const hit = schemes.find(function (s) { return !used[s._idx] && sameFolder(p, s) && pairKey(s) === k; });
+      if (hit) { paired[p._idx] = hit; used[hit._idx] = true; }
+    });
+    // 2. Exact base match across folders, only when unique on both sides.
+    const paperKeys = {};
+    papers.forEach(function (p) { const k = pairKey(p); if (k) paperKeys[k] = (paperKeys[k] || 0) + 1; });
+    const schemeKeys = {};
+    schemes.forEach(function (s) { const k = pairKey(s); if (k) schemeKeys[k] = (schemeKeys[k] || 0) + 1; });
+    papers.forEach(function (p) {
+      if (paired[p._idx]) return;
+      const k = pairKey(p);
+      if (!k || paperKeys[k] !== 1 || schemeKeys[k] !== 1) return;
+      const hit = schemes.find(function (s) { return !used[s._idx] && pairKey(s) === k; });
+      if (hit) { paired[p._idx] = hit; used[hit._idx] = true; }
+    });
+    // 2b. Trial/school papers in one folder often shorten the MS name to just
+    // the paper number (for example "Paper 1 TRIAL MS"). Pair a unique same-folder
+    // match on paper number when both names look like trial/exam files.
+    function trialish(x) { return /\btrial\b/i.test(pdfBase(x.name)); }
+    papers.forEach(function (p) {
+      if (paired[p._idx]) return;
+      const pn = paperNumber(p.name);
+      if (!pn) return;
+      const pool = schemes.filter(function (s) {
+        if (used[s._idx] || !sameFolder(p, s) || paperNumber(s.name) !== pn) return false;
+        return (trialish(p) && trialish(s)) || similarity(p.name, s.name) >= 0.25;
+      });
+      if (pool.length !== 1) return;
+      paired[p._idx] = pool[0]; used[pool[0]._idx] = true;
+    });
+    // 3. Close filename match within the same folder or subject.
+    papers.forEach(function (p) {
+      if (paired[p._idx]) return;
+      const pool = schemes.filter(function (s) {
+        if (used[s._idx]) return false;
+        if (sameFolder(p, s)) return true;
+        return p.subject !== 'other' && s.subject === p.subject;
+      }).sort(function (a, b) { return (sameFolder(p, a) ? 0 : 1) - (sameFolder(p, b) ? 0 : 1); });
+      if (!pool.length) return;
+      const pick = suggestMarkScheme(p.name, pool.map(function (s) { return s.name; }));
+      if (!pick) return;
+      const hit = pool.find(function (s) { return s.name === pick; });
+      if (!hit || similarity(p.name, hit.name) < 0.75) return;
+      paired[p._idx] = hit; used[hit._idx] = true;
+    });
+    // 4. Duplicate copies of the same paper in another folder (same base name)
+    // share the already-paired mark scheme instead of losing it to a duplicate.
+    papers.forEach(function (p) {
+      if (paired[p._idx]) return;
+      const k = pairKey(p);
+      if (!k) return;
+      const twin = papers.find(function (q) { return q !== p && paired[q._idx] && pairKey(q) === k; });
+      if (twin) paired[p._idx] = paired[twin._idx];
+    });
+    function meta(x) {
+      return { name: x.name, rel: x.rel, subfolder: x.subfolder, path: x.path, size: x.size, mtimeMs: x.mtimeMs };
+    }
+    const outPapers = papers.map(function (p) {
+      const s = paired[p._idx] || null;
+      const scheme = s ? Object.assign(meta(s), { kind: 'mark-scheme', role: 'mark-scheme', subject: p.subject, subjectLabel: p.subjectLabel, reason: s.reason, paperRel: p.rel }) : null;
+      return Object.assign(meta(p), { kind: 'paper', role: 'paper', subject: p.subject, subjectLabel: p.subjectLabel, reason: p.reason, scheme: scheme, schemeRel: scheme ? scheme.rel : '' });
+    });
+    const files = [];
+    const addedSchemes = {};
+    outPapers.forEach(function (p) {
+      const f = Object.assign({}, p);
+      const scheme = f.scheme;
+      delete f.scheme;
+      files.push(f);
+      if (scheme && !addedSchemes[scheme.rel]) { addedSchemes[scheme.rel] = true; files.push(scheme); }
+    });
+    const pairedIdx = {};
+    papers.forEach(function (p) { if (paired[p._idx]) pairedIdx[paired[p._idx]._idx] = true; });
+    const skipped = [];
+    items.forEach(function (x) {
+      if (x.kind === 'paper') return;
+      if (x.kind === 'mark-scheme' && pairedIdx[x._idx]) return;
+      skipped.push(Object.assign(meta(x), {
+        kind: x.kind, subject: x.subject, subjectLabel: x.subjectLabel,
+        reason: x.kind === 'mark-scheme' ? 'unpaired-mark-scheme' : x.reason
+      }));
+    });
+    const counts = {};
+    outPapers.forEach(function (p) {
+      if (!counts[p.subject]) counts[p.subject] = { key: p.subject, label: p.subjectLabel, count: 0 };
+      counts[p.subject].count += 1;
+    });
+    const subjects = Object.keys(counts).map(function (k) { return counts[k]; })
+      .sort(function (a, b) { return b.count - a.count || a.label.localeCompare(b.label); });
+    const pairedCount = Object.keys(addedSchemes).length;
+    return {
+      files: files,
+      papers: outPapers,
+      subjects: subjects,
+      skipped: skipped,
+      summary: { totalScanned: items.length, papersKept: outPapers.length, markSchemesPaired: pairedCount, filesSkipped: skipped.length }
+    };
+  }
+
   return {
     isPdfName: isPdfName, isMarkSchemeName: isMarkSchemeName, isQuestionPaperName: isQuestionPaperName,
     normalisePairKey: normalisePairKey, similarity: similarity, paperNumber: paperNumber, paperSeries: paperSeries,
@@ -348,6 +631,8 @@
     extractMarkSchemeFromPages: extractMarkSchemeFromPages, countSchemeMarks: countSchemeMarks, isColumnHeaderLine: isColumnHeaderLine,
     isColumnHeaderGroup: isColumnHeaderGroup,
     hasTextLayer: hasTextLayer, nextQuestionNumber: nextQuestionNumber, pdfBase: pdfBase,
-    normalisePrivateUse: normalisePrivateUse, examinerLabel: examinerLabel
+    normalisePrivateUse: normalisePrivateUse, examinerLabel: examinerLabel,
+    classifyPaperFile: classifyPaperFile, buildPastPaperLibrary: buildPastPaperLibrary,
+    detectSubject: detectSubject, isClearlyNotPaperName: isClearlyNotPaperName
   };
 });

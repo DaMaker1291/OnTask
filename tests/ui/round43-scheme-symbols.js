@@ -70,17 +70,31 @@ function makePdf(lines) {
     await page.waitForFunction(function () { const s = document.getElementById('pp-scheme-file'); return s && s.value.length > 0; }, null, { timeout: 8000 });
     await page.click('[data-action="ppOpenPaper"]');
     await page.waitForFunction(function () { const c = document.getElementById('pp-canvas'); return c && c.width > 100 && c.height > 100; }, null, { timeout: 30000 });
-    await page.waitForFunction(function () { const b = document.getElementById('pp-scheme-band'); return b && /high melting point/.test(b.textContent || ''); }, null, { timeout: 30000 });
+    await page.waitForFunction(function () { const P = window.PastPapersUI.state; return P.schemeText && /high melting point/.test(P.schemeText); }, null, { timeout: 30000 });
 
-    // Use the real band DOM and CSS; the unit test covers the PDF text extraction of the same symbols.
-    // Read the band in the same synchronous turn, before the pending analyze() timer can replace it.
+    const preAnswer = await page.evaluate(function () {
+      return {
+        band: !!document.getElementById('pp-scheme-band'),
+        hasScheme: /high melting point/.test(document.body.innerText),
+        note: document.body.innerText.includes('Mark scheme appears after you mark your answer.')
+      };
+    });
+    assert.equal(preAnswer.band, false, 'no mark scheme band is shown before marking');
+    assert.equal(preAnswer.hasScheme, false, 'the mark scheme text is not in the page DOM before marking');
+    assert.equal(preAnswer.note, true, 'the plain note replaces the band');
+
+    // Use the real result-screen mark scheme DOM and CSS after a simulated marked result.
     const result = await page.evaluate(function (symbolText) {
       const P = window.PastPapersUI.state;
       if (P.analyzeTimer) { clearTimeout(P.analyzeTimer); P.analyzeTimer = null; }
       P.analysisToken += 1;
-      P.schemeText = symbolText;
+      P.result = {
+        marksAwarded: 1, marksAvailable: 1, questionNumber: '1(a)',
+        markSchemeText: symbolText, answer: 'SO2', earned: [], missed: [], why: [],
+        savedAt: new Date().toISOString()
+      };
       window.renderApp();
-      const pre = document.querySelector('#pp-scheme-band .pp-scheme-pre');
+      const pre = document.querySelector('.pp-official .pp-scheme-pre');
       const style = getComputedStyle(pre);
       function glyphShape(ch) {
         const canvas = document.createElement('canvas');
@@ -120,9 +134,9 @@ function makePdf(lines) {
       };
     }, SYMBOL_TEXT);
     assert.equal(result.rawHadPua, true, 'the UI test supplied U+F0E0');
-    assert.equal(result.symbolsPresent, true, 'all test symbols are in the band text: ' + JSON.stringify(result.text));
-    assert.equal(result.puaLeft, false, 'no private-use character remains in the band text');
-    assert.ok(result.text.includes('S + O2 → SO2'), 'the band text normalises the reaction equation: ' + result.text);
+    assert.equal(result.symbolsPresent, true, 'all test symbols are in the result mark scheme text: ' + JSON.stringify(result.text));
+    assert.equal(result.puaLeft, false, 'no private-use character remains in the result mark scheme text');
+    assert.ok(result.text.includes('S + O2 → SO2'), 'the result mark scheme normalises the reaction equation: ' + result.text);
     assert.ok(/Apple Symbols|Arial Unicode MS|Segoe UI Symbol|Cambria Math|DejaVu Sans/.test(result.fontFamily), 'scheme font stack has symbol fallbacks: ' + result.fontFamily);
     assert.ok(result.arrow.dark > 30, 'the arrow draws visible ink: ' + JSON.stringify(result.arrow));
     assert.ok(result.arrow.aspect > 1.15, 'the arrow is wider than tall, not a square missing-glyph box: ' + JSON.stringify(result.arrow));
@@ -130,20 +144,7 @@ function makePdf(lines) {
     assert.notDeepEqual(result.arrow, result.missing, 'the arrow shape differs from a missing-glyph box');
     assert.deepEqual(errors, []);
     await page.screenshot({ path: path.join(ROOT, 'out', 'r43-scheme-arrow.png'), fullPage: false });
-    const resultPanel = await page.evaluate(function () {
-      const P = window.PastPapersUI.state;
-      P.result = {
-        marksAwarded: 1, marksAvailable: 1, questionNumber: '1(a)',
-        markSchemeText: 'S + O2 \uF0E0 SO2', answer: 'SO2', earned: [], missed: [], why: [],
-        savedAt: new Date().toISOString()
-      };
-      window.renderApp();
-      const pre = document.querySelector('.pp-official .pp-scheme-pre');
-      return { text: pre ? pre.textContent : '', puaLeft: pre ? /[\uE000-\uF8FF]/.test(pre.textContent) : true };
-    });
-    assert.ok(resultPanel.text.includes('S + O2 → SO2'), 'the result panel normalises U+F0E0: ' + JSON.stringify(resultPanel.text));
-    assert.equal(resultPanel.puaLeft, false, 'no private-use character remains in the result panel');
-    console.log(JSON.stringify({ ok: true, result: result, resultPanel: resultPanel, errors: errors }, null, 2));
+    console.log(JSON.stringify({ ok: true, preAnswer: preAnswer, result: result, errors: errors }, null, 2));
   } finally {
     await app.close();
   }

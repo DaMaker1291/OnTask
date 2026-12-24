@@ -43,7 +43,7 @@ function setupService(opts) {
   const o = opts || {};
   const svc = new OnTaskService({
     dataDir: dir, adapter: new TestAdapter(), testMode: true, platform: 'linux', callbacks: {},
-    pastPaperFetchImpl: o.fetchImpl || null
+    defaultPastPapersFolder: '', pastPaperFetchImpl: o.fetchImpl || null
   });
   if (o.ai) svc.engine.state.settings.ai = Object.assign({}, svc.engine.state.settings.ai, o.ai);
   return { svc: svc, dir: dir };
@@ -230,7 +230,7 @@ test('Round 39: folder reading remembers the folder, lists only PDFs, reads byte
   assert.equal(fs.readFileSync(qPath, 'utf8'), before, 'the paper file is not changed');
   const { svc: svc2 } = setupService({});
   // A new service with the same data folder sees the remembered folder.
-  const svc3 = new OnTaskService({ dataDir: dir, adapter: new TestAdapter(), testMode: true, platform: 'linux', callbacks: {} });
+  const svc3 = new OnTaskService({ dataDir: dir, adapter: new TestAdapter(), testMode: true, platform: 'linux', callbacks: {}, defaultPastPapersFolder: '' });
   assert.equal(svc3.pastPapersGetState().lastFolder, folder);
   assert.equal(svc.pastPapersListFolder().files.length, 2);
   assert.deepEqual(svc.pastPapersSuggestMatch('9709_s23_qp_12.pdf', info.files.map(f => f.name)).suggestion, '9709_s23_ms_12.pdf');

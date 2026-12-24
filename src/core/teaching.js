@@ -44,7 +44,12 @@
     if (/tectonic|climate|coast|river|glacial|urban|development/.test(title)) return 'Think of the Earth like a slow-moving puzzle: pieces of crust push, pull and slide, and the landforms we see are the result of that long pressure.';
     if (/design|material|mechanism|electronics|food|textile/.test(title)) return 'Think of a design like a recipe for a product: each choice (material, shape, joint, finish) changes how well the final product works for its user.';
     if (/addition|multiplication|subtraction|division|number|arithmetic/.test(title)) return 'Think of ' + title + ' like sharing out equal groups: the operation tells you how many equal groups you have and how many are in each group.';
-    if (/physics|motion|force|wave|momentum/.test(subject)) return 'Think of a physics formula like a map: each symbol is a place, and rearranging the formula tells you which way to travel to find the missing quantity.';
+    if (/physics|motion|force|wave|momentum/.test(subject)) {
+      const q = (step && step.question) || {};
+      const qwhy = String(q.why || '').replace(/^The correct answer is:[^.]*\.\s*/i, '').replace(/^Key idea:\s*/i, '').trim();
+      const clue = firstSentence(qwhy) || firstSentence(teach);
+      return 'Picture “' + shortTitle(step) + '” as a real situation: ' + clue + ' Then name what the question gives you, what it asks for, and the link between them.';
+    }
     return 'Think of “' + shortTitle(step) + '” like learning a new game: first you learn the rule, then you watch one move, then you make the move yourself. ' + firstSentence(teach);
   }
 

@@ -20,6 +20,39 @@ const PROTECTED_BUNDLE_IDS = Engine.helpers.PROTECTED_BUNDLE_IDS;
 const PROTECTED_NAMES = Engine.helpers.PROTECTED_NAMES;
 const clone = Engine.helpers.clone;
 const PAST_PAPER_LIST_LIMIT = 500;
+// Round 45: sb's papers live here on his Mac. Used read-only when the folder exists.
+const DEFAULT_PAST_PAPERS_FOLDER = '/Users/shaurjeshbasu/Downloads/untitled folder';
+let pastPaperPdfjs = null;
+function getPastPaperPdfjs() {
+  if (!pastPaperPdfjs) pastPaperPdfjs = require(path.join(__dirname, '..', 'renderer', 'vendor', 'pdf.js'));
+  return pastPaperPdfjs;
+}
+async function readPdfFirstPageText(filePath) {
+  let stat;
+  try { stat = fs.statSync(filePath); } catch (e) { return ''; }
+  if (!stat.isFile() || stat.size <= 0 || stat.size > 150 * 1024 * 1024) return '';
+  const data = new Uint8Array(fs.readFileSync(filePath));
+  const pdfjs = getPastPaperPdfjs();
+  const doc = await pdfjs.getDocument({ data: data, isEvalSupported: false, disableFontFace: true, useWorkerFetch: false, verbosity: 0 }).promise;
+  try {
+    if (!doc || !doc.numPages) return '';
+    const page = await doc.getPage(1);
+    const tc = await page.getTextContent();
+    let out = '';
+    let lastY = null;
+    (tc.items || []).forEach(function (it) {
+      if (!it || typeof it.str !== 'string') return;
+      const y = it.transform && it.transform.length >= 6 ? it.transform[5] : null;
+      if (lastY !== null && y !== null && Math.abs(y - lastY) > 2.2) out += '\n';
+      out += it.str;
+      if (it.hasEOL) out += '\n';
+      lastY = y;
+    });
+    return out.slice(0, 20000);
+  } finally {
+    try { if (doc && typeof doc.destroy === 'function') await doc.destroy(); } catch (e) {}
+  }
+}
 
 class OnTaskService {
   constructor(opts) {
@@ -30,6 +63,7 @@ class OnTaskService {
     this.testMode = !!o.testMode;
     this.platform = o.platform || process.platform;
     this.pastPaperFetchImpl = o.pastPaperFetchImpl || null;
+    this.defaultPastPapersFolder = o.defaultPastPapersFolder != null ? String(o.defaultPastPapersFolder) : DEFAULT_PAST_PAPERS_FOLDER;
     this.clockOffset = 0;
     this.flags = { teacherUnlocked: false, phase: 'idle' };
     this.warning = null;
@@ -1106,8 +1140,20 @@ class OnTaskService {
   }
 
   // ----- Past papers (Round 39) -----
+  _pastPaperFolder() {
+    const saved = PastPaperStore.loadMode(this.dataDir).lastFolder;
+    if (saved) {
+      try { if (fs.statSync(saved).isDirectory()) return saved; } catch (e) {}
+    }
+    const fallback = String(this.defaultPastPapersFolder || '').trim();
+    if (fallback) {
+      const resolved = path.resolve(fallback);
+      try { if (fs.statSync(resolved).isDirectory()) return resolved; } catch (e) {}
+    }
+    return saved;
+  }
   pastPapersGetState() {
-    return { lastFolder: PastPaperStore.loadMode(this.dataDir).lastFolder, attempts: PastPaperStore.listAttempts(this.dataDir) };
+    return { lastFolder: this._pastPaperFolder(), attempts: PastPaperStore.listAttempts(this.dataDir) };
   }
   _pastPaperFiles(dir) {
     let stat;
@@ -1155,13 +1201,57 @@ class OnTaskService {
     return { lastFolder: dir, files: scan.files, totalFound: scan.totalFound, truncated: scan.truncated, limit: scan.limit };
   }
   pastPapersListFolder(folder) {
-    const dir = folder ? path.resolve(String(folder)) : PastPaperStore.loadMode(this.dataDir).lastFolder;
+    const dir = folder ? path.resolve(String(folder)) : this._pastPaperFolder();
     if (!dir) return { lastFolder: '', files: [], totalFound: 0, truncated: false, limit: PAST_PAPER_LIST_LIMIT };
     const scan = this._pastPaperFiles(dir);
     return { lastFolder: dir, files: scan.files, totalFound: scan.totalFound, truncated: scan.truncated, limit: scan.limit };
   }
+  async _pastPaperFirstPageTexts(entries) {
+    const list = Array.isArray(entries) ? entries : [];
+    const out = new Array(list.length);
+    let next = 0;
+    async function run() {
+      while (next < list.length) {
+        const i = next; next += 1;
+        const entry = list[i];
+        let text = '';
+        // Open the PDF only when the name and folder path are not enough.
+        const quick = PastPaperMode.classifyPaperFile(entry.name, entry.rel || entry.name, '');
+        const skipRead = PastPaperMode.isClearlyNotPaperName(entry.name) ||
+          (quick.kind === 'mark-scheme' && PastPaperMode.isMarkSchemeName(entry.name)) ||
+          (quick.kind === 'paper' && quick.subject !== 'other');
+        if (!skipRead) {
+          try { text = await readPdfFirstPageText(entry.path); } catch (e) { text = ''; }
+        }
+        out[i] = Object.assign({}, entry, { text: text });
+      }
+    }
+    const workers = [];
+    const count = Math.min(4, list.length);
+    for (let i = 0; i < count; i += 1) workers.push(run());
+    await Promise.all(workers);
+    return out;
+  }
+  async pastPapersScanFolder(folder) {
+    const dir = folder ? path.resolve(String(folder)) : this._pastPaperFolder();
+    if (!dir) {
+      return {
+        lastFolder: '', files: [], papers: [], subjects: [], skipped: [],
+        summary: { totalScanned: 0, papersKept: 0, markSchemesPaired: 0, filesSkipped: 0 },
+        totalFound: 0, truncated: false, limit: PAST_PAPER_LIST_LIMIT
+      };
+    }
+    const scan = this._pastPaperFiles(dir);
+    const scanned = await this._pastPaperFirstPageTexts(scan.files);
+    const library = PastPaperMode.buildPastPaperLibrary(scanned);
+    return {
+      lastFolder: dir, files: library.files, papers: library.papers, subjects: library.subjects,
+      skipped: library.skipped, summary: library.summary,
+      totalFound: scan.totalFound, truncated: scan.truncated, limit: scan.limit
+    };
+  }
   pastPapersReadPdf(filePath) {
-    const last = PastPaperStore.loadMode(this.dataDir).lastFolder;
+    const last = this._pastPaperFolder();
     if (!last) throw new Error('Choose a past papers folder first.');
     const dir = path.resolve(last);
     const p = path.resolve(String(filePath == null ? '' : filePath));
@@ -1230,4 +1320,4 @@ class OnTaskService {
   async testGetDerived() { return this.engine.derive(this.now()); }
 }
 
-module.exports = { OnTaskService };
+module.exports = { OnTaskService, DEFAULT_PAST_PAPERS_FOLDER };

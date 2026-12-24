@@ -71,6 +71,10 @@ function saveAttempt(dataDir, attempt) {
     earned: attempt.earned, missed: attempt.missed, why: attempt.why,
     model: String(attempt.model || ''), savedBy: 'OnTask Past papers'
   };
+  const schemePage = Number(attempt.schemePage);
+  const schemePageCount = Number(attempt.schemePageCount);
+  if (Number.isInteger(schemePage) && schemePage > 0) record.schemePage = schemePage;
+  if (Number.isInteger(schemePageCount) && schemePageCount > 0) record.schemePageCount = schemePageCount;
   const file = path.join(dir, 'attempt-' + id + '.json');
   const tmp = file + '.tmp-' + process.pid;
   fs.writeFileSync(tmp, JSON.stringify(record, null, 2));

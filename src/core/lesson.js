@@ -149,6 +149,28 @@
     HEDGE_CUE_RE.lastIndex = 0;
     return hedge || /\b(?:i\s+do\s+not\s+know|i\s+don't\s+know|i\s+am\s+not\s+sure|not\s+sure|unsure|uncertain|i\s+guess|might\s+be|maybe|perhaps)\b/.test(s);
   }
+  function isGenericReteach(value) {
+    const s = str(value, 800);
+    if (!s) return false;
+    return /think of a physics formula like a map|rearranging the formula tells you which way to travel|^let us try that a different way|^start again with the worked example|^go back to the worked example|^read the explanation again|^use the worked example/i.test(s);
+  }
+  // Round 45: a re-teach must come from this question and this miss, never a
+  // generic formula-rearrangement template or an old generic fallback.
+  function specificReteach(q, candidate) {
+    const c = str(candidate, 800);
+    if (c && !isGenericReteach(c)) return c;
+    const qr = str(q && q.reteach, 800);
+    if (qr && !isGenericReteach(qr)) return qr;
+    const why = str(q && q.why, 600);
+    if (why) return why;
+    const expected = q && q.type === 'numeric' ? (q.display || q.answer) : (q && (q.model || (q.accept && q.accept[0])));
+    return expected != null && String(expected).trim() ? ('The mark-scheme answer is ' + String(expected).trim() + '.') : '';
+  }
+  function safeTip(tip, q) {
+    const s = str(tip, 400);
+    if (s && !isGenericReteach(s)) return s;
+    return specificReteach(q, '') || 'Include this mark-scheme point clearly.';
+  }
   function teachPointsFor(question, missedLabels) {
     const q = question || {};
     const labels = Array.isArray(missedLabels) ? missedLabels : [];
@@ -176,7 +198,8 @@
           if (words.length && words.filter(function (w) { return low.indexOf(w) >= 0; }).length >= Math.min(2, words.length)) { tip = sentences[i]; break; }
         }
       }
-      if (!tip) tip = fallback || ('Include this mark-scheme point clearly: ' + label + '.');
+      if (!tip) tip = (fallback && !isGenericReteach(fallback)) ? fallback : (str(q.why, 600) || ('Include this mark-scheme point clearly: ' + label + '.'));
+      if (isGenericReteach(tip)) tip = specificReteach(q, '') || ('Include this mark-scheme point clearly: ' + label + '.');
       if (tip.length > 240) tip = tip.slice(0, 237).replace(/\s+\S*$/, '') + '...';
       return { label: label, tip: tip };
     });
@@ -1319,7 +1342,7 @@
       var rw = String(q.why).replace(/^key idea:\s*/i, '').replace(/^the correct answer is:\s*[^.]*\.\s*/i, '');
       keyWhyRepeats = rw.length > 20 && overlap(rw, teach) >= 0.6;
     }
-    var generic = !reteach || nearCopy || keyWhyRepeats || /^(start again with the worked example|read the explanation again|go back to the worked example|go back to the teaching|use the worked example|let us try that a different way)/i.test(reteach) || repeatedTeach;
+    var generic = !reteach || nearCopy || keyWhyRepeats || isGenericReteach(reteach) || /^(start again with the worked example|read the explanation again|go back to the worked example|go back to the teaching|use the worked example|let us try that a different way)/i.test(reteach) || repeatedTeach;
     if (!generic) return;
     var parts = [];
     if (q.why) {
@@ -1335,16 +1358,23 @@
         parts.push('Key idea: ' + whyText);
       }
     }
-    // A second explanation: the same idea in another way (usually an analogy),
-    // so the learner does not just read the first explanation again.
+    // Round 45: allow authored or subject-specific step guidance, but never a
+    // generic formula-rearrangement template. The physics template was removed
+    // from Teaching.autoAnalogy and is filtered here as a safety net.
     var alt = '';
-    if (Teaching) {
+    if (step && (step.analogy || step.formal)) alt = String(step.analogy || step.formal).trim();
+    if (!alt && Teaching) {
       try {
         var styles = Teaching.buildStyles(step || {}, lessonMeta || {});
         alt = String((styles && (styles.analogy || styles.formal)) || '').trim();
-        if (alt && teach && alt.toLowerCase().replace(/\s+/g, ' ').indexOf(teach.toLowerCase().slice(0, 50)) >= 0) alt = '';
-        if (alt && alt.length < 40) alt = '';
       } catch (e) { alt = ''; }
+    }
+    if (alt && teach && alt.toLowerCase().replace(/\s+/g, ' ').indexOf(teach.toLowerCase().slice(0, 50)) >= 0) alt = '';
+    if (alt && (alt.length < 40 || isGenericReteach(alt))) alt = '';
+    if (!alt && q.why) {
+      var shortWhy = String(q.why).trim();
+      if (shortWhy.length > 180 || isGenericReteach(shortWhy)) shortWhy = '';
+      if (shortWhy) alt = 'Use the idea for this question: ' + shortWhy;
     }
     if (alt) parts.push('Another way to see it: ' + alt);
     if (example) {
@@ -1355,7 +1385,7 @@
       var hintText = String(q.hint).trim();
       var hintCore = hintText.replace(/^(?:Start from|Try this):\s*/i, '');
       var hintRepeats = teach && Object.keys(wordSet(hintCore)).length >= 5 && overlap(hintCore, teach) >= 0.6;
-      if (!hintRepeats) parts.push('Hint: ' + hintText);
+      if (!hintRepeats && !isGenericReteach(hintText)) parts.push('Hint: ' + hintText);
     }
     q.reteach = (parts.join(' ') || ('Re-read the step "' + ((step && step.title) || fallbackTitle || 'this step') + '" and follow its first line, then try a fresh question.')).slice(0, 3000);
   }
@@ -1904,6 +1934,33 @@
     }
     return [{ label: 'Correct answer', marks: schemeMarks }];
   }
+  // Round 45: if the awarded points cover the marks available, the mark is
+  // full marks even when the model's summary fields contradict the points.
+  function aiPointsCoverMarks(r, aiPts) {
+    const pts = Array.isArray(aiPts) ? aiPts : [];
+    if (pts.length) {
+      let earned = 0, total = 0;
+      let allEarned = true;
+      pts.forEach(function (p) {
+        const m = p && Number(p.marks) > 0 ? Math.round(Number(p.marks)) : 1;
+        total += m;
+        if (p && (p.earned === true || p.earned === 'true' || p.earned === 1 || p.earned === '1')) earned += m;
+        else allEarned = false;
+      });
+      if (allEarned || (total > 0 && earned >= total)) return true;
+    }
+    const aw = Number(r && r.awarded), tt = Number(r && r.total);
+    return Number.isFinite(aw) && Number.isFinite(tt) && tt > 0 && aw >= tt;
+  }
+  function reconcileFullSummary(rawSummary, ok, awarded, total, fallback) {
+    if (ok) {
+      const s = str(rawSummary, 600);
+      const want = new RegExp('\\b' + awarded + '\\s*(?:of|/)\\s*' + total + '\\b');
+      if (s && want.test(s) && !/\bnot quite\b/i.test(s)) return s;
+      return 'You earned ' + awarded + ' of ' + total + ' mark' + (total === 1 ? '' : 's') + '. All mark-scheme points earned.';
+    }
+    return str(rawSummary, 600) || fallback;
+  }
   // Round 22/30: AI marking result mapped onto the lesson question.
   function aiLessonResult(q, answer, aiMark) {
     const r = aiMark.result || {};
@@ -1913,6 +1970,7 @@
     if (q.type === 'written') {
       const kp = q.keyPoints || [];
       const aiPts = Array.isArray(r.points) ? r.points : [];
+      const fullFromPoints = aiPointsCoverMarks(r, aiPts);
       const byLabel = {};
       aiPts.forEach(function (p) { if (p && p.label != null && byLabel[String(p.label)] == null) byLabel[String(p.label)] = p; });
       const hit = []; const missed = [];
@@ -1923,33 +1981,45 @@
         const marks = Number(k.marks) > 0 ? Math.round(Number(k.marks)) : 1;
         pointMarks[k.label] = marks; totalMarks += marks;
         const p = byLabel[k.label] || (aiPts.length === kp.length ? aiPts[i] : null);
-        const earned = !!(p && p.earned) && !unsure;
+        const earned = !unsure && (!!(p && p.earned) || fullFromPoints);
         const reason = p && typeof p.reason === 'string' ? p.reason.trim() : '';
         points.push({ label: k.label, earned: earned, marks: marks, reason: reason });
         if (earned) { hit.push(k.label); awardedMarks += marks; } else missed.push(k.label);
       });
       if (awardedMarks > totalMarks) awardedMarks = totalMarks;
       const needed = Math.max(1, q.minPoints || 1);
-      const ok = !unsure && hit.length >= needed;
+      const ok = !unsure && (fullFromPoints || hit.length >= needed);
+      let teachPoints = [];
+      if (!ok) {
+        if (Array.isArray(r.teachPoints) && r.teachPoints.length) {
+          teachPoints = r.teachPoints.map(function (t) { return { label: t && t.label != null ? String(t.label) : '', tip: safeTip(t && t.tip, q) }; });
+        } else {
+          teachPoints = teachPointsFor(q, missed);
+        }
+      }
       return {
         correct: ok, result: {
-          correct: ok, given: answer, expected: q.model, why: q.why, reteach: r.reteach || q.reteach,
+          correct: ok, given: answer, expected: q.model, why: q.why, reteach: ok ? '' : specificReteach(q, r.reteach),
           points: points, pointsHit: hit, pointsMissed: missed, pointsTotal: kp.length, pointsNeeded: needed,
           pointMarks: pointMarks, awardedMarks: awardedMarks, totalMarks: totalMarks,
-          teachPoints: Array.isArray(r.teachPoints) && r.teachPoints.length ? r.teachPoints : teachPointsFor(q, missed),
+          teachPoints: teachPoints,
           feedback: r.feedback || '',
           markingUnsure: unsure, markingNote: note, marker: marker,
-          summary: r.summary || ('You earned ' + awardedMarks + ' of ' + totalMarks + ' marks.')
+          summary: reconcileFullSummary(r.summary, ok, awardedMarks, totalMarks, 'You earned ' + awardedMarks + ' of ' + totalMarks + ' marks.')
         }
       };
     }
     const canonical = aiCanonicalPoints(q);
     const aiPts = Array.isArray(r.points) ? r.points : [];
+    const fullFromPoints = aiPointsCoverMarks(r, aiPts);
+    const scoreSaysFull = r.correct === true || (Number(r.awarded) > 0 && Number(r.total) > 0 && Number(r.awarded) >= Number(r.total));
     const byLabel = {};
     aiPts.forEach(function (p) { if (p && p.label != null && byLabel[String(p.label)] == null) byLabel[String(p.label)] = p; });
     const pts = canonical.map(function (cp, i) {
       const src = byLabel[cp.label] || (aiPts.length === canonical.length ? aiPts[i] : (aiPts.length === 1 && canonical.length === 1 ? aiPts[0] : null));
-      const earned = src ? (!!src.earned && !unsure) : (aiPts.length === 0 && !!r.correct && !unsure);
+      let earned = src ? !!src.earned : false;
+      if (!unsure && (fullFromPoints || scoreSaysFull || (aiPts.length === 0 && !!r.correct))) earned = true;
+      if (unsure) earned = false;
       const reason = src && typeof src.reason === 'string' ? src.reason.trim() : '';
       return { label: cp.label, earned: earned, marks: cp.marks, reason: reason };
     });
@@ -1958,19 +2028,27 @@
     if (awardedMarks > totalMarks) awardedMarks = totalMarks;
     const pointMarks = {}; pts.forEach(function (p) { pointMarks[p.label] = p.marks; });
     const missedPts = pts.filter(function (p) { return !p.earned; });
-    const ok = !unsure && awardedMarks >= totalMarks;
+    const ok = !unsure && (fullFromPoints || awardedMarks >= totalMarks);
+    let teachPoints = [];
+    if (!ok && missedPts.length) {
+      if (Array.isArray(r.teachPoints) && r.teachPoints.length) {
+        teachPoints = r.teachPoints.map(function (t) { return { label: t && t.label != null ? String(t.label) : '', tip: safeTip(t && t.tip, q) }; });
+      } else {
+        teachPoints = missedPts.map(function (p) { return { label: p.label, tip: safeTip(r.reteach, q) || 'Check the method and try again.' }; });
+      }
+    }
     const expected = q.type === 'numeric' ? q.display : (q.accept && q.accept[0]) || '';
     return {
       correct: ok, result: {
-        correct: ok, given: answer, expected: expected, why: q.why, reteach: r.reteach || q.reteach,
+        correct: ok, given: answer, expected: expected, why: q.why, reteach: ok ? '' : specificReteach(q, r.reteach),
         points: pts,
         pointsHit: pts.filter(function (p) { return p.earned; }).map(function (p) { return p.label; }),
         pointsMissed: missedPts.map(function (p) { return p.label; }), pointsTotal: pts.length, pointsNeeded: pts.length,
         pointMarks: pointMarks, awardedMarks: awardedMarks, totalMarks: totalMarks,
-        teachPoints: Array.isArray(r.teachPoints) && r.teachPoints.length ? r.teachPoints : (missedPts.length ? missedPts.map(function (p) { return { label: p.label, tip: r.reteach || q.reteach || 'Check the method and try again.' }; }) : []),
+        teachPoints: teachPoints,
         feedback: r.feedback || '',
         markingUnsure: unsure, markingNote: note, marker: marker,
-        summary: r.summary || (ok ? 'Correct.' : 'Not quite.')
+        summary: reconcileFullSummary(r.summary, ok, awardedMarks, totalMarks, ok ? 'Correct.' : (r.summary || 'Not quite.'))
       }
     };
   }

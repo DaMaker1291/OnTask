@@ -218,8 +218,8 @@ function normaliseLocalMark(rawOrText, input, meta) {
     ? hitCount >= Math.max(1, Number(q.minPoints) || 1)
     : awarded >= total);
   const summary = 'You earned ' + awarded + ' of ' + total + ' mark' + (total === 1 ? '' : 's') + '.' + (missed.length ? ' Missed: ' + missed.map(function (p) { return p.label; }).join('; ') + '.' : ' All mark-scheme points earned.');
-  const reteach = nextStep || str(q.reteach, 300) || (missed.length ? 'Go back over: ' + missed.map(function (p) { return p.label; }).join('; ') + '.' : '');
-  const teachPoints = missed.map(function (p) { return { label: p.label, tip: nextStep || p.reason || reteach }; });
+  const reteach = correct ? '' : (nextStep || str(q.reteach, 300) || (missed.length ? 'Go back over: ' + missed.map(function (p) { return p.label; }).join('; ') + '.' : ''));
+  const teachPoints = correct ? [] : missed.map(function (p) { return { label: p.label, tip: nextStep || p.reason || reteach }; });
   const modelLabel = str(m.modelLabel || m.model || '', 120);
   return {
     ok: true,
