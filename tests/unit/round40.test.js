@@ -119,10 +119,11 @@ test('Round 40: mark-scheme band keeps all parts across a standalone mark and a 
   assert.doesNotMatch(band.text, /2 Explain why magnesium/);
   assert.ok(band.lines.includes('5'), 'the standalone mark stays in the band');
 
-  // Asking for a part still reads the whole question band, not only part (a).
+  // Round 46: asking for a specific part reads only that part's band and stops at the sibling part.
   const partBand = Mode.extractMarkSchemeFromPages([page1, page2], '1(a)');
   assert.equal(partBand.found, true);
-  assert.match(partBand.text, /1\(b\) Explain why sodium chloride conducts when molten/);
+  assert.match(partBand.text, /1\(a\) State two properties of ionic compounds/);
+  assert.doesNotMatch(partBand.text, /1\(b\) Explain why sodium chloride conducts when molten/);
   assert.doesNotMatch(partBand.text, /2 Explain why magnesium/);
 
   // A bare number equal to the next question does not stop the band if the next line is part (b) of this question.

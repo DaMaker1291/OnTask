@@ -211,6 +211,167 @@
   function looksLikeQuestionStart(line) {
     return !!lineQuestionNumber(line);
   }
+
+  // ----- Round 46: real question parts and drawing-only questions -----
+  const DRAWING_SKIP_REASON = 'Needs a drawing, so it is skipped.';
+  const ROMAN = ['i', 'ii', 'iii', 'iv', 'v', 'vi', 'vii', 'viii', 'ix', 'x'];
+  function romanNext(token) {
+    const i = ROMAN.indexOf(String(token || '').toLowerCase());
+    return i >= 0 && i + 1 < ROMAN.length ? ROMAN[i + 1] : '';
+  }
+  function normPartLabel(value) {
+    return String(value == null ? '' : value).toLowerCase()
+      .replace(/^\s*question\s*/i, '').replace(/\s+/g, '');
+  }
+  function partInfo(value) {
+    const s = normPartLabel(value);
+    const m = s.match(/^(\d{1,2})(?:\(([a-z])\))?(?:\((i{1,3}|iv|v|vi{1,3}|ix|x)\))?$/i);
+    if (!m) return null;
+    const base = m[1], letter = (m[2] || '').toLowerCase(), roman = (m[3] || '').toLowerCase();
+    return { base: base, letter: letter, roman: roman, label: base + (letter ? '(' + letter + ')' : '') + (roman ? '(' + roman + ')' : '') };
+  }
+  function samePart(a, b) {
+    const pa = partInfo(a), pb = partInfo(b);
+    return !!(pa && pb && pa.label === pb.label);
+  }
+  function isPartDescendant(child, parent) {
+    const c = partInfo(child), p = partInfo(parent);
+    if (!c || !p || c.base !== p.base) return false;
+    if (p.letter && c.letter !== p.letter) return false;
+    if (p.roman && c.roman !== p.roman) return false;
+    return true;
+  }
+  function partFromLine(line, fallbackBase, currentLetter) {
+    const raw = normSpace(line);
+    let m = raw.match(/^(?:Question\s+)?(\d{1,2})\s*(?:\(\s*([a-z])\s*\))?\s*(?:\(\s*(i{1,3}|iv|v|vi{1,3}|ix|x)\s*\))?(?=\s|$|[):]|\.(?=\s|$))/i);
+    if (m) {
+      const base = m[1], letter = (m[2] || '').toLowerCase(), roman = (m[3] || '').toLowerCase();
+      return { base: base, letter: letter, roman: roman, label: base + (letter ? '(' + letter + ')' : '') + (roman ? '(' + roman + ')' : '') };
+    }
+    if (!fallbackBase) return null;
+    m = raw.match(/^\(\s*([a-z])\s*\)\s*(?:\(\s*(i{1,3}|iv|v|vi{1,3}|ix|x)\s*\))?(?=\s|$|[):]|\.(?=\s|$))/i);
+    if (m) {
+      const letter = m[1].toLowerCase(), roman = (m[2] || '').toLowerCase();
+      return { base: String(fallbackBase), letter: letter, roman: roman, label: String(fallbackBase) + '(' + letter + ')' + (roman ? '(' + roman + ')' : '') };
+    }
+    m = raw.match(/^\(\s*(i{1,3}|iv|v|vi{1,3}|ix|x)\s*\)(?=\s|$|[):]|\.(?=\s|$))/i);
+    if (m && currentLetter) {
+      const roman = m[1].toLowerCase();
+      return { base: String(fallbackBase), letter: currentLetter, roman: roman, label: String(fallbackBase) + '(' + currentLetter + ')(' + roman + ')' };
+    }
+    return null;
+  }
+  // Detect only tasks that need marks made on paper: a graph, diagram, apparatus,
+  // circuit or grid. A written question that merely mentions a graph stays in.
+  function needsDrawing(text) {
+    const s = normSpace(text).toLowerCase();
+    if (!s) return false;
+    if (/\b(?:complete|finish|label)\s+the\s+(?:diagram|graph|circuit|drawing|figure|axes)\b/.test(s)) return true;
+    if (/\b(?:describe|explain|state)\b[^.?!]{0,25}\bhow\b[^.?!]{0,20}\b(?:draw|plot|sketch)\b/.test(s)) return false;
+    if (/\b(?:on|use)\s+the\s+grid\s+below\b/.test(s)) return true;
+    if (/\b(?:draw|sketch|plot)\b[^.?!]{0,45}\b(?:graph|diagram|apparatus|circuit|sketch|axes|axis|curve|line|grid|shape|structure|molecule|ray|arrow|chart|points?|data)\b/.test(s)) return true;
+    if (/\bdraw\s+and\s+label\b/.test(s)) return true;
+    if (/\b(?:shade|colour|color)\s+the\s+(?:diagram|graph|circuit|figure|shape)\b/.test(s)) return true;
+    return false;
+  }
+  function marksForPartLines(lines) {
+    const list = Array.isArray(lines) ? lines : [];
+    const first = String(list[0] || '');
+    const firstMarks = marksFromText(first);
+    if (firstMarks.marksAvailable) return firstMarks;
+    return marksFromText(list.join('\n'));
+  }
+  function splitQuestionBlock(block, qNum) {
+    const main = baseQuestionNumber(qNum);
+    const requested = partInfo(qNum);
+    const stem = [];
+    const parts = [];
+    let current = null;
+    let currentLetter = '';
+    (block || []).forEach(function (entry) {
+      const info = partFromLine(entry.line, main, currentLetter);
+      if (info && info.letter) currentLetter = info.letter;
+      const isPart = !!(info && info.base === main && (info.letter || info.roman));
+      if (isPart) {
+        current = { label: info.label, lines: [entry], startLine: entry.lineIndex };
+        parts.push(current);
+      } else if (current) {
+        current.lines.push(entry);
+      } else {
+        stem.push(entry);
+      }
+    });
+    if (!parts.length) {
+      const label = requested ? requested.label : (main || '1');
+      parts.push({ label: label, lines: (block || []).slice(), startLine: block && block[0] ? block[0].lineIndex : 0 });
+    }
+    // A printed parent heading such as 1(a) with no marks and only child parts
+    // (i), (ii) is a heading, not an answer part. Do not invent an answer box.
+    const leafParts = parts.filter(function (p) {
+      const pi = partInfo(p.label);
+      const text = p.lines.map(function (x) { return x.line; }).join('\n');
+      const mk = marksForPartLines(p.lines.map(function (x) { return x.line; }));
+      const hasChild = parts.some(function (q) { return q !== p && isPartDescendant(q.label, p.label) && !isPartDescendant(p.label, q.label); });
+      return !hasChild || mk.marksAvailable || needsDrawing(text) || text.length > 260;
+    });
+    let chosen = leafParts.length ? leafParts : parts;
+    if (requested && (requested.letter || requested.roman)) {
+      const exact = chosen.filter(function (p) { return p.label === requested.label; });
+      if (exact.length) chosen = exact;
+      else {
+        const desc = chosen.filter(function (p) { return isPartDescendant(p.label, requested.label); });
+        if (desc.length) chosen = desc;
+      }
+    }
+    const built = chosen.map(function (p, i) {
+      const lines = p.lines.map(function (x) { return x.line; });
+      const text = normalisePrivateUse(lines.join('\n').trim());
+      const mk = marksForPartLines(lines);
+      const next = chosen[i + 1];
+      const endLine = next ? Math.max(p.startLine, next.startLine - 1) : (block && block.length ? block[block.length - 1].lineIndex : p.startLine);
+      const skipped = needsDrawing(text);
+      return {
+        questionNumber: p.label, label: p.label, questionText: text,
+        pageIndex: block && block[0] ? block[0].pageIndex : 0,
+        startLine: p.startLine, endLine: endLine,
+        marksAvailable: mk.marksAvailable, marksRaw: mk.marksRaw,
+        skipped: skipped, skipReason: skipped ? DRAWING_SKIP_REASON : ''
+      };
+    });
+    return { parts: built, stemText: normalisePrivateUse(stem.map(function (x) { return x.line; }).join('\n').trim()) };
+  }
+  function extractQuestionPartsFromPages(pages, qNum) {
+    const list = Array.isArray(pages) ? pages : [pages];
+    const startRe = questionStartRe(qNum);
+    const main = baseQuestionNumber(qNum);
+    if (!startRe) return { found: false, errorState: 'no-question', message: 'Type a question number first, for example 1 or 2(b).' };
+    for (let pi = 0; pi < list.length; pi += 1) {
+      const lines = splitLines(list[pi]);
+      for (let li = 0; li < lines.length; li += 1) {
+        if (!startRe.test(lines[li])) continue;
+        const block = [];
+        let stopped = false;
+        for (let j = li; j < lines.length; j += 1) {
+          if (j > li) {
+            const qn = lineQuestionNumber(lines[j]);
+            if (qn && String(qn.number) !== String(main)) { stopped = true; break; }
+          }
+          block.push({ line: lines[j], lineIndex: j, pageIndex: pi });
+        }
+        const wholeText = normalisePrivateUse(block.map(function (x) { return x.line; }).join('\n').trim());
+        const split = splitQuestionBlock(block, qNum);
+        const mk = marksFromText(wholeText);
+        return {
+          found: true, questionNumber: normPartLabel(qNum), mainQuestionNumber: main,
+          questionText: wholeText, pageIndex: pi, marksAvailable: mk.marksAvailable, marksRaw: mk.marksRaw,
+          stemText: split.stemText, parts: split.parts,
+          skippedParts: split.parts.filter(function (p) { return p.skipped; }),
+          stoppedAtNextQuestion: stopped
+        };
+      }
+    }
+    return { found: false, errorState: 'question-not-found', message: 'Question ' + normaliseQuestionToken(qNum) + ' was not found in the text of this PDF. Choose another page or type the question number as the paper prints it.' };
+  }
   function baseQuestionNumber(q) {
     const m = String(q || '').match(/^\s*(\d{1,2})/);
     return m ? m[1] : '';
@@ -232,31 +393,28 @@
   }
   function extractQuestionFromPages(pages, qNum) {
     const list = Array.isArray(pages) ? pages : [pages];
-    const startRe = questionStartRe(qNum);
-    const main = baseQuestionNumber(qNum);
-    if (!startRe) return { found: false, errorState: 'no-question', message: 'Type a question number first, for example 1 or 2(b).' };
-    for (let pi = 0; pi < list.length; pi += 1) {
-      const lines = splitLines(list[pi]);
-      for (let li = 0; li < lines.length; li += 1) {
-        if (!startRe.test(lines[li])) continue;
-        const block = [lines[li]];
-        let stopped = false;
-        for (let j = li + 1; j < lines.length; j += 1) {
-          const qn = lineQuestionNumber(lines[j]);
-          if (qn && qn.number !== main) { stopped = true; break; }
-          // A new top-level number in the same main question (e.g. 1 followed by 2 on the same page) is caught above.
-          block.push(lines[j]);
-        }
-        const questionText = normalisePrivateUse(block.join('\n').trim());
-        const mk = marksFromText(questionText);
-        return {
-          found: true, questionText: questionText, pageIndex: pi,
-          marksAvailable: mk.marksAvailable, marksRaw: mk.marksRaw,
-          stoppedAtNextQuestion: stopped
-        };
-      }
+    const token = partInfo(qNum);
+    const whole = extractQuestionPartsFromPages(list, qNum);
+    if (!whole.found) return whole;
+    if (token && !token.letter && !token.roman) {
+      return {
+        found: true, questionText: whole.questionText, pageIndex: whole.pageIndex,
+        marksAvailable: whole.marksAvailable, marksRaw: whole.marksRaw,
+        stoppedAtNextQuestion: whole.stoppedAtNextQuestion,
+        parts: whole.parts
+      };
     }
-    return { found: false, errorState: 'question-not-found', message: 'Question ' + normaliseQuestionToken(qNum) + ' was not found in the text of this PDF. Choose another page or type the question number as the paper prints it.' };
+    // Round 46: a specific part such as 1(a) or 1(a)(ii) returns only that part.
+    const want = token ? token.label : normPartLabel(qNum);
+    let part = whole.parts.find(function (p) { return p.label === want; }) || null;
+    if (!part && whole.parts.length) part = whole.parts[0];
+    if (!part) return whole;
+    return {
+      found: true, questionText: part.questionText, pageIndex: part.pageIndex,
+      marksAvailable: part.marksAvailable, marksRaw: part.marksRaw,
+      stoppedAtNextQuestion: whole.stoppedAtNextQuestion,
+      part: part, parts: whole.parts
+    };
   }
   function countSchemeMarks(lines) {
     let total = 0;
@@ -295,6 +453,8 @@
     const list = Array.isArray(pages) ? pages : [pages];
     const startRe = questionStartRe(qNum);
     const main = baseQuestionNumber(qNum);
+    const requested = partInfo(qNum);
+    const specific = !!(requested && (requested.letter || requested.roman));
     if (!startRe) return { found: false, errorState: 'no-question', message: 'Type a question number first so OnTask can find the mark scheme band.' };
     const flat = [];
     list.forEach(function (pageText, pi) {
@@ -306,16 +466,30 @@
     }
     if (start < 0) return { found: false, errorState: 'scheme-not-found', message: 'The mark scheme band for question ' + normaliseQuestionToken(qNum) + ' was not found in the mark scheme PDF. Nothing will be marked.' };
     const collected = [flat[start].line];
+    let letter = requested ? requested.letter : '';
     for (let i = start + 1; i < flat.length; i += 1) {
+      const lineText = flat[i].line;
       const nextLine = i + 1 < flat.length ? flat[i + 1].line : '';
-      if (isNextQuestionStart(flat[i].line, nextLine, main)) break;
-      if (isColumnHeaderLine(flat[i].line)) continue;
-      collected.push(flat[i].line);
+      if (isNextQuestionStart(lineText, nextLine, main)) break;
+      if (specific) {
+        // Stop when the scheme reaches a sibling or later part of the same question.
+        const info = partFromLine(lineText, main, letter);
+        if (info && info.letter) letter = info.letter;
+        const isExplicitPart = /^\s*(?:Question\s+)?\d{1,2}\s*\(/i.test(lineText) || /^\s*\(\s*[a-z]\s*\)/i.test(lineText) || /^\s*\(\s*(?:i{1,3}|iv|v|vi{1,3}|ix|x)\s*\)/i.test(lineText);
+        if (info && isExplicitPart && info.letter && !isPartDescendant(info.label, requested.label)) break;
+        if (info && isExplicitPart && info.roman && !isPartDescendant(info.label, requested.label)) break;
+        // A bare new roman item without letters is also a sibling.
+        if (!info && /^\s*\(\s*(?:i{1,3}|iv|v|vi{1,3}|ix|x)\s*\)/i.test(lineText) && requested.roman) break;
+      }
+      if (isColumnHeaderLine(lineText)) continue;
+      // A whole-question total is not part of the last part's band.
+      if (specific && /^\s*Total\s+(?:for\s+(?:this\s+)?question\s+)?\d+\s*$/i.test(lineText)) continue;
+      collected.push(lineText);
     }
     const schemeLines = stripTrailingColumnHeader(collected).map(normalisePrivateUse);
     const text = schemeLines.join('\n').trim();
     const schemeMarks = countSchemeMarks(schemeLines);
-    return { found: true, lines: schemeLines, text: text, pageIndex: flat[start].pageIndex, marksAvailableFromScheme: schemeMarks };
+    return { found: true, lines: schemeLines, text: text, pageIndex: flat[start].pageIndex, marksAvailableFromScheme: schemeMarks, requestedPart: requested ? requested.label : '' };
   }
   function hasTextLayer(pages) {
     const list = Array.isArray(pages) ? pages : [pages];
@@ -323,10 +497,14 @@
   }
   function nextQuestionNumber(qNum) {
     const raw = normaliseQuestionToken(qNum);
-    const m = raw.match(/^(\d{1,2})(\s*\(\s*([a-z])\s*\))?$/i);
-    if (!m) return '';
-    if (m[3]) return m[1] + '(' + String.fromCharCode(m[3].toLowerCase().charCodeAt(0) + 1) + ')';
-    return String(Number(m[1]) + 1);
+    const info = partInfo(raw);
+    if (!info) return '';
+    if (info.roman) {
+      const rn = romanNext(info.roman);
+      if (rn) return info.label.replace(/\([^()]*\)$/, '(' + rn + ')');
+    }
+    if (info.letter) return info.base + '(' + String.fromCharCode(info.letter.charCodeAt(0) + 1) + ')';
+    return String(Number(info.base) + 1);
   }
   function examinerLabel(result) {
     const r = result && typeof result === 'object' ? result : {};
@@ -628,6 +806,9 @@
     suggestMarkScheme: suggestMarkScheme, pairingStatus: pairingStatus,
     splitLines: splitLines, questionStartRe: questionStartRe, lineQuestionNumber: lineQuestionNumber,
     marksFromText: marksFromText, extractQuestionFromPages: extractQuestionFromPages,
+    extractQuestionPartsFromPages: extractQuestionPartsFromPages, splitQuestionBlock: splitQuestionBlock,
+    parseQuestionLabel: partInfo, partInfo: partInfo, samePart: samePart, isPartDescendant: isPartDescendant,
+    needsDrawing: needsDrawing, DRAWING_SKIP_REASON: DRAWING_SKIP_REASON,
     extractMarkSchemeFromPages: extractMarkSchemeFromPages, countSchemeMarks: countSchemeMarks, isColumnHeaderLine: isColumnHeaderLine,
     isColumnHeaderGroup: isColumnHeaderGroup,
     hasTextLayer: hasTextLayer, nextQuestionNumber: nextQuestionNumber, pdfBase: pdfBase,

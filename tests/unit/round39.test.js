@@ -91,8 +91,8 @@ test('Round 39: question text, paper marks and the exact mark scheme band are re
   assert.equal(s.found, true);
   assert.match(s.text, /high melting point \(1\)/);
   assert.match(s.text, /conducts electricity when molten \(1\)/);
-  // Round 40: the band for a question keeps all its parts (1(a), 1(b), ...) until the next question.
-  assert.match(s.text, /1\(b\)/);
+  // Round 46: a specific part gets only its own mark-scheme band; the whole question still keeps all parts.
+  assert.doesNotMatch(s.text, /1\(b\)/);
   const whole = Mode.extractMarkSchemeFromPages([SCHEME], '1');
   assert.match(whole.text, /1\(b\) Explain why/);
   const missing = Mode.extractQuestionFromPages(['No numbered question here'], '3');
