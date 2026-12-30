@@ -211,7 +211,7 @@
     if (!P.questionDoc || !P.schemeDoc) { updateInfoDom(); return; }
     const qNum = String(P.qNum || '').trim();
     if (!qNum) { resetParts(); P.analysisError = 'Type a question number, for example 1 or 2(b).'; updateInfoDom(); return; }
-    const key = P.questionFile + '|' + P.schemeFile + '|' + P.page + '|' + qNum;
+    const key = P.questionFile + '|' + P.schemeFile + '|' + qNum;
     const prevByLabel = {};
     let prevActiveLabel = '';
     if (P.analysisKey === key) {
@@ -222,17 +222,19 @@
     P.analyzeBusy = true;
     updateInfoDom();
     try {
-      const qPageText = await getPageText('q:' + P.questionFile, P.questionDoc, P.page);
+      // Round 48: read every page of the paper so a question and its parts are
+      // found across page breaks, even when the next page starts with c) or i).
+      const questionPages = await getAllText('q:' + P.questionFile, P.questionDoc);
       if (token !== P.analysisToken) return;
-      if (!PastPaperMode.hasTextLayer([qPageText])) {
+      if (!PastPaperMode.hasTextLayer(questionPages)) {
         P.textLayerMissing = true; resetParts();
-        P.analysisError = 'This page has no text layer, so OnTask cannot read the question. It will not guess a mark.';
+        P.analysisError = 'This paper has no text layer, so OnTask cannot read the question. It will not guess a mark.';
         updateInfoDom(); return;
       }
-      const partsRes = PastPaperMode.extractQuestionPartsFromPages([qPageText], qNum);
+      const partsRes = PastPaperMode.extractQuestionPartsFromPages(questionPages, qNum);
       if (!partsRes.found) {
         resetParts();
-        P.analysisError = 'Question ' + qNum + ' was not found on this page. Type the question number as printed on this page, or turn to the page where that question starts.';
+        P.analysisError = 'Question ' + qNum + ' was not found in this paper. Type the question number as printed in the paper.';
         updateInfoDom(); return;
       }
       const schemePages = await getAllText('s:' + P.schemeFile, P.schemeDoc);
@@ -246,6 +248,9 @@
           questionNumber: raw.questionNumber || raw.label, label: raw.label || raw.questionNumber,
           questionText: raw.questionText || '', marksAvailable: raw.marksAvailable || null, marksRaw: raw.marksRaw || '',
           skipped: !!raw.skipped, skipReason: raw.skipReason || '',
+          pageIndex: raw.pageIndex || 0,
+          startPageIndex: raw.startPageIndex != null ? raw.startPageIndex : (raw.pageIndex || 0),
+          endPageIndex: raw.endPageIndex != null ? raw.endPageIndex : (raw.pageIndex || 0),
           schemeText: '', schemeLines: [], schemePage: 0, schemePageCount: schemePageCount,
           answer: prev ? (prev.answer || '') : '', result: prev ? (prev.result || null) : null,
           markError: prev ? (prev.markError || '') : '', error: ''
@@ -383,9 +388,9 @@
     });
     return rows;
   }
-  function rowLabelList(rows, main) {
+  function rowLabelList(rows, main, initialLetter) {
     const labels = [];
-    let letter = '';
+    let letter = String(initialLetter || '');
     let started = false;
     const mainStr = String(main || '');
     const startRe = PastPaperMode.questionStartRe(mainStr);
@@ -407,6 +412,44 @@
     });
     return labels;
   }
+  function isPaperFurnitureRow(text) {
+    const s = String(text || '').replace(/\s+/g, ' ').trim();
+    if (!s) return true;
+    if (/^\d{1,3}$/.test(s)) return true;
+    if (/^\*[A-Z0-9]{2,}\*$/i.test(s)) return true;
+    if (/^(?:do not write.*|turn over.*|please turn over.*|answer all questions.*|section\s+[A-Z0-9]{1,3}\b.*|component\s+\d+.*)$/i.test(s)) return true;
+    if (/^[\u2032\u2019'"`.,;:\-–—\s]+$/.test(s)) return true;
+    return false;
+  }
+  function findPartRowOnPage(rows, part) {
+    const info = PastPaperMode.parseQuestionLabel(part.label);
+    const base = info ? info.base : String(part.label || '').replace(/^(\d+).*$/, '$1');
+    let letter = info && info.roman && info.letter ? info.letter : '';
+    const labels = [];
+    let start = -1;
+    for (let i = 0; i < rows.length; i += 1) {
+      const rowInfo = PastPaperMode.partFromLine(rows[i].text, base, letter);
+      let label = '';
+      if (rowInfo && String(rowInfo.base) === String(base)) {
+        if (rowInfo.letter) letter = rowInfo.letter;
+        label = rowInfo.label;
+      }
+      labels.push(label);
+      if (start < 0 && label && label === part.label) start = i;
+    }
+    return { start: start, labels: labels, base: base };
+  }
+  function partEndRow(rows, labels, start, part, base) {
+    let end = start;
+    for (let i = start + 1; i < rows.length; i += 1) {
+      if (PastPaperMode.isTotalLine(rows[i].text)) break;
+      if (labels[i] && !PastPaperMode.isPartDescendant(labels[i], part.label)) break;
+      const qn = PastPaperMode.lineQuestionNumber(rows[i].text);
+      if (qn && String(qn.number) !== String(base)) break;
+      end = i;
+    }
+    return end;
+  }
   async function highlightQuestionPart(page, viewport, ctx) {
     if (!P.partMode || !P.parts.length) return '';
     const part = P.parts[P.activePart];
@@ -416,17 +459,34 @@
     if (!rows.length) return '';
     const info = PastPaperMode.parseQuestionLabel(part.label);
     const base = info ? info.base : String(part.label || '').replace(/^(\d+).*$/, '$1');
-    const labels = rowLabelList(rows, base);
-    const start = labels.indexOf(part.label);
-    if (start < 0) return '';
-    let end = start;
-    for (let i = start + 1; i < rows.length; i += 1) {
-      if (PastPaperMode.isTotalLine(rows[i].text)) break;
-      if (labels[i] && !PastPaperMode.isPartDescendant(labels[i], part.label)) break;
-      const qn = PastPaperMode.lineQuestionNumber(rows[i].text);
-      if (qn && String(qn.number) !== String(base)) break;
-      end = i;
+    const found = findPartRowOnPage(rows, part);
+    let start = found.start;
+    let labels = found.labels;
+    const pageIndex = Math.max(0, (Number(P.page) || 1) - 1);
+    const firstPage = part.startPageIndex != null ? Number(part.startPageIndex) : pageIndex;
+    const lastPage = part.endPageIndex != null ? Number(part.endPageIndex) : firstPage;
+    if (start < 0 && pageIndex >= firstPage && pageIndex <= lastPage) {
+      // The part began on an earlier page. Highlight the continuation content
+      // on this page from the first line after headers and footers.
+      for (let i = 0; i < rows.length; i += 1) {
+        if (!isPaperFurnitureRow(rows[i].text)) { start = i; break; }
+      }
+      if (start < 0) return '';
+      labels = rows.map(function () { return ''; });
+      let letter = info && info.roman && info.letter ? info.letter : '';
+      for (let i = start; i < rows.length; i += 1) {
+        const rowInfo = PastPaperMode.partFromLine(rows[i].text, base, letter);
+        if (rowInfo && String(rowInfo.base) === String(base)) {
+          if (rowInfo.letter) letter = rowInfo.letter;
+          labels[i] = rowInfo.label;
+        }
+      }
+      // The first row on a continuation page belongs to the active part even
+      // if it is plain text, not a label.
+      labels[start] = part.label;
     }
+    if (start < 0) return '';
+    let end = partEndRow(rows, labels, start, part, base);
     if (end < start) end = start;
     function toViewport(x, y) {
       if (viewport && typeof viewport.convertToViewportPoint === 'function') return viewport.convertToViewportPoint(x, y);
@@ -481,9 +541,8 @@
     const baseNum = info ? info.base : (baseMatch ? baseMatch[1] : '');
     let row = null;
     if (info) {
-      const labels = rowLabelList(rows, info.base);
-      const idx = labels.indexOf(info.label);
-      if (idx >= 0) row = rows[idx];
+      const found = findPartRowOnPage(rows, { label: info.label });
+      if (found.start >= 0) row = rows[found.start];
     }
     if (!row) {
       const startRe = PastPaperMode.questionStartRe(qNum);
@@ -898,12 +957,10 @@
   function changePage(value) {
     const n = Math.max(1, Math.min(P.pageCount || 1, Math.floor(Number(value) || 1)));
     if (n === P.page) return;
-    P.analysisToken += 1;
-    resetParts();
-    P.page = n; P.markError = ''; P.analysisError = '';
-    P.questionText = ''; P.marksAvailable = null; P.marksRaw = ''; P.schemeText = ''; P.schemeLines = [];
+    // Round 48: the paper is read on every page, so turning a page keeps the
+    // same parts, answers and mark scheme links. Only the view moves.
+    P.page = n; P.markError = '';
     try { renderApp(); } catch (e) {}
-    scheduleAnalyze();
   }
   function changeQuestionFile(el) {
     P.questionFile = el.value || '';
