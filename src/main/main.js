@@ -17,17 +17,28 @@ app.setName('OnTask');
 });
 app.commandLine.appendSwitch('autoplay-policy', 'user-gesture-required');
 
-const Engine = require('../core/engine');
-const { OnTaskService } = require('./service');
-const { MacAdapter, NullAdapter, TestAdapter } = require('./mac-adapter');
-const { WindowsAdapter } = require('./win-adapter');
 const guard = require('./guard');
 const { shouldBlockShortcut } = require('./shortcuts');
-const { buildSeed } = require('../core/seed');
 const whiteboardServer = require('./whiteboard-server');
-const ocr = require('./ocr');
-const aiMarker = require('./ai-marker');
-const inkHandoff = require('./ink-handoff');
+
+// Round 50: heavy core, OCR and service modules load after the window is on
+// screen so a normal launch never sits hidden while JavaScript is parsed.
+const core = { Engine: null, OnTaskService: null, buildSeed: null };
+let ocrModule = null;
+let aiMarkerModule = null;
+let inkHandoffModule = null;
+let serviceReadyPromise = null;
+function ensureCore() {
+  if (!core.Engine) {
+    core.Engine = require('../core/engine');
+    core.OnTaskService = require('./service').OnTaskService;
+    core.buildSeed = require('../core/seed').buildSeed;
+  }
+  return core;
+}
+function getOcr() { if (!ocrModule) ocrModule = require('./ocr'); return ocrModule; }
+function getAiMarker() { if (!aiMarkerModule) aiMarkerModule = require('./ai-marker'); return aiMarkerModule; }
+function getInkHandoff() { if (!inkHandoffModule) inkHandoffModule = require('./ink-handoff'); return inkHandoffModule; }
 
 let win = null;
 let tray = null;
@@ -38,6 +49,7 @@ let normalBounds = null;
 let serviceStarted = false;
 let studySession = null;
 let wbServer = null;
+let firstPaintPromise = null;
 
 if (!TEST_MODE) {
   const gotLock = app.requestSingleInstanceLock();
@@ -185,7 +197,7 @@ function setLockMode(lock, opts) {
 function createWindow() {
   const preload = path.join(__dirname, '..', 'preload', 'preload.js');
   win = new BrowserWindow({
-    width: 1320, height: 880, minWidth: 320, minHeight: 560, show: false,
+    width: 1320, height: 880, minWidth: 320, minHeight: 560, show: !IS_MAC,
     title: 'OnTask', backgroundColor: '#0C1412',
     titleBarStyle: IS_MAC ? 'hiddenInset' : 'default',
     trafficLightPosition: IS_MAC ? { x: 20, y: 22 } : undefined,
@@ -194,7 +206,11 @@ function createWindow() {
       additionalArguments: TEST_MODE ? ['--ontask-test'] : []
     }
   });
-  win.once('ready-to-show', () => { if (win) { win.show(); win.focus(); } });
+  if (!IS_MAC && !firstPaintPromise) {
+    firstPaintPromise = new Promise(function (resolve) { win.once('ready-to-show', resolve); });
+  }
+  if (IS_MAC) win.once('ready-to-show', () => { if (win) { win.show(); win.focus(); } });
+  else win.once('ready-to-show', () => { if (win && !win.isVisible()) { win.show(); win.focus(); } });
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (event, url) => {
     if (!url.startsWith('file://')) event.preventDefault();
@@ -228,7 +244,9 @@ function createWindow() {
   });
   win.on('closed', () => { win = null; });
   win.webContents.once('did-finish-load', () => {
-    if (!serviceStarted) { serviceStarted = true; service.start(); }
+    ensureService().then(function (svc) {
+      if (!serviceStarted) { serviceStarted = true; try { svc.start(); } catch (e) { console.error('[ontask] service start:', e.message); } }
+    }).catch(function (err) { console.error('[ontask] service start:', err && err.message); });
   });
   win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
 }
@@ -243,7 +261,7 @@ function setupStudyWeb() {
     try {
       if (service && service.hasActiveSession()) {
         const host = new URL(details.url).hostname.toLowerCase();
-        if (Engine.helpers.siteMatches(host, service.engine.state.settings.blockedSites)) {
+        if (ensureCore().Engine.helpers.siteMatches(host, service.engine.state.settings.blockedSites)) {
           service.recordBlockedSite(host);
           callback({ cancel: true }); return;
         }
@@ -261,6 +279,7 @@ function registerIpc() {
   ipcMain.handle('ontask:call', async (_event, method, args) => {
     const a = Array.isArray(args) ? args : [];
     try {
+      await ensureService();
       if (method === 'getSnapshot') return { ok: true, value: service.getSnapshot() };
       if (method === 'whiteboardInfo') {
         if (!wbServer) throw new Error('The local whiteboard is not ready yet.');
@@ -271,7 +290,7 @@ function registerIpc() {
       if (method === 'readWhiteboard') {
         const payload = a[0] || {};
         const settingsAi = service && service.engine ? service.engine.state.settings.ai : {};
-        const status = aiMarker.status(settingsAi);
+        const status = getAiMarker().status(settingsAi);
         const LocalReader = require('../core/local-reader');
         let activeMeta = null;
         try { activeMeta = service && service.engine ? service.engine.whiteboardQuestionMeta() : null; } catch (e) { activeMeta = null; }
@@ -301,7 +320,7 @@ function registerIpc() {
           }
         }
         if (status.configured) {
-          const r = await aiMarker.readHandwriting({
+          const r = await getAiMarker().readHandwriting({
             image: payload.image,
             subject: activeMeta ? activeMeta.subject : '',
             title: activeMeta ? activeMeta.title : '',
@@ -313,7 +332,7 @@ function registerIpc() {
           if (r && r.configured && !r.callFailed && r.unsure) return { ok: true, value: r };
           aiFail = r || { reason: 'The AI handwriting reader did not reply.' };
         }
-        const result = await ocr.recognize({
+        const result = await getOcr().recognize({
           image: payload.image,
           strokes: Array.isArray(payload.strokes) ? payload.strokes : [],
           maths: payload.maths !== false
@@ -346,13 +365,25 @@ function registerIpc() {
           if (!docs) docs = app.getPath('userData');
           baseDir = path.join(docs, 'OnTask Freebuff Handoffs');
         }
-        const saved = inkHandoff.save({ baseDir: baseDir, image: payload.image, meta: meta, recognisedText: payload.recognisedText || '', ocrEngine: payload.ocrEngine || ocr.ENGINE });
+        const saved = getInkHandoff().save({ baseDir: baseDir, image: payload.image, meta: meta, recognisedText: payload.recognisedText || '', ocrEngine: payload.ocrEngine || getOcr().ENGINE });
         clipboard.writeText(saved.prompt);
         return { ok: true, value: Object.assign({ copied: true }, saved) };
       }
       if (method === 'readPaperPage') {
         const payload = a[0] || {};
-        const result = await ocr.recognizePage(payload.image != null ? payload.image : payload);
+        const cacheKey = payload.cacheKey ? String(payload.cacheKey) : '';
+        const pageNo = Number(payload.page) || 0;
+        if (cacheKey) {
+          const cached = service.pastPapersOcrCacheGet(cacheKey, pageNo);
+          if (cached) return { ok: true, value: Object.assign({ ok: true, cached: true }, cached) };
+          if (payload.cacheOnly) return { ok: true, value: { ok: true, cached: false, text: '', confidence: 0, unsure: false } };
+        }
+        const result = await getOcr().recognizePage(payload.image != null ? payload.image : payload, {
+          width: payload.width, height: payload.height, page: pageNo
+        });
+        if (cacheKey && result && result.ok && result.text) {
+          try { service.pastPapersOcrCacheSet(cacheKey, pageNo, result); } catch (e) {}
+        }
         return { ok: true, value: result };
       }
       if (method === 'copyInk') {
@@ -388,7 +419,7 @@ function registerIpc() {
         return { ok: true, value: { canceled: false, lesson: lesson, fileName: path.basename(res.filePaths[0]) } };
       }
       if (method === 'openExternal') {
-        const url = Engine.helpers.normalizeUrl(a[0]);
+        const url = ensureCore().Engine.helpers.normalizeUrl(a[0]);
         if (!url) throw new Error('That link does not look right.');
         if (service.hasActiveSession()) {
           const sourceUrls = service.engine.activeLessonSourceUrls ? service.engine.activeLessonSourceUrls() : [];
@@ -433,6 +464,7 @@ function registerIpc() {
     if (!TEST_MODE) return { ok: false, error: 'Test hooks are off.' };
     const a = Array.isArray(args) ? args : [];
     try {
+      await ensureService();
       if (method === 'readClipboard') { const text = await clipboard.readText(); return { ok: true, value: { text: String(text == null ? '' : text) } }; }
       const map = { advance: 'testAdvance', setFront: 'testSetFront', getFront: 'testGetFront', adapterLog: 'testAdapterLog', exportPackTo: 'testExportPackTo', importPackFrom: 'testImportPackFrom', importLessonFrom: 'testImportLessonFrom', setTeacherUnlocked: 'testSetTeacherUnlocked', getDerived: 'testGetDerived' };
       const fn = map[method];
@@ -448,30 +480,61 @@ function guardOptions() {
   return { dataDir: service.dataDir, appBundlePath: path.resolve(path.dirname(app.getPath('exe')), '..', '..'), uid: typeof process.getuid === 'function' ? process.getuid() : undefined };
 }
 
-app.whenReady().then(() => {
-  buildMenu();
-  const dataDir = DATA_DIR || app.getPath('userData');
-  const seedState = process.env.ONTASK_SEED === 'demo' ? buildSeed(Date.now()) : null;
-  const adapter = TEST_MODE ? new TestAdapter() : (IS_MAC ? new MacAdapter() : (IS_WIN ? new WindowsAdapter() : new NullAdapter()));
-  service = new OnTaskService({
-    dataDir: dataDir, adapter: adapter, testMode: TEST_MODE, platform: process.platform, seedState: seedState,
-    callbacks: {
-      onState: (snap) => { if (win && !win.isDestroyed()) win.webContents.send('ontask:state', snap); },
-      onTick: (payload) => { if (win && !win.isDestroyed()) win.webContents.send('ontask:tick', payload); updateTray(); },
-      onLockMode: (lock, opts) => setLockMode(lock, opts),
-      onEnsureFront: () => ensureFront(),
-      onSetHidden: (hidden) => { if (!win || TEST_MODE) return; try { if (hidden) win.hide(); else { win.show(); updateTray(); } } catch (e) {} },
-      onGuard: (on, sessionId) => {
-        if (TEST_MODE || !IS_MAC) return;
-        const opts = guardOptions();
-        if (!opts) return;
-        if (on) { const r = guard.installGuard(Object.assign({ sessionId: sessionId }, opts)); if (!r.ok) console.error('[ontask] guard:', r.error || r.skipped); }
-        else guard.removeGuard(opts);
+function makeAdapter() {
+  const adapters = require('./mac-adapter');
+  if (TEST_MODE) return new adapters.TestAdapter();
+  if (IS_MAC) return new adapters.MacAdapter();
+  if (IS_WIN) return new require('./win-adapter').WindowsAdapter();
+  return new adapters.NullAdapter();
+}
+function ensureService() {
+  if (service) return Promise.resolve(service);
+  if (serviceReadyPromise) return serviceReadyPromise;
+  serviceReadyPromise = (async function () {
+    try {
+      // Wait for the first painted frame so the window shows its boot screen
+      // before the main thread loads the heavy core modules.
+      if (!IS_MAC && firstPaintPromise) {
+        try { await Promise.race([firstPaintPromise, new Promise(function (resolve) { setTimeout(resolve, 2500); })]); } catch (e) {}
       }
+      const c = ensureCore();
+      const dataDir = DATA_DIR || app.getPath('userData');
+      const seedState = process.env.ONTASK_SEED === 'demo' ? c.buildSeed(Date.now()) : null;
+      const adapter = makeAdapter();
+      const svc = new c.OnTaskService({
+        dataDir: dataDir, adapter: adapter, testMode: TEST_MODE, platform: process.platform, seedState: seedState,
+        callbacks: {
+          onState: (snap) => { if (win && !win.isDestroyed()) win.webContents.send('ontask:state', snap); },
+          onTick: (payload) => { if (win && !win.isDestroyed()) win.webContents.send('ontask:tick', payload); updateTray(); },
+          onLockMode: (lock, opts) => setLockMode(lock, opts),
+          onEnsureFront: () => ensureFront(),
+          onSetHidden: (hidden) => { if (!win || TEST_MODE) return; try { if (hidden) win.hide(); else { win.show(); updateTray(); } } catch (e) {} },
+          onGuard: (on, sessionId) => {
+            if (TEST_MODE || !IS_MAC) return;
+            const opts = guardOptions();
+            if (!opts) return;
+            if (on) { const r = guard.installGuard(Object.assign({ sessionId: sessionId }, opts)); if (!r.ok) console.error('[ontask] guard:', r.error || r.skipped); }
+            else guard.removeGuard(opts);
+          }
+        }
+      });
+      service = svc;
+      setupStudyWeb();
+      // Non-Mac: the window is already visible. Start the service behind it.
+      // Mac keeps the old order and starts on did-finish-load.
+      if (!IS_MAC && !serviceStarted) {
+        serviceStarted = true;
+        try { svc.start(); } catch (e) { console.error('[ontask] service start:', e.message); }
+      }
+      return svc;
+    } catch (err) {
+      serviceReadyPromise = null;
+      throw err;
     }
-  });
-  setupStudyWeb();
-  registerIpc();
+  })();
+  return serviceReadyPromise;
+}
+function startWhiteboardServer() {
   (async () => {
     try {
       wbServer = await whiteboardServer.start({
@@ -482,7 +545,25 @@ app.whenReady().then(() => {
       if (wbServer) console.log('[ontask] local whiteboard on port ' + wbServer.port);
     } catch (err) { console.error('[ontask] whiteboard server:', err && err.message); }
   })();
-  createWindow();
+}
+
+app.whenReady().then(() => {
+  buildMenu();
+  registerIpc();
+  startWhiteboardServer();
+  if (IS_MAC) {
+    // Keep the Mac launch order and ready-to-show behaviour unchanged.
+    ensureService().then(() => { if (!win) createWindow(); }).catch((err) => {
+      console.error('[ontask] service:', err && err.message);
+      if (!win) createWindow();
+    });
+  } else {
+    // Show the window first, then build the service and load the library behind it.
+    createWindow();
+    setTimeout(function () {
+      ensureService().catch(function (err) { console.error('[ontask] service:', err && err.message); });
+    }, 60);
+  }
 
   if (!TEST_MODE) {
     try {
@@ -497,7 +578,7 @@ app.whenReady().then(() => {
   });
 
   app.on('activate', () => {
-    if (!win) createWindow();
+    if (!win) { createWindow(); ensureService().catch(function () {}); }
     else { win.show(); if (lockMode || (service && service.hasActiveSession())) ensureFront(); }
   });
   app.on('hide', () => {
@@ -529,6 +610,6 @@ app.on('window-all-closed', () => {
 app.on('will-quit', () => {
   if (service) service._stopTimer();
   if (wbServer) { try { wbServer.close(); } catch (e) {} wbServer = null; }
-  try { ocr.closeShared(); } catch (e) {}
+  try { if (ocrModule) ocrModule.closeShared(); } catch (e) {}
   destroyTray();
 });

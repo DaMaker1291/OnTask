@@ -514,6 +514,9 @@
         const key = normSpace(line).toLowerCase();
         return {
           line: line, lineIndex: li, pageIndex: pi, pageLineCount: n,
+          prevLine: li > 0 ? lines[li - 1] : '',
+          nextLine: li + 1 < n ? lines[li + 1] : '',
+          next2Line: li + 2 < n ? lines[li + 2] : '',
           isTop: isTop, isBottom: isBottom, isMargin: isTop || isBottom,
           repeatedMargin: (repeat[key] || 0) >= 2 && (isTop || isBottom)
         };
@@ -543,11 +546,19 @@
       if (/^page\s+\d{1,3}(?:\s*(?:of|\/)\s*\d{1,3})?$/i.test(s)) return true;
       if (/^\d{1,3}(?:\s*(?:of|\/)\s*\d{1,3})?$/.test(s)) {
         const num = Number(s.split(/\s|\/|of/i)[0]);
-        // Only the printed page number is furniture. On pages where a question
-        // heading (for example 23) sits near the top after the page number,
-        // keep the heading.
-        if (meta.isTop && meta.lineIndex <= 5 && (num === meta.pageIndex + 1 || num === meta.pageIndex)) return true;
-        if (meta.isBottom && (num === meta.pageIndex + 1 || num === meta.pageIndex)) return true;
+        // Round 50: only the printed page number is furniture. A bare question
+        // number at the top of a page (for example "1" on page 2 or "3" on
+        // page 3) is a real heading when question text or a part follows it.
+        if (meta.isBottom && meta.lineIndex >= meta.pageLineCount - 2 && (num === meta.pageIndex + 1 || num === meta.pageIndex)) return true;
+        if (meta.isTop && meta.lineIndex <= 5 && num === meta.pageIndex + 1) {
+          const next = normSpace(meta.nextLine || '');
+          const next2 = normSpace(meta.next2Line || '');
+          const furniture = !next || /^(?:turn over|please turn over|section\b|part\b|answer (?:all|every)|do not (?:write|turn over)|blank page|component\b|[\u00a9]|copyright|\*[A-Z0-9]+\*|question(?:\s+number)?\b|number\s+answer)/i.test(next) ||
+            /^(?:turn over|section\b|part\b|do not write)/i.test(next2);
+          const startsPart = /^(?:\(?[a-z]{1,4}[).]|\(?\d{1,2}\s*(?:\(?[a-z]|[A-Za-z]))/i.test(next);
+          const nextIsQuestion = startsPart || /^\d{1,2}\s+[A-Za-z]/.test(next) || looksLikeQuestionText(next);
+          if (furniture || !nextIsQuestion) return true;
+        }
       }
       if (/^\*[A-Z0-9]{2,}\*/i.test(s)) return true;
       if (/^(?:IB|H|[GHJ])\/[A-Za-z]\/[A-Za-z0-9]+\/\d+\/\d+$/i.test(s)) return true;
@@ -598,18 +609,13 @@
   const STANDALONE_MARK_RE = /^\s*[\(\[]\s*\d{1,2}\s*(?:marks?|mark)?\s*[\)\]]\s*$/i;
   function marksForPartLines(lines) {
     const list = (Array.isArray(lines) ? lines : []).filter(function (l) { return !isTotalLine(l); });
-    // A part can have its own mark line followed by the parent part's total
-    // (for example "(1)" then "(2 marks)" on Save My Exams style papers).
-    // The first standalone mark belongs to this part.
+    // Round 50: read the mark from the part's own bracket first. A stray
+    // standalone mark later in the block (for example from a badly ordered
+    // OCR column or the next question) must never replace the bracket printed
+    // on the part's own line or directly under it. Reading in line order keeps
+    // Save My Exams' first standalone mark before a later parent total too.
     for (let i = 0; i < list.length; i += 1) {
-      if (!STANDALONE_MARK_RE.test(String(list[i] || ''))) continue;
-      const m = marksFromText(list[i]);
-      if (m.marksAvailable) return m;
-    }
-    const firstMarks = marksFromText(String(list[0] || ''));
-    if (firstMarks.marksAvailable) return firstMarks;
-    for (let i = 0; i < list.length; i += 1) {
-      const m = marksFromText(list[i]);
+      const m = marksFromText(String(list[i] || ''));
       if (m.marksAvailable) return m;
     }
     return { marksAvailable: null, marksRaw: '' };
@@ -670,10 +676,31 @@
       const multiQuestionRef = /^Question\s+\d/i.test(entry.line) && ((entry.line.match(/Question\s+\d/gi) || []).length > 1);
       if (info && info.letter) currentLetter = info.letter;
       const isPart = !!(info && info.base === main && (info.letter || info.roman || info.dot)) && !multiQuestionRef;
-      // Repeating an already-open label with no text is a page footer marker
-      // (OCR prints "3(a)", "3(b)" under answer spaces), not a new part.
-      if (isPart && !partRestText(entry.line) && parts.some(function (p) { return p.label === info.label; })) return;
       if (isPart) {
+        const existing = parts.find(function (p) { return p.label === info.label; });
+        if (existing) {
+          // Round 50: OCR often reads a margin label once on its own and again
+          // on the question line. Keep one part per label and merge/replace the
+          // lines instead of drawing duplicate answer cards. Prefer the line
+          // with real text and its own mark bracket.
+          const rest = partRestText(entry.line);
+          const existingRest = existing.lines.map(function (x) { return partRestText(x.line); }).filter(Boolean).join(' ').trim();
+          const existingHasMarks = !!marksForPartLines(existing.lines.map(function (x) { return x.line; })).marksAvailable;
+          const entryMarks = marksFromText(entry.line);
+          if (!existingRest && rest) {
+            existing.lines = [entry];
+            existing.startLine = entry.lineIndex != null ? entry.lineIndex : existing.startLine;
+            existing.startPageIndex = entry.pageIndex != null ? entry.pageIndex : existing.startPageIndex;
+            existing.endLine = entry.lineIndex != null ? entry.lineIndex : existing.endLine;
+            existing.endPageIndex = entry.pageIndex != null ? entry.pageIndex : existing.endPageIndex;
+          } else if (entryMarks.marksAvailable && !existingHasMarks) {
+            existing.lines[0] = entry;
+          }
+          current = existing;
+          detached = false;
+          if (info.letter) currentLetter = info.letter;
+          return;
+        }
         detached = false;
         current = {
           label: info.label, info: info, lines: [entry],
@@ -684,8 +711,11 @@
         };
         parts.push(current);
       } else if (current) {
-        const curText = current.lines.map(function (x) { return x.line; }).join('\n');
         const hasMarks = marksForPartLines(current.lines.map(function (x) { return x.line; })).marksAvailable;
+        // A standalone mark after this part already has its own bracket is a
+        // parent total or a stray margin token, not part of the question text.
+        if (hasMarks && STANDALONE_MARK_RE.test(normSpace(entry.line))) return;
+        const curText = current.lines.map(function (x) { return x.line; }).join('\n');
         const startsNextContext = /^(?:study|look at|use|the (?:diagram|graph|figure|map|photograph|picture|image|table) (?:below|above|shows|is)|figure\s+\d+|source\s+[A-Z0-9]+\b)/i.test(normSpace(entry.line));
         // Material printed after this part's marks (a figure for the next part,
         // or layout instructions) does not belong to this part's question text.
@@ -814,7 +844,8 @@
     for (let j = lineIndex + 1; j < Math.min(ls.length, lineIndex + 10); j += 1) {
       const s = normSpace(ls[j]);
       if (!s) continue;
-      if (/^(?:\*[A-Z0-9]{2,}\*|['\u2032\u2019]{2,}|do not write.*|turn over.*|please turn over.*|answer all questions.*|accurately drawn)$/i.test(s)) continue;
+      if (/^(?:section\b|part\b|answer all questions.*|answer every question.*|do not write.*|component\b|question(?:\s+number)?$|number\s+answer|\*[A-Z0-9]{2,}\*|['\u2032\u2019]{2,}|accurately drawn)$/i.test(s)) return false;
+      if (/^(?:turn over.*|please turn over.*)$/i.test(s)) continue;
       if (/^diagram not$/i.test(s)) return true;
       if (/^\d{1,3}$/.test(s)) return false;
       if (/^(?:page\s+)?\d{1,3}\s*(?:of|\/)\s*\d{1,3}$/i.test(s)) return false;
@@ -905,11 +936,29 @@
           score = meaningfulQuestionRest(rest) ? 40 : 10;
           if (/^Question\s+\d/i.test(e.line)) score += 5;
         }
-        candidates.push({ pi: pi, ci: i, entry: e, score: score });
+        const isPartLine = !!(toks.tokens.length || (parsed && parsed.dot));
+        candidates.push({ pi: pi, ci: i, entry: e, score: score, partLine: isPartLine });
       }
     }
-    candidates.sort(function (a, b) { return b.score - a.score || a.pi - b.pi || a.ci - b.ci; });
-    let start = candidates.length ? { pi: candidates[0].pi, ci: candidates[0].ci, entry: candidates[0].entry } : null;
+    // Round 50: when a real question heading (for example "2" or
+    // "2 A student investigated...") appears before the first part line, start
+    // there so the stem stays above the parts. Papers that print only
+    // "1 (a) ..." still start at that part line.
+    const sortedCandidates = candidates.slice().sort(function (a, b) { return b.score - a.score || a.pi - b.pi || a.ci - b.ci; });
+    const best = sortedCandidates.length ? sortedCandidates[0] : null;
+    let start = best ? { pi: best.pi, ci: best.ci, entry: best.entry } : null;
+    if (best) {
+      const rootsBefore = candidates.filter(function (c) {
+        if (c.partLine) return false;
+        if (c.pi < best.pi) return true;
+        return c.pi === best.pi && c.ci <= best.ci;
+      });
+      if (rootsBefore.length) {
+        rootsBefore.sort(function (a, b) { return b.pi - a.pi || b.ci - a.ci; });
+        const root = rootsBefore[0];
+        start = { pi: root.pi, ci: root.ci, entry: root.entry };
+      }
+    }
     if (!start) return { found: false, errorState: 'question-not-found', message: 'Question ' + normaliseQuestionToken(qNum) + ' was not found in the text of this PDF. Choose another page or type the question number as the paper prints it.' };
     const block = [];
     let stopped = false;

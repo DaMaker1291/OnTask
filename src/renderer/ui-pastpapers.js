@@ -16,7 +16,7 @@
     qNum: '1', answer: '', answerDraftKey: '',
     questionText: '', marksAvailable: null, marksRaw: '', schemeText: '', schemeLines: [], schemePage: 0, schemePageCount: 0,
     parts: [], partMode: false, activePart: 0, markingPart: -1, resultPart: -1, analysisKey: '', pageHighlightLabel: '', renderedMode: '',
-    analysisError: '', analysisToken: 0, analyzeTimer: null, analyzeBusy: false,
+    analysisError: '', analysisToken: 0, analyzeTimer: null, analyzeBusy: false, ocrNotice: '',
     pdfError: '', textLayerMissing: false,
     marking: false, markError: '', saveError: '', result: null, reviewing: false, attempts: [],
     schemeViewPage: 1, schemeViewPageCount: 1, resultSchemeDoc: null, resultSchemeDocPath: '',
@@ -24,6 +24,36 @@
     renderToken: 0, renderTask: null
   };
   window.PastPapersUI = { state: P, actions: {}, forms: {}, changes: {}, inputs: {}, afterRender: afterRender };
+
+  const OCR_CACHE_VERSION = 'r50-1';
+  const SCAN_TIMEOUT_MS = 25000;
+  const OCR_BUDGET_MS = 40000;
+  const SCHEME_OCR_BUDGET_MS = 15000;
+  const OCR_PAGE_TIMEOUT_MS = 25000;
+  function withTimeout(promise, ms, message) {
+    const wait = Math.max(1, Number(ms) || 1000);
+    return new Promise(function (resolve, reject) {
+      let done = false;
+      const timer = setTimeout(function () {
+        if (done) return;
+        done = true;
+        try { Promise.resolve(promise).catch(function () {}); } catch (e) {}
+        reject(new Error(message || 'The action took too long.'));
+      }, wait);
+      Promise.resolve(promise).then(function (value) {
+        if (done) return;
+        done = true; clearTimeout(timer); resolve(value);
+      }, function (err) {
+        if (done) return;
+        done = true; clearTimeout(timer); reject(err);
+      });
+    });
+  }
+  function scanFolderWithTimeout(folder) {
+    return withTimeout(api.pastPapersScanFolder(folder), SCAN_TIMEOUT_MS,
+      'Scanning the past papers folder took too long. Choose the folder again or refresh the list.');
+  }
+  function ocrSourceFor(source) { return source === 'ocr' || source === 'ocr-cache' || source === 'ocr-weak'; }
 
   function base64ToBytes(b64) {
     const bin = atob(String(b64 || ''));
@@ -67,7 +97,7 @@
     P.answer = ''; P.questionText = ''; P.schemeText = ''; P.schemeLines = []; P.marksAvailable = null; P.marksRaw = '';
     P.schemePage = 0; P.schemePageCount = 0; P.schemeViewPage = 1; P.schemeViewPageCount = 1;
     P.resultSchemeDoc = null; P.resultSchemeDocPath = ''; P.schemeRenderToken += 1;
-    P.analysisError = ''; P.pdfError = ''; P.markError = ''; P.textLayerMissing = false;
+    P.analysisError = ''; P.pdfError = ''; P.markError = ''; P.textLayerMissing = false; P.ocrNotice = '';
   }
   function setMarkButton() {
     const btn = document.getElementById('pp-mark-btn');
@@ -113,6 +143,7 @@
   async function loadInitial() {
     if (P.loading || P.loaded) return;
     P.loading = true;
+    P.folderError = '';
     try {
       const st = await api.pastPapersGetState();
       P.lastFolder = (st && st.lastFolder) || '';
@@ -122,12 +153,15 @@
         P.scanning = true;
         try { renderApp(); } catch (e) {}
         try {
-          const res = await api.pastPapersScanFolder(P.lastFolder);
+          const res = await scanFolderWithTimeout(P.lastFolder);
           applyScanResult(res);
-        } catch (e) { P.folderError = e.message || 'The last folder could not be read. Choose it again.'; P.pdfs = []; P.papers = []; P.subjects = []; P.skipped = []; P.scanSummary = null; P.folderTruncated = false; }
+        } catch (e) {
+          P.folderError = (e && e.message) || 'The last folder could not be read. Choose it again.';
+          P.pdfs = []; P.papers = []; P.subjects = []; P.skipped = []; P.scanSummary = null; P.folderTruncated = false;
+        }
         P.scanning = false;
       }
-    } catch (e) { P.folderError = e.message || 'Past papers could not be loaded.'; }
+    } catch (e) { P.folderError = (e && e.message) || 'Past papers could not be loaded.'; }
     P.loaded = true; P.loading = false; P.scanning = false;
     try { renderApp(); } catch (e) {}
     if (P.attempts.some(function (a) { return a.id === P.answerDraftKey; })) P.answerDraftKey = '';
@@ -159,12 +193,61 @@
     const words = s.match(/[A-Za-z]{2,}/g) || [];
     return words.length >= 4;
   }
-  async function ocrPage(page) {
+  function ocrFileKey(docKey) { return String(docKey || '').replace(/^[a-z]+:/, ''); }
+  function ocrCacheKey(docKey) {
+    const fileKey = ocrFileKey(docKey);
+    const f = findPdf(fileKey) || {};
+    return [docKey, fileKey, Number(f.size) || 0, Number(f.mtimeMs) || 0, OCR_CACHE_VERSION].join('|');
+  }
+  function autoContrastCanvas(canvas) {
     try {
-      if (!api || typeof api.readPaperPage !== 'function') return '';
+      const ctx = canvas.getContext('2d');
+      const img = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const d = img.data;
+      const hist = new Uint32Array(256);
+      let count = 0;
+      for (let i = 0; i < d.length; i += 16) {
+        const lum = (d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8;
+        hist[lum] += 1; count += 1;
+      }
+      if (!count) return;
+      let acc = 0, lo = 0, hi = 255;
+      const lowTarget = Math.floor(count * 0.02);
+      for (let v = 0; v < 256; v += 1) { acc += hist[v]; if (acc >= lowTarget) { lo = v; break; } }
+      acc = 0;
+      const highTarget = Math.ceil(count * 0.98);
+      for (let v = 255; v >= 0; v -= 1) { acc += hist[v]; if (acc >= count - highTarget) { hi = v; break; } }
+      if (hi - lo < 60) { lo = 0; hi = 255; }
+      if (lo <= 8 && hi >= 247) return;
+      const range = Math.max(1, hi - lo);
+      const lut = new Uint8Array(256);
+      for (let v = 0; v < 256; v += 1) {
+        let n = ((v - lo) * 255) / range;
+        n = n < 0 ? 0 : (n > 255 ? 255 : n);
+        lut[v] = n | 0;
+      }
+      for (let i = 0; i < d.length; i += 4) {
+        const lum = (d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8;
+        const v = lut[lum]; d[i] = v; d[i + 1] = v; d[i + 2] = v;
+      }
+      ctx.putImageData(img, 0, 0);
+    } catch (e) {}
+  }
+  async function ocrPage(page, docKey, pageNum) {
+    const cacheKey = ocrCacheKey(docKey);
+    if (!api || typeof api.readPaperPage !== 'function') return { text: '', unsure: false, confidence: 0, cached: false };
+    // Round 50: check the saved OCR result first so reopening a scanned paper
+    // is instant and does not render or OCR the page again.
+    try {
+      const hit = await withTimeout(api.readPaperPage('', { cacheKey: cacheKey, page: pageNum, cacheOnly: true }), 5000, 'OCR cache lookup took too long.');
+      if (hit && hit.cached && hit.text) {
+        return { text: String(hit.text), unsure: !!hit.unsure, confidence: Number(hit.confidence) || 0, cached: true };
+      }
+    } catch (e) {}
+    try {
       const base = page.getViewport({ scale: 1 });
-      // 180 dpi (2.5x) keeps small mark tokens such as "(1)" readable to Tesseract.
-      const scale = Math.max(1.5, Math.min(2.5, 1600 / (base.width || 595)));
+      // About 150 dpi keeps small mark brackets readable and keeps OCR fast.
+      const scale = Math.max(1.4, Math.min(2.2, 1240 / (base.width || 595)));
       const vp = page.getViewport({ scale: scale });
       const canvas = document.createElement('canvas');
       canvas.width = Math.max(1, Math.floor(vp.width));
@@ -173,10 +256,17 @@
       ctx.fillStyle = '#ffffff';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       await page.render({ canvasContext: ctx, viewport: vp }).promise;
-      const res = await api.readPaperPage(canvas.toDataURL('image/png'));
-      const text = res && res.text ? String(res.text) : '';
-      return pageTextUsable(text) ? text : '';
-    } catch (e) { return ''; }
+      autoContrastCanvas(canvas);
+      const res = await withTimeout(api.readPaperPage(canvas.toDataURL('image/jpeg', 0.9), {
+        cacheKey: cacheKey, page: pageNum, width: canvas.width, height: canvas.height
+      }), OCR_PAGE_TIMEOUT_MS, 'Offline OCR took too long on this page.');
+      if (!res || res.text == null || res.text === '') {
+        if (res && res.ok === false) return { text: '', unsure: false, confidence: 0, cached: false };
+        return { text: '', unsure: !!(res && res.unsure), confidence: 0, cached: false };
+      }
+      const text = String(res.text || '');
+      return { text: text, unsure: !!res.unsure, confidence: Number(res.confidence) || 0, cached: !!res.cached };
+    } catch (e) { return { text: '', unsure: true, confidence: 0, cached: false }; }
   }
   async function getPageText(docKey, doc, pageNum) {
     const key = docKey + '|' + pageNum;
@@ -206,25 +296,33 @@
       P.pageTexts[key] = out; P.pageSources[key] = 'text';
       return out;
     }
-    // Round 49: photo scans, image-only school trials and PDFs with a broken or
-    // missing text layer are read with the bundled offline OCR.
-    const ocrText = await ocrPage(page);
-    if (ocrText) {
-      P.pageTexts[key] = ocrText; P.pageSources[key] = 'ocr';
-      return ocrText;
+    // Round 49/50: photo scans, image-only school trials and PDFs with a broken
+    // or missing text layer are read with the bundled offline OCR.
+    const ocr = await ocrPage(page, docKey, pageNum);
+    if (ocr && pageTextUsable(ocr.text)) {
+      P.pageTexts[key] = ocr.text;
+      P.pageSources[key] = ocr.unsure ? 'ocr-weak' : (ocr.cached ? 'ocr-cache' : 'ocr');
+      return ocr.text;
+    }
+    if (ocr && ocr.unsure) {
+      P.pageTexts[key] = ''; P.pageSources[key] = 'ocr-weak';
+      return '';
     }
     P.pageTexts[key] = out; P.pageSources[key] = out.trim() ? 'weak' : 'none';
     return out;
   }
   async function getAllText(docKey, doc, opts) {
     const o = opts || {};
+    const startedAt = Date.now();
     const parts = [];
     let sawOcr = false;
     let doneAt = -1;
+    let timedOut = false;
     for (let i = 1; i <= doc.numPages; i += 1) {
       const text = await getPageText(docKey, doc, i);
       parts.push(text);
-      if (P.pageSources[docKey + '|' + i] === 'ocr') sawOcr = true;
+      const source = P.pageSources[docKey + '|' + i] || '';
+      if (ocrSourceFor(source)) sawOcr = true;
       if (o.done && sawOcr) {
         let ok = false;
         try { ok = !!o.done(parts, i, doc.numPages); } catch (e) { ok = false; }
@@ -234,8 +332,9 @@
           if (i >= doneAt + extra || i >= doc.numPages) break;
         }
       }
+      if (o.budgetMs && Date.now() - startedAt > o.budgetMs) { timedOut = true; break; }
     }
-    return parts;
+    return { pages: parts, timedOut: timedOut };
   }
 
   function scheduleAnalyze() {
@@ -252,6 +351,7 @@
     P.schemeLines = [];
     P.schemePage = 0; P.schemePageCount = 0;
     P.textLayerMissing = false;
+    P.ocrNotice = '';
     if (!P.questionDoc || !P.schemeDoc) { updateInfoDom(); return; }
     const qNum = String(P.qNum || '').trim();
     if (!qNum) { resetParts(); P.analysisError = 'Type a question number, for example 1 or 2(b).'; updateInfoDom(); return; }
@@ -268,13 +368,28 @@
     try {
       // Round 48: read every page of the paper so a question and its parts are
       // found across page breaks, even when the next page starts with c) or i).
-      const questionPages = await getAllText('q:' + P.questionFile, P.questionDoc, {
+      const qKeyPrefix = 'q:' + P.questionFile;
+      const questionRead = await getAllText(qKeyPrefix, P.questionDoc, {
         done: function (pages, pageNo, totalPages) {
           const r = PastPaperMode.extractQuestionPartsFromPages(pages, qNum);
           return !!r.found && (!!r.stoppedAtNextQuestion || pageNo >= totalPages);
-        }
+        },
+        budgetMs: OCR_BUDGET_MS
       });
+      const questionPages = questionRead.pages;
       if (token !== P.analysisToken) return;
+      function weakPageIn(prefix, fromPage, toPage) {
+        for (let p = Math.max(1, fromPage); p <= toPage; p += 1) {
+          if (P.pageSources[prefix + '|' + p] === 'ocr-weak') return p;
+        }
+        return 0;
+      }
+      function ocrUsedIn(prefix, fromPage, toPage) {
+        for (let p = Math.max(1, fromPage); p <= toPage; p += 1) {
+          if (ocrSourceFor(P.pageSources[prefix + '|' + p])) return true;
+        }
+        return false;
+      }
       if (!PastPaperMode.hasTextLayer(questionPages)) {
         P.textLayerMissing = true; resetParts();
         P.analysisError = 'This paper has no readable text layer, and offline OCR could not read any words. OnTask cannot read the question and will not guess a mark.';
@@ -283,11 +398,34 @@
       const partsRes = PastPaperMode.extractQuestionPartsFromPages(questionPages, qNum);
       if (!partsRes.found) {
         resetParts();
-        P.analysisError = 'Question ' + qNum + ' was not found in this paper. Type the question number as printed in the paper.';
+        const weakQ = weakPageIn(qKeyPrefix, 1, questionPages.length);
+        if (weakQ) {
+          P.analysisError = 'Offline OCR was not sure it read question paper page ' + weakQ + '. OnTask will not guess the question, parts or marks. Try a clearer copy or check the image.';
+        } else if (questionRead.timedOut && ocrUsedIn(qKeyPrefix, 1, questionPages.length)) {
+          P.analysisError = 'Offline OCR stopped after reading ' + questionPages.length + ' pages because it took too long. OnTask will not guess the question or its marks. Try again or use a clearer scan.';
+        } else {
+          P.analysisError = 'Question ' + qNum + ' was not found in this paper. Type the question number as printed in the paper.';
+        }
         updateInfoDom(); return;
       }
+      const qStartPage = Math.max(1, (Number(partsRes.startPageIndex) || 0) + 1);
+      const qEndPage = Math.max(qStartPage, (Number(partsRes.endPageIndex) || 0) + 1);
+      const weakQuestionPage = weakPageIn(qKeyPrefix, qStartPage, qEndPage);
+      if (weakQuestionPage) {
+        resetParts();
+        P.analysisError = 'Offline OCR was not sure it read question paper page ' + weakQuestionPage + '. OnTask will not guess the question, parts or marks. Try a clearer copy or check the image.';
+        updateInfoDom(); return;
+      }
+      if (questionRead.timedOut) {
+        resetParts();
+        P.analysisError = 'Offline OCR stopped after reading ' + questionPages.length + ' pages because it took too long. OnTask will not guess the rest of the question or its marks. Try again or use a clearer scan.';
+        updateInfoDom(); return;
+      }
+      let ocrNotice = ocrUsedIn(qKeyPrefix, qStartPage, qEndPage)
+        ? 'Offline OCR read this scanned paper. Check each part, mark and mark scheme against the page image before answering.' : '';
       const rawParts = partsRes.parts || [];
-      const schemePages = await getAllText('s:' + P.schemeFile, P.schemeDoc, {
+      const sKeyPrefix = 's:' + P.schemeFile;
+      const schemeRead = await getAllText(sKeyPrefix, P.schemeDoc, {
         done: function (pages) {
           if (!rawParts.length) return false;
           return rawParts.every(function (raw) {
@@ -295,11 +433,14 @@
             return PastPaperMode.extractMarkSchemeFromPages(pages, raw.questionNumber || raw.label).found;
           });
         },
-        extraAfterDone: 1
+        extraAfterDone: 1,
+        budgetMs: SCHEME_OCR_BUDGET_MS
       });
+      const schemePages = schemeRead.pages;
       if (token !== P.analysisToken) return;
       const schemeReadable = PastPaperMode.hasTextLayer(schemePages);
       const schemePageCount = P.schemeDoc.numPages || schemePages.length || 1;
+      const schemeAnyOcr = ocrUsedIn(sKeyPrefix, 1, schemePages.length);
       const built = [];
       rawParts.forEach(function (raw) {
         const prev = prevByLabel[raw.questionNumber];
@@ -322,23 +463,41 @@
           } else {
             const sRes = PastPaperMode.extractMarkSchemeFromPages(schemePages, part.questionNumber);
             if (!sRes.found) {
-              part.error = 'The mark scheme band for question ' + part.questionNumber + ' was not found in the mark scheme PDF. Nothing will be marked.';
+              const weakScheme = weakPageIn(sKeyPrefix, 1, schemePages.length);
+              if (weakScheme) {
+                part.error = 'Offline OCR was not sure it read mark scheme page ' + weakScheme + '. OnTask will not show a guessed mark scheme or mark. Nothing will be marked.';
+              } else if (schemeRead.timedOut && schemeAnyOcr) {
+                part.error = 'Offline OCR stopped after reading ' + schemePages.length + ' mark scheme pages because it took too long. Nothing will be marked.';
+              } else {
+                part.error = 'The mark scheme band for question ' + part.questionNumber + ' was not found in the mark scheme PDF. Nothing will be marked.';
+              }
             } else {
-              let marks = part.marksAvailable, rawMarks = part.marksRaw;
-              if (!marks && sRes.marksAvailableFromScheme) { marks = sRes.marksAvailableFromScheme; rawMarks = 'from mark scheme'; }
-              part.marksAvailable = marks || null;
-              part.marksRaw = rawMarks || '';
-              part.schemeText = sRes.text;
-              part.schemeLines = sRes.lines;
-              P.schemePage = Math.max(1, (Number(sRes.pageIndex) || 0) + 1);
-              part.schemePage = P.schemePage;
-              part.schemePageCount = schemePageCount;
-              if (!part.marksAvailable) part.error = 'The marks for question ' + part.questionNumber + ' could not be read from this page or the mark scheme. Choose another question or page. Nothing was marked.';
+              const schemePageNo = Math.max(1, (Number(sRes.pageIndex) || 0) + 1);
+              if (weakPageIn(sKeyPrefix, schemePageNo, schemePageNo)) {
+                part.error = 'Offline OCR was not sure it read mark scheme page ' + schemePageNo + ' for question ' + part.questionNumber + '. OnTask will not show a guessed mark scheme or mark. Nothing will be marked.';
+              } else {
+                let marks = part.marksAvailable, rawMarks = part.marksRaw;
+                if (!marks && sRes.marksAvailableFromScheme) { marks = sRes.marksAvailableFromScheme; rawMarks = 'from mark scheme'; }
+                part.marksAvailable = marks || null;
+                part.marksRaw = rawMarks || '';
+                part.schemeText = sRes.text;
+                part.schemeLines = sRes.lines;
+                P.schemePage = Math.max(1, (Number(sRes.pageIndex) || 0) + 1);
+                part.schemePage = P.schemePage;
+                part.schemePageCount = schemePageCount;
+                if (!part.marksAvailable) part.error = 'The marks for question ' + part.questionNumber + ' could not be read from this page or the mark scheme. Choose another question or page. Nothing was marked.';
+              }
             }
           }
         }
         built.push(part);
       });
+      if (schemeAnyOcr) {
+        ocrNotice = ocrNotice
+          ? 'Offline OCR read this scanned paper and mark scheme. Check each part, mark and mark scheme wording against the page images before answering.'
+          : 'Offline OCR read this scanned mark scheme. Check the wording and mark against the page image before answering.';
+      }
+      P.ocrNotice = ocrNotice;
       P.analysisKey = key;
       P.parts = built;
       P.partMode = built.length > 1 || built.some(function (p) { return /\(\s*[a-z]\s*\)/i.test(p.label || ''); });
@@ -854,6 +1013,7 @@
       return '<div class="pp-work">' + viewer +
         '<aside class="card pp-answer-card pp-parts-card" aria-label="Answers for each question part">' +
           '<h2 class="section-title">Answer each part</h2>' +
+          (P.ocrNotice ? '<p class="pp-muted pp-ocr-notice" role="status">' + esc(P.ocrNotice) + '</p>' : '') +
           '<p class="pp-muted">Exam practice only. Each part is marked on its own marks and its own mark scheme lines.</p>' +
           '<label class="pp-field-label" for="pp-qnum">Question number</label>' +
           '<input id="pp-qnum" class="input pp-qnum" type="text" value="' + attr(P.qNum) + '" data-input="ppQNum" autocomplete="off" spellcheck="false" placeholder="e.g. 1 or 2(b)">' +
@@ -865,6 +1025,7 @@
     return '<div class="pp-work">' + viewer +
       '<aside class="card pp-answer-card" aria-label="Answer box">' +
         '<h2 class="section-title">Your answer</h2>' +
+        (P.ocrNotice ? '<p class="pp-muted pp-ocr-notice" role="status">' + esc(P.ocrNotice) + '</p>' : '') +
         '<p class="pp-muted">Exam practice only. No lesson steps and no hints before marking.</p>' +
         '<label class="pp-field-label" for="pp-qnum">Question number</label>' +
         '<input id="pp-qnum" class="input pp-qnum" type="text" value="' + attr(P.qNum) + '" data-input="ppQNum" autocomplete="off" spellcheck="false" placeholder="e.g. 1 or 2(b)">' +
@@ -968,10 +1129,15 @@
       clearPaperSelection();
       P.scanning = true;
       try { renderApp(); } catch (e) {}
-      const scan = await api.pastPapersScanFolder(P.lastFolder);
-      applyScanResult(scan);
+      try {
+        const scan = await scanFolderWithTimeout(P.lastFolder);
+        applyScanResult(scan);
+      } catch (e) {
+        P.folderError = (e && e.message) || 'That folder could not be opened.';
+        P.pdfs = []; P.papers = []; P.subjects = []; P.skipped = []; P.scanSummary = null; P.folderTruncated = false;
+      }
       P.scanning = false;
-    } catch (e) { P.scanning = false; P.folderError = e.message || 'That folder could not be opened.'; }
+    } catch (e) { P.scanning = false; P.folderError = (e && e.message) || 'That folder could not be opened.'; }
     try { renderApp(); } catch (e) {}
   }
   async function refreshFolder() {
@@ -979,12 +1145,12 @@
     P.folderError = ''; P.scanning = true;
     try { renderApp(); } catch (e) {}
     try {
-      const res = await api.pastPapersScanFolder(P.lastFolder);
+      const res = await scanFolderWithTimeout(P.lastFolder);
       applyScanResult(res);
       if (P.questionFile && !findPdf(P.questionFile)) { P.questionFile = ''; P.schemeFile = ''; P.questionDoc = null; P.schemeDoc = null; P.result = null; }
       if (P.schemeFile && !findPdf(P.schemeFile)) { P.schemeFile = ''; P.schemeDoc = null; P.result = null; }
       P.attempts = ((await api.pastPapersGetState()) || {}).attempts || P.attempts;
-    } catch (e) { P.folderError = e.message || 'The folder could not be read.'; }
+    } catch (e) { P.folderError = (e && e.message) || 'The folder could not be read.'; }
     P.scanning = false;
     try { renderApp(); } catch (e) {}
   }
@@ -995,7 +1161,7 @@
     P.openBusy = true; P.pdfError = ''; P.analysisError = ''; P.markError = ''; P.result = null; P.reviewing = false; P.saveError = '';
     resetParts();
     P.analysisToken += 1;
-    P.docs = {}; P.pageTexts = {}; P.pageSources = {}; P.questionDoc = null; P.schemeDoc = null; P.schemeText = ''; P.schemeLines = []; P.schemePage = 0; P.schemePageCount = 0; P.questionText = ''; P.marksAvailable = null; P.marksRaw = ''; P.page = 1; P.pageCount = 0; P.zoom = 1; P.fitWidth = true; P.answer = ''; P.qNum = '1';
+    P.docs = {}; P.pageTexts = {}; P.pageSources = {}; P.questionDoc = null; P.schemeDoc = null; P.schemeText = ''; P.schemeLines = []; P.schemePage = 0; P.schemePageCount = 0; P.questionText = ''; P.marksAvailable = null; P.marksRaw = ''; P.page = 1; P.pageCount = 0; P.zoom = 1; P.fitWidth = true; P.answer = ''; P.qNum = '1'; P.ocrNotice = ''; P.analysisError = '';
     P.resultSchemeDoc = null; P.resultSchemeDocPath = ''; P.schemeViewPage = 1; P.schemeViewPageCount = 1; P.schemeRenderToken += 1;
     try { renderApp(); } catch (e) {}
     try {
@@ -1031,7 +1197,7 @@
     P.schemeFile = '';
     resetParts();
     P.questionDoc = null; P.schemeDoc = null; P.docs = {}; P.pageTexts = {}; P.pageSources = {}; P.result = null; P.reviewing = false; P.pdfError = ''; P.markError = '';
-    P.schemeText = ''; P.schemeLines = []; P.schemePage = 0; P.schemePageCount = 0; P.questionText = ''; P.marksAvailable = null; P.marksRaw = ''; P.analysisError = '';
+    P.schemeText = ''; P.schemeLines = []; P.schemePage = 0; P.schemePageCount = 0; P.questionText = ''; P.marksAvailable = null; P.marksRaw = ''; P.analysisError = ''; P.ocrNotice = '';
     P.resultSchemeDoc = null; P.resultSchemeDocPath = ''; P.schemeViewPage = 1; P.schemeViewPageCount = 1; P.schemeRenderToken += 1;
     if (P.questionFile) {
       const listed = P.papers.find(function (p) { return p.rel === P.questionFile; });
@@ -1057,7 +1223,7 @@
     P.schemeFile = el.value || '';
     resetParts();
     P.schemeDoc = null; P.questionDoc = null; P.docs = {}; P.pageTexts = {}; P.pageSources = {}; P.result = null; P.reviewing = false; P.pdfError = ''; P.markError = '';
-    P.schemeText = ''; P.schemeLines = []; P.schemePage = 0; P.schemePageCount = 0; P.questionText = ''; P.marksAvailable = null; P.marksRaw = ''; P.analysisError = '';
+    P.schemeText = ''; P.schemeLines = []; P.schemePage = 0; P.schemePageCount = 0; P.questionText = ''; P.marksAvailable = null; P.marksRaw = ''; P.analysisError = ''; P.ocrNotice = '';
     P.resultSchemeDoc = null; P.resultSchemeDocPath = ''; P.schemeViewPage = 1; P.schemeViewPageCount = 1; P.schemeRenderToken += 1;
     P.pairMessage = pairInfo().message;
     try { renderApp(); } catch (e) {}

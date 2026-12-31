@@ -62,8 +62,17 @@ api.readWhiteboard = async (image, options) => {
   if (!res || !res.ok) throw new Error((res && res.error) || 'Could not read the handwriting.');
   return res.value;
 };
-api.readPaperPage = async (image) => {
-  const res = await ipcRenderer.invoke('ontask:call', 'readPaperPage', [{ image: String(image || '') }]);
+api.readPaperPage = async (image, options) => {
+  const opts = options && typeof options === 'object' ? options : {};
+  const payload = {
+    image: String(image || ''),
+    cacheKey: opts.cacheKey ? String(opts.cacheKey) : '',
+    page: Number(opts.page) || 0,
+    width: Number(opts.width) || 0,
+    height: Number(opts.height) || 0,
+    cacheOnly: !!opts.cacheOnly
+  };
+  const res = await ipcRenderer.invoke('ontask:call', 'readPaperPage', [payload]);
   if (!res || !res.ok) throw new Error((res && res.error) || 'Could not read the page image.');
   return res.value;
 };

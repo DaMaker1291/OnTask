@@ -5,6 +5,7 @@
  */
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 const Engine = require('../core/engine');
 const unlock = require('../core/unlock');
 const srs = require('../core/srs');
@@ -27,31 +28,53 @@ function getPastPaperPdfjs() {
   if (!pastPaperPdfjs) pastPaperPdfjs = require(path.join(__dirname, '..', 'renderer', 'vendor', 'pdf.js'));
   return pastPaperPdfjs;
 }
-async function readPdfFirstPageText(filePath) {
+function withTimeout(promise, ms, message) {
+  const wait = Math.max(1, Number(ms) || 1500);
+  return new Promise(function (resolve, reject) {
+    let done = false;
+    const timer = setTimeout(function () {
+      if (done) return;
+      done = true;
+      try { Promise.resolve(promise).catch(function () {}); } catch (e) {}
+      reject(new Error(message || 'The PDF read took too long.'));
+    }, wait);
+    Promise.resolve(promise).then(function (value) {
+      if (done) return;
+      done = true; clearTimeout(timer); resolve(value);
+    }, function (err) {
+      if (done) return;
+      done = true; clearTimeout(timer); reject(err);
+    });
+  });
+}
+async function readPdfFirstPageText(filePath, timeoutMs) {
   let stat;
   try { stat = fs.statSync(filePath); } catch (e) { return ''; }
   if (!stat.isFile() || stat.size <= 0 || stat.size > 150 * 1024 * 1024) return '';
   const data = new Uint8Array(fs.readFileSync(filePath));
   const pdfjs = getPastPaperPdfjs();
-  const doc = await pdfjs.getDocument({ data: data, isEvalSupported: false, disableFontFace: true, useWorkerFetch: false, verbosity: 0 }).promise;
-  try {
-    if (!doc || !doc.numPages) return '';
-    const page = await doc.getPage(1);
-    const tc = await page.getTextContent();
-    let out = '';
-    let lastY = null;
-    (tc.items || []).forEach(function (it) {
-      if (!it || typeof it.str !== 'string') return;
-      const y = it.transform && it.transform.length >= 6 ? it.transform[5] : null;
-      if (lastY !== null && y !== null && Math.abs(y - lastY) > 2.2) out += '\n';
-      out += it.str;
-      if (it.hasEOL) out += '\n';
-      lastY = y;
-    });
-    return out.slice(0, 20000);
-  } finally {
-    try { if (doc && typeof doc.destroy === 'function') await doc.destroy(); } catch (e) {}
-  }
+  const task = (async function () {
+    const doc = await pdfjs.getDocument({ data: data, isEvalSupported: false, disableFontFace: true, useWorkerFetch: false, verbosity: 0 }).promise;
+    try {
+      if (!doc || !doc.numPages) return '';
+      const page = await doc.getPage(1);
+      const tc = await page.getTextContent();
+      let out = '';
+      let lastY = null;
+      (tc.items || []).forEach(function (it) {
+        if (!it || typeof it.str !== 'string') return;
+        const y = it.transform && it.transform.length >= 6 ? it.transform[5] : null;
+        if (lastY !== null && y !== null && Math.abs(y - lastY) > 2.2) out += '\n';
+        out += it.str;
+        if (it.hasEOL) out += '\n';
+        lastY = y;
+      });
+      return out.slice(0, 20000);
+    } finally {
+      try { if (doc && typeof doc.destroy === 'function') await doc.destroy(); } catch (e) {}
+    }
+  })();
+  return withTimeout(task, Number(timeoutMs) > 0 ? Number(timeoutMs) : 1800, 'Reading the first page of a PDF took too long.');
 }
 
 class OnTaskService {
@@ -1206,9 +1229,12 @@ class OnTaskService {
     const scan = this._pastPaperFiles(dir);
     return { lastFolder: dir, files: scan.files, totalFound: scan.totalFound, truncated: scan.truncated, limit: scan.limit };
   }
-  async _pastPaperFirstPageTexts(entries) {
+  async _pastPaperFirstPageTexts(entries, opts) {
     const list = Array.isArray(entries) ? entries : [];
+    const o = opts || {};
     const out = new Array(list.length);
+    const deadline = Date.now() + Math.max(200, Number(o.timeoutMs) > 0 ? Number(o.timeoutMs) : 8000);
+    const perFile = Math.max(200, Math.min(2000, Number(o.perFileTimeoutMs) > 0 ? Number(o.perFileTimeoutMs) : 1500));
     let next = 0;
     async function run() {
       while (next < list.length) {
@@ -1220,8 +1246,9 @@ class OnTaskService {
         const skipRead = PastPaperMode.isClearlyNotPaperName(entry.name) ||
           (quick.kind === 'mark-scheme' && PastPaperMode.isMarkSchemeName(entry.name)) ||
           (quick.kind === 'paper' && quick.subject !== 'other');
-        if (!skipRead) {
-          try { text = await readPdfFirstPageText(entry.path); } catch (e) { text = ''; }
+        const left = deadline - Date.now();
+        if (!skipRead && left > 30) {
+          try { text = await readPdfFirstPageText(entry.path, Math.min(perFile, left)); } catch (e) { text = ''; }
         }
         out[i] = Object.assign({}, entry, { text: text });
       }
@@ -1231,6 +1258,31 @@ class OnTaskService {
     for (let i = 0; i < count; i += 1) workers.push(run());
     await Promise.all(workers);
     return out;
+  }
+  pastPapersOcrCacheGet(cacheKey, pageNum) {
+    const key = String(cacheKey || '') + '|p' + (Number(pageNum) || 0);
+    if (!String(cacheKey || '')) return null;
+    try {
+      const file = path.join(this.dataDir, 'past-paper-ocr-cache', crypto.createHash('sha1').update(key).digest('hex') + '.json');
+      if (!fs.existsSync(file)) return null;
+      const obj = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (!obj || obj.key !== key || typeof obj.text !== 'string' || !obj.text.trim()) return null;
+      return { text: obj.text, confidence: Number(obj.confidence) || 0, unsure: !!obj.unsure, engine: obj.engine || '' };
+    } catch (e) { return null; }
+  }
+  pastPapersOcrCacheSet(cacheKey, pageNum, result) {
+    if (!String(cacheKey || '') || !result || typeof result.text !== 'string' || !result.text.trim()) return false;
+    const key = String(cacheKey) + '|p' + (Number(pageNum) || 0);
+    try {
+      const dir = path.join(this.dataDir, 'past-paper-ocr-cache');
+      fs.mkdirSync(dir, { recursive: true });
+      const file = path.join(dir, crypto.createHash('sha1').update(key).digest('hex') + '.json');
+      fs.writeFileSync(file, JSON.stringify({
+        key: key, savedAt: new Date().toISOString(), text: String(result.text),
+        confidence: Number(result.confidence) || 0, unsure: !!result.unsure, engine: String(result.engine || '')
+      }));
+      return true;
+    } catch (e) { return false; }
   }
   async pastPapersScanFolder(folder) {
     const dir = folder ? path.resolve(String(folder)) : this._pastPaperFolder();
@@ -1320,4 +1372,4 @@ class OnTaskService {
   async testGetDerived() { return this.engine.derive(this.now()); }
 }
 
-module.exports = { OnTaskService, DEFAULT_PAST_PAPERS_FOLDER };
+module.exports = { OnTaskService, DEFAULT_PAST_PAPERS_FOLDER, readPdfFirstPageText, withTimeout };

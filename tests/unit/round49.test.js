@@ -59,10 +59,13 @@ test('Round 49: raw Save My Exams content-stream order gives mixed parts; visual
   });
   const before = Mode.extractQuestionPartsFromPages([raw], '1');
   assert.equal(before.found, true);
-  assert.equal(before.parts.length, 6, 'before fix: six mixed parts on the real page');
-  assert.deepEqual(labels(before), ['1(a)', '1(b)', '1(b)(i)', '1(b)(ii)', '1(b)(i)', '1(b)(ii)']);
-  assert.deepEqual(marks(before), [2, 2, 1, 1, 1, 1]);
-  assert.equal(new Set(labels(before)).size, labels(before).length - 2, 'before fix: duplicate part labels');
+  // Round 50 drops duplicate part labels even in raw content-stream order; the
+  // visual-order check below still fixes the mixed stems and marks.
+  assert.equal(before.parts.length, 4, 'raw order keeps one card per part label');
+  assert.deepEqual(labels(before), ['1(a)', '1(b)', '1(b)(i)', '1(b)(ii)']);
+  assert.deepEqual(marks(before), [2, 2, 1, 1]);
+  assert.equal(new Set(labels(before)).size, labels(before).length, 'no duplicate part labels');
+  assert.ok(!/When growing millet/.test(before.parts[0].questionText), 'raw order still mixes the stem in the wrong place');
 
   const sorted = Mode.pageTextFromItems(items);
   assert.match(sorted.split('\n')[0], /^1\s+\(a\)\s+When growing millet/);
