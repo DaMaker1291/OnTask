@@ -484,7 +484,12 @@ function makeAdapter() {
   const adapters = require('./mac-adapter');
   if (TEST_MODE) return new adapters.TestAdapter();
   if (IS_MAC) return new adapters.MacAdapter();
-  if (IS_WIN) return new require('./win-adapter').WindowsAdapter();
+  if (IS_WIN) {
+    // Keep the require and the constructor call on separate steps. Joining them
+    // as one-line require(...).Class with new parses the wrong way and calls the class without new.
+    const { WindowsAdapter } = require('./win-adapter');
+    return new WindowsAdapter();
+  }
   return new adapters.NullAdapter();
 }
 function ensureService() {

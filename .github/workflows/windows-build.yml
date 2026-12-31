@@ -34,6 +34,9 @@ jobs:
       - name: Install packages
         run: npm ci
 
+      - name: Check main process startup guard
+        run: node --test tests/unit/round51.test.js tests/unit/win-adapter.test.js
+
       - name: Run unit tests
         if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
         shell: pwsh
@@ -85,6 +88,14 @@ jobs:
           if ($alive) { Stop-Process -Id $p.Id -Force }
           if (-not $alive) { "exit code: $($p.ExitCode)" | Out-File -FilePath out/win/smoke.txt -Append; throw "The packaged app exited early with code $($p.ExitCode)" }
 
+      - name: Launch the packaged app and check the main screen (normal mode)
+        shell: pwsh
+        run: |
+          node tests/ui/round51-packaged-start.js check-extract/OnTask-win32-x64/OnTask.exe > out/win/packaged-start.txt 2>&1
+          $code = $LASTEXITCODE
+          Get-Content out/win/packaged-start.txt
+          if ($code -ne 0) { throw "The packaged app did not reach the main screen in normal mode (exit $code)." }
+
       - name: Upload the zip
         if: always()
         uses: actions/upload-artifact@v4
@@ -96,6 +107,7 @@ jobs:
             out/win/zip-sha256.txt
             out/win/build-info.json
             out/win/smoke.txt
+            out/win/packaged-start.txt
 
       - name: Attach the zip to a release (tags only)
         if: startsWith(github.ref, 'refs/tags/v')
