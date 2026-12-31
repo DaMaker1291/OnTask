@@ -350,6 +350,11 @@ function registerIpc() {
         clipboard.writeText(saved.prompt);
         return { ok: true, value: Object.assign({ copied: true }, saved) };
       }
+      if (method === 'readPaperPage') {
+        const payload = a[0] || {};
+        const result = await ocr.recognizePage(payload.image != null ? payload.image : payload);
+        return { ok: true, value: result };
+      }
       if (method === 'copyInk') {
         const payload = a[0] || {};
         const img = payload.image && /^data:image\//.test(String(payload.image)) ? nativeImage.createFromDataURL(String(payload.image)) : null;

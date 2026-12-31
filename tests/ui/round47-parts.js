@@ -212,7 +212,7 @@ function makePdf(lines) {
     assert.equal(after.activePart, 3, 'active part stays on 1(c)');
     assert.equal(after.highlight, '1(c)', 'active highlight stays on 1(c)');
     assert.equal(after.activeLabel, '1(c)');
-    assert.match(after.note, /Highlighted on the page: 1\(c\)/);
+    assert.match(after.note, /Highlighted on the page: \(c\)/);
     assert.ok(Math.abs(after.scrollTop - before.scrollTop) <= 2, 'scroll does not jump: before=' + before.scrollTop + ' after=' + after.scrollTop);
     assert.ok(after.count > 500, 'part c is really drawn on the paper canvas: ' + JSON.stringify(after));
     assert.ok(after.minY > initialHighlight.minY + 30, 'the highlight moved down the page to part c: ' + JSON.stringify({ initial: initialHighlight, c: after }));

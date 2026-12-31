@@ -212,6 +212,55 @@
     return String(text == null ? '' : text).replace(/\r\n?/g, '\n')
       .split('\n').map(function (l) { return normSpace(l); }).filter(Boolean);
   }
+  // Round 49: rebuild page text in visual reading order. Some PDFs (school
+  // mock papers in particular) draw part labels and mark lines before the
+  // question body in the content stream, so raw item order mixes up parts.
+  function pageTextFromItems(items, opts) {
+    const list = Array.isArray(items) ? items : [];
+    const normalise = opts && typeof opts.normalise === 'function' ? opts.normalise : function (it) { return String(it && it.str != null ? it.str : ''); };
+    const rows = [];
+    let fallback = '';
+    list.forEach(function (it, index) {
+      if (!it || typeof it.str !== 'string') return;
+      let text = '';
+      try { text = String(normalise(it) || ''); } catch (e) { text = it.str; }
+      if (!text) return;
+      fallback += text;
+      const tr = Array.isArray(it.transform) ? it.transform : [];
+      const x = Number(tr[4]);
+      const y = Number(tr[5]);
+      if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+      const h = Number(it.height) > 0 ? Number(it.height) : Math.abs(Number(tr[3]) || 10);
+      const w = Number(it.width) || 0;
+      let row = null;
+      let bestDy = Infinity;
+      for (let r = 0; r < rows.length; r += 1) {
+        const dy = Math.abs(rows[r].y - y);
+        if (dy <= Math.max(2.5, Math.min(h, rows[r].h) * 0.45) && dy < bestDy) { row = rows[r]; bestDy = dy; }
+      }
+      if (!row) { row = { y: y, h: h, items: [] }; rows.push(row); }
+      row.items.push({ str: text, x: x, w: w, h: h, index: index });
+    });
+    if (!rows.length) return fallback.replace(/\r\n?/g, '\n').trim();
+    rows.sort(function (a, b) { return b.y - a.y; });
+    const lines = [];
+    rows.forEach(function (row) {
+      row.items.sort(function (a, b) { return a.x - b.x || a.index - b.index; });
+      let line = '';
+      let prev = null;
+      row.items.forEach(function (it) {
+        if (prev && line && !/\s$/.test(line) && !/^\s/.test(it.str)) {
+          const gap = it.x - (prev.x + prev.w);
+          if (gap > Math.max(1.5, Math.min(prev.h, it.h) * 0.18)) line += ' ';
+        }
+        line += it.str;
+        prev = it;
+      });
+      line = line.replace(/[ \t]+$/g, '');
+      if (line.trim()) lines.push(line);
+    });
+    return lines.join('\n');
+  }
   function isColumnHeaderGroup(lines) {
     if (!Array.isArray(lines) || !lines.length || lines.length > 4) return false;
     const joined = lines.map(function (l) { return normSpace(l); }).join(' ').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -279,10 +328,10 @@
     let s = raw.replace(/^box(?=\s*\d)\s*/i, '');
     const prefix = s.match(/^(?:Question\s+|Q(?=\s*\d))/i);
     if (prefix) s = s.slice(prefix[0].length).replace(/^\s+/, '');
-    let m = s.match(/^(\d)\s+(\d)\s+\.\s*(\d{1,2})(?=\s|$|[):])/);
+    let m = s.match(/^(\d)\s+(\d)\s+\.\s*(\d(?:\s+\d)?|\d{1,2})(?=\s|$|[):])/);
     if (m) {
       const base = normaliseBaseDigits(m[1] + m[2]);
-      const dot = normaliseBaseDigits(m[3]);
+      const dot = normaliseBaseDigits(m[3].replace(/\s+/g, ''));
       if (base && dot) return { base: base, dot: dot, rest: s.slice(m[0].length), raw: raw };
     }
     m = s.match(/^(\d)\s+(\d)(?=\s+[\u2018\u2019\u201c\u201d"'(]?[A-Za-z])/);
@@ -475,8 +524,19 @@
     const s = normSpace(meta.line);
     if (!s) return true;
     const low = s.toLowerCase();
-    if (/^(?:turn over|please turn over|blank page|end of (?:paper|examination|question paper)|copyright|[\u00a9].*|do not (?:write|turn over).*|answer (?:all|every) questions\.?|answer (?:all|every) questions in (?:this|each) section\.?)$/i.test(s)) return true;
+    if (/^(?:turn over\b.*|please turn over\b.*|blank page|end of (?:paper|examination|question paper)|copyright.*|[\u00a9].*|do not (?:write|turn over).*|answer (?:all|every) questions\.?|answer (?:all|every) questions in (?:this|each) section\.?)$/i.test(s)) return true;
     if (/^question \d{1,2} (?:continues|is continued) on the (?:next|following) page\.?$/i.test(s)) return true;
+    if (/^(?:there are no questions printed on this page|do not write on this page|answer in the spaces provided|extra space\b.*)$/i.test(s)) return true;
+    if (/^[._\u2026\-\s]{3,}$/.test(s)) return true;
+    if (/^\(\s*0*(\d{1,3})\s*\)$/.test(s)) {
+      const digits = s.replace(/\D/g, '');
+      const num = Number(digits);
+      const edge = meta.lineIndex <= 2 || meta.lineIndex >= meta.pageLineCount - 2;
+      // Printed AQA page numbers are (03), (04), ... at the page edge; do not
+      // mistake a part mark such as (1) or (3) for a page number.
+      if (edge && num === meta.pageIndex + 1 && (/^0\d+$/.test(digits) || num >= 10)) return true;
+    }
+    if (meta.isMargin && (/(?:savemyexams\.com|save\s*my\s*exams)/i.test(s) || /^(?:\u00a9|copyright\b)/i.test(s))) return true;
     if (/^(?:section|SECTION|part|PART)\s+[A-Z0-9]{1,3}\b/.test(s) && s.length <= 60 && !/^part\s+\d+\s+of/i.test(s)) return true;
     if (/^component\s+\d+\b/i.test(s) && s.length <= 60) return true;
     if (meta.isMargin) {
@@ -493,7 +553,7 @@
       if (/^(?:IB|H|[GHJ])\/[A-Za-z]\/[A-Za-z0-9]+\/\d+\/\d+$/i.test(s)) return true;
       if (/(?:^|\s)(?:turn over|please turn over)\s*[\u25ba\u00bb]?\.?$/i.test(s)) return true;
       if (/^(?:outside the|box|use black ink.*|write (?:your answers|in black).*|show (?:all )?(?:your )?working\.?)$/i.test(s)) return true;
-      if (meta.repeatedMargin && s.length <= 90 && !/^(?:\(\s*\d{1,2}\s*\)|\[\s*\d{1,2}(?:\s*marks?)?\s*\]|\(?[a-z]{1,4}[).]|Q?\d|Question\b)/i.test(s)) return true;
+      if (meta.repeatedMargin && s.length <= 90 && !/^(?:\(\s*\d{1,2}(?:\s*marks?)?\s*\)|\[\s*\d{1,2}(?:\s*marks?)?\s*\]|\(?[a-z]{1,4}[).]|Q?\d|Question\b)/i.test(s)) return true;
     }
     return false;
   }
@@ -504,9 +564,16 @@
       const n = Number(s);
       if (n === meta.pageIndex + 1 || n === meta.pageIndex) return true;
     }
-    if (/^(?:turn over|please turn over|blank page|end of (?:paper|examination|question paper)|copyright|[\u00a9].*|do not (?:write|turn over).*|mark scheme\b.*|general marking guidance)$/i.test(s)) return true;
+    if (/^(?:turn over\b.*|please turn over\b.*|blank page|end of (?:paper|examination|question paper)|copyright.*|[\u00a9].*|do not (?:write|turn over).*|mark scheme\b.*|general marking guidance)$/i.test(s)) return true;
+    if (meta.isMargin && (/(?:savemyexams\.com|save\s*my\s*exams)/i.test(s) || /^(?:\u00a9|copyright\b)/i.test(s))) return true;
+    if (meta.isMargin && /^\(\s*0*(\d{1,3})\s*\)$/.test(s)) {
+      const digits = s.replace(/\D/g, '');
+      const num = Number(digits);
+      const edge = meta.lineIndex <= 2 || meta.lineIndex >= meta.pageLineCount - 2;
+      if (edge && num === meta.pageIndex + 1 && (/^0\d+$/.test(digits) || num >= 10)) return true;
+    }
     if (/^(?:section|SECTION|part|PART)\s+[A-Z0-9]{1,3}\b/.test(s) && s.length <= 60 && !/^part\s+\d+\s+of/i.test(s)) return true;
-    if (meta.isMargin && meta.repeatedMargin && s.length <= 110 && !/^(?:\(?[a-z]{1,4}[).]|Q?\d|Question\b)/i.test(s)) return true;
+    if (meta.isMargin && meta.repeatedMargin && s.length <= 110 && !/^(?:\(?[a-z]{1,4}[).]|\(\s*\d{1,2}(?:\s*marks?)?\s*\)|\[\s*\d{1,2}(?:\s*marks?)?\s*\]|Q?\d|Question\b)/i.test(s)) return true;
     return false;
   }
   // Detect only tasks that need marks made on paper: a graph, diagram, apparatus,
@@ -528,12 +595,31 @@
     s = s.replace(/^[(\[]\s*/, '').replace(/\s*[)\]]\s*$/, '').replace(/\.\s*$/, '').trim();
     return /^total(?:\s+(?:for|of)\s+(?:(?:this|the)\s+)?(?:question|paper|section)(?:\s+\d+)?)?\s*(?:=|:|-)?\s*\d{1,2}\s*(?:marks?)?$/i.test(s);
   }
+  const STANDALONE_MARK_RE = /^\s*[\(\[]\s*\d{1,2}\s*(?:marks?|mark)?\s*[\)\]]\s*$/i;
   function marksForPartLines(lines) {
     const list = (Array.isArray(lines) ? lines : []).filter(function (l) { return !isTotalLine(l); });
-    const first = String(list[0] || '');
-    const firstMarks = marksFromText(first);
+    // A part can have its own mark line followed by the parent part's total
+    // (for example "(1)" then "(2 marks)" on Save My Exams style papers).
+    // The first standalone mark belongs to this part.
+    for (let i = 0; i < list.length; i += 1) {
+      if (!STANDALONE_MARK_RE.test(String(list[i] || ''))) continue;
+      const m = marksFromText(list[i]);
+      if (m.marksAvailable) return m;
+    }
+    const firstMarks = marksFromText(String(list[0] || ''));
     if (firstMarks.marksAvailable) return firstMarks;
-    return marksFromText(list.join('\n'));
+    for (let i = 0; i < list.length; i += 1) {
+      const m = marksFromText(list[i]);
+      if (m.marksAvailable) return m;
+    }
+    return { marksAvailable: null, marksRaw: '' };
+  }
+  function displayLabelForPart(label) {
+    const p = partInfo(label);
+    if (!p) return String(label || '');
+    if (p.dot) return p.base + '.' + p.dot;
+    if (p.letter || p.roman) return (p.letter ? '(' + p.letter + ')' : '') + (p.roman ? '(' + p.roman + ')' : '');
+    return p.base;
   }
   function partRestText(line) {
     const raw = normSpace(line);
@@ -576,9 +662,10 @@
     const parts = [];
     let current = null;
     let currentLetter = '';
+    let detached = false;
     (block || []).forEach(function (entry) {
       // A whole-question total line is never part of a part's text or marks.
-      if (isTotalLine(entry.line)) { current = null; return; }
+      if (isTotalLine(entry.line)) { current = null; detached = false; return; }
       const info = partFromLine(entry.line, main, currentLetter);
       const multiQuestionRef = /^Question\s+\d/i.test(entry.line) && ((entry.line.match(/Question\s+\d/gi) || []).length > 1);
       if (info && info.letter) currentLetter = info.letter;
@@ -587,6 +674,7 @@
       // (OCR prints "3(a)", "3(b)" under answer spaces), not a new part.
       if (isPart && !partRestText(entry.line) && parts.some(function (p) { return p.label === info.label; })) return;
       if (isPart) {
+        detached = false;
         current = {
           label: info.label, info: info, lines: [entry],
           startLine: entry.lineIndex != null ? entry.lineIndex : 0,
@@ -596,13 +684,21 @@
         };
         parts.push(current);
       } else if (current) {
-        current.lines.push(entry);
-        const pi = entry.pageIndex != null ? entry.pageIndex : current.endPageIndex;
-        if (pi > current.endPageIndex || (pi === current.endPageIndex && entry.lineIndex != null)) {
-          current.endPageIndex = pi;
-          if (entry.lineIndex != null) current.endLine = entry.lineIndex;
+        const curText = current.lines.map(function (x) { return x.line; }).join('\n');
+        const hasMarks = marksForPartLines(current.lines.map(function (x) { return x.line; })).marksAvailable;
+        const startsNextContext = /^(?:study|look at|use|the (?:diagram|graph|figure|map|photograph|picture|image|table) (?:below|above|shows|is)|figure\s+\d+|source\s+[A-Z0-9]+\b)/i.test(normSpace(entry.line));
+        // Material printed after this part's marks (a figure for the next part,
+        // or layout instructions) does not belong to this part's question text.
+        if (hasMarks && startsNextContext) detached = true;
+        if (!detached) {
+          current.lines.push(entry);
+          const pi = entry.pageIndex != null ? entry.pageIndex : current.endPageIndex;
+          if (pi > current.endPageIndex || (pi === current.endPageIndex && entry.lineIndex != null)) {
+            current.endPageIndex = pi;
+            if (entry.lineIndex != null) current.endLine = entry.lineIndex;
+          }
         }
-      } else {
+      } else if (!detached) {
         stem.push(entry);
       }
     });
@@ -624,7 +720,8 @@
       const text = p.lines.map(function (x) { return x.line; }).join('\n');
       const mk = marksForPartLines(p.lines.map(function (x) { return x.line; }));
       const hasChild = parts.some(function (q) { return q !== p && isPartDescendant(q.label, p.label) && !isPartDescendant(p.label, q.label); });
-      return !hasChild || mk.marksAvailable || needsDrawing(text);
+      // A printed parent heading with children is never a separate answer card.
+      return !hasChild || mk.marksAvailable;
     });
     let chosen = leafParts.length ? leafParts : parts;
     if (requested && (requested.letter || requested.roman || requested.dot)) {
@@ -635,13 +732,42 @@
         if (desc.length) chosen = desc;
       }
     }
+    const chosenLabels = {};
+    chosen.forEach(function (p) { chosenLabels[p.label] = true; });
+    const stemLines = stem.map(function (x) { return x.line; });
     const built = chosen.map(function (p) {
-      const lines = p.lines.map(function (x) { return x.line; });
-      const text = normalisePrivateUse(lines.join('\n').trim());
-      const mk = marksForPartLines(lines);
-      const skipped = needsDrawing(text);
+      let ownLines = p.lines.map(function (x) { return x.line; });
+      const hasAncestorHeading = parts.some(function (q) {
+        return q !== p && !chosenLabels[q.label] && isPartDescendant(p.label, q.label) && !isPartDescendant(q.label, p.label);
+      });
+      const pi = partInfo(p.label);
+      const hasRomanSiblings = !!(pi && pi.letter && pi.roman && parts.some(function (q) {
+        if (q === p) return false;
+        const qi = partInfo(q.label);
+        return !!(qi && qi.base === pi.base && qi.letter === pi.letter && qi.roman && qi.roman !== pi.roman);
+      }));
+      // On papers that print one total for a letter part (for example
+      // "1(a) ... (i) ... (ii) ... (2 marks)"), the trailing total is not the
+      // mark for the last roman subpart. Drop it so marks are never guessed.
+      if (hasAncestorHeading || hasRomanSiblings) {
+        while (ownLines.length && /^[\[\(]\s*\d{1,2}\s*marks?\s*[\]\)]$/i.test(ownLines[ownLines.length - 1].trim())) ownLines.pop();
+      }
+      // Keep each part attached to its question stem and its printed parent
+      // heading, for example 1(a)(i) keeps the 1(a) stem above it.
+      const context = stemLines.slice();
+      parts.forEach(function (q) {
+        if (q === p || chosenLabels[q.label]) return;
+        if (isPartDescendant(p.label, q.label) && !isPartDescendant(q.label, p.label)) {
+          q.lines.forEach(function (x) { context.push(x.line); });
+        }
+      });
+      const contextText = normalisePrivateUse(context.join('\n').trim());
+      const ownText = normalisePrivateUse(ownLines.join('\n').trim());
+      const text = (contextText && ownText && contextText !== ownText) ? (contextText + '\n' + ownText) : (ownText || contextText);
+      const mk = marksForPartLines(ownLines);
+      const skipped = needsDrawing(ownText || text);
       return {
-        questionNumber: p.label, label: p.label, questionText: text,
+        questionNumber: p.label, label: p.label, displayLabel: displayLabelForPart(p.label), questionText: text,
         pageIndex: p.startPageIndex,
         startPageIndex: p.startPageIndex, endPageIndex: p.endPageIndex,
         startLine: p.startLine, endLine: p.endLine,
@@ -723,7 +849,7 @@
     }
     return false;
   }
-  function isNextQuestionLine(line, main) {
+  function isNextQuestionLine(line, main, nextLine) {
     const qn = lineQuestionNumber(line);
     if (!qn) return false;
     const n = Number(qn.number), m = Number(main);
@@ -733,7 +859,14 @@
     const parsed = parseLineLabelPrefix(line);
     if (!parsed) return false;
     let rest = (parsed.rest || '').replace(/^\s+/, '').replace(/^[.):]\s*/, '');
-    if (!rest) return true;
+    if (!rest) {
+      // Sorted pages can put a superscript (cm3, 1023) or a plotted value on
+      // its own line. A bare number stops the block only when it is the very
+      // next question and the next line does not look like a step, axis or unit.
+      if (n !== m + 1) return false;
+      if (/^(?:step\b|figure\b|table\b|diagram\b|graph\b|source\b|study\b|look at\b|use\b|[\[\(]?\d)/i.test(normSpace(nextLine || ''))) return false;
+      return true;
+    }
     return meaningfulQuestionRest(rest);
   }
   function extractQuestionPartsFromPages(pages, qNum) {
@@ -748,9 +881,13 @@
     const cleanedPages = contexts.map(function (entries) {
       return entries.filter(function (e) { return !isQuestionPaperBoilerplate(e); });
     });
-    let start = null;
-    // Prefer a real question heading (3, 3(a), 3 The...) over a dotted child (3.1).
-    for (let pi = 0; pi < cleanedPages.length && !start; pi += 1) {
+    // Rank real question headings above bare numbers and table rows. Some
+    // PDFs draw bare numbers in table cells or as cm3 superscripts, and a
+    // sorted page can otherwise put one before the real question heading.
+    const candidates = [];
+    for (let pi = 0; pi < cleanedPages.length; pi += 1) {
+      const pageHead = String(list[pi] || '');
+      if (/The Periodic Table of the Elements|Formulae and statistical tables|Formulae Sheet|Physics Equations Sheet|equation sheet/i.test(pageHead)) continue;
       const entries = cleanedPages[pi];
       for (let i = 0; i < entries.length; i += 1) {
         const e = entries[i];
@@ -759,23 +896,20 @@
         if (isBareHeadingLine(e.line) && !isBareQuestionHeading(rawPages, pi, e.lineIndex)) continue;
         const qn = lineQuestionNumber(e.line);
         if (qn && qn.dot) continue;
-        start = { pi: pi, ci: i, entry: e };
-        break;
-      }
-    }
-    if (!start) {
-      for (let pi = 0; pi < cleanedPages.length && !start; pi += 1) {
-        const entries = cleanedPages[pi];
-        for (let i = 0; i < entries.length; i += 1) {
-          const e = entries[i];
-          if (!startRe.test(e.line)) continue;
-          if (!isQuestionStartCandidate(e.line, main) && !isLowerMathHeading(rawPages, pi, e.lineIndex, main)) continue;
-          if (isBareHeadingLine(e.line) && !isBareQuestionHeading(rawPages, pi, e.lineIndex)) continue;
-          start = { pi: pi, ci: i, entry: e };
-          break;
+        const parsed = parseLineLabelPrefix(e.line);
+        const toks = readLabelTokens(parsed ? (parsed.rest || '') : '');
+        let score = 5;
+        if (toks.tokens.length) score = 50;
+        else if (parsed && normSpace(parsed.rest || '')) {
+          const rest = normSpace(parsed.rest || '').replace(/^[.):]\s*/, '');
+          score = meaningfulQuestionRest(rest) ? 40 : 10;
+          if (/^Question\s+\d/i.test(e.line)) score += 5;
         }
+        candidates.push({ pi: pi, ci: i, entry: e, score: score });
       }
     }
+    candidates.sort(function (a, b) { return b.score - a.score || a.pi - b.pi || a.ci - b.ci; });
+    let start = candidates.length ? { pi: candidates[0].pi, ci: candidates[0].ci, entry: candidates[0].entry } : null;
     if (!start) return { found: false, errorState: 'question-not-found', message: 'Question ' + normaliseQuestionToken(qNum) + ' was not found in the text of this PDF. Choose another page or type the question number as the paper prints it.' };
     const block = [];
     let stopped = false;
@@ -785,7 +919,10 @@
       for (let i = from; i < entries.length; i += 1) {
         const e = entries[i];
         if (pi !== start.pi || i !== start.ci) {
-          if (isNextQuestionLine(e.line, main)) {
+          let nextEntry = null;
+          if (i + 1 < entries.length) nextEntry = entries[i + 1];
+          else if (pi + 1 < cleanedPages.length && cleanedPages[pi + 1].length) nextEntry = cleanedPages[pi + 1][0];
+          if (isNextQuestionLine(e.line, main, nextEntry && nextEntry.line)) {
             if (isBareHeadingLine(e.line)) {
               if (isBareQuestionHeading(rawPages, pi, e.lineIndex)) { stopped = true; break; }
             } else { stopped = true; break; }
@@ -866,6 +1003,14 @@
       }
     });
     return total > 0 ? total : null;
+  }
+  function isParenthesisedNonPart(rest) {
+    const m = normSpace(rest).match(/^\(\s*([^)]+?)\s*\)/);
+    if (!m) return false;
+    const inner = m[1].toLowerCase();
+    if (inner.length === 1) return false;
+    if (isRomanToken(inner)) return false;
+    return true;
   }
   function isNextQuestionStart(line, nextLine, main) {
     const qn = lineQuestionNumber(line);
@@ -1021,6 +1166,11 @@
       }
       let rest = (parsed.rest || '').replace(/^\s+/, '').replace(/^[.):]\s*/, '');
       if (rest) {
+        // Level descriptors ("2 (Clear) 3-4 AO2...") and answer values
+        // ("3 (million square km)") are not question rows in the mark scheme.
+        if (isParenthesisedNonPart(rest)) continue;
+        if (/^\d{1,2}\s*[\u2013\u2014\u2212-]\s*\d{1,2}\b/.test(rest)) continue;
+        if (/^\d{1,2}\s+AO[1-4]\b/i.test(rest) || /^AO[1-4]\b/i.test(rest)) continue;
         const rowRest = /^\d{1,2}\s+(?:marks?\b|Mark\b|\d{1,2}\s+marks?\b)/i.test(rest);
         if ((meaningfulQuestionRest(rest) || rowRest || /[A-Za-z]/.test(rest)) && withText < 0) withText = i;
         continue;
@@ -1395,11 +1545,11 @@
     isPdfName: isPdfName, isMarkSchemeName: isMarkSchemeName, isQuestionPaperName: isQuestionPaperName,
     normalisePairKey: normalisePairKey, similarity: similarity, paperNumber: paperNumber, paperSeries: paperSeries,
     suggestMarkScheme: suggestMarkScheme, pairingStatus: pairingStatus,
-    splitLines: splitLines, questionStartRe: questionStartRe, lineQuestionNumber: lineQuestionNumber,
+    splitLines: splitLines, pageTextFromItems: pageTextFromItems, questionStartRe: questionStartRe, lineQuestionNumber: lineQuestionNumber,
     marksFromText: marksFromText, extractQuestionFromPages: extractQuestionFromPages,
     extractQuestionPartsFromPages: extractQuestionPartsFromPages, splitQuestionBlock: splitQuestionBlock,
     parseQuestionLabel: partInfo, partInfo: partInfo, samePart: samePart, isPartDescendant: isPartDescendant,
-    partFromLine: partFromLine, isTotalLine: isTotalLine,
+    partFromLine: partFromLine, isTotalLine: isTotalLine, displayLabelForPart: displayLabelForPart,
     needsDrawing: needsDrawing, DRAWING_SKIP_REASON: DRAWING_SKIP_REASON,
     extractMarkSchemeFromPages: extractMarkSchemeFromPages, countSchemeMarks: countSchemeMarks, isColumnHeaderLine: isColumnHeaderLine,
     isColumnHeaderGroup: isColumnHeaderGroup,

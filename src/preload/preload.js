@@ -62,6 +62,11 @@ api.readWhiteboard = async (image, options) => {
   if (!res || !res.ok) throw new Error((res && res.error) || 'Could not read the handwriting.');
   return res.value;
 };
+api.readPaperPage = async (image) => {
+  const res = await ipcRenderer.invoke('ontask:call', 'readPaperPage', [{ image: String(image || '') }]);
+  if (!res || !res.ok) throw new Error((res && res.error) || 'Could not read the page image.');
+  return res.value;
+};
 api.sendInkFreebuff = async (payload) => {
   const res = await ipcRenderer.invoke('ontask:call', 'sendInkFreebuff', [payload || {}]);
   if (!res || !res.ok) throw new Error((res && res.error) || 'Could not save the ink for Freebuff.');

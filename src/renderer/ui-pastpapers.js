@@ -12,7 +12,7 @@
     folderError: '', folderTruncated: false, folderTotal: 0, folderLimit: 0,
     questionFile: '', schemeFile: '', pairMessage: '', openBusy: false,
     questionDoc: null, schemeDoc: null, questionDocPath: '', schemeDocPath: '',
-    docs: {}, pageTexts: {}, page: 1, pageCount: 0, zoom: 1, fitWidth: true,
+    docs: {}, pageTexts: {}, pageSources: {}, page: 1, pageCount: 0, zoom: 1, fitWidth: true,
     qNum: '1', answer: '', answerDraftKey: '',
     questionText: '', marksAvailable: null, marksRaw: '', schemeText: '', schemeLines: [], schemePage: 0, schemePageCount: 0,
     parts: [], partMode: false, activePart: 0, markingPart: -1, resultPart: -1, analysisKey: '', pageHighlightLabel: '', renderedMode: '',
@@ -63,7 +63,7 @@
   function clearPaperSelection() {
     P.questionFile = ''; P.schemeFile = ''; P.pairMessage = ''; P.result = null; P.reviewing = false;
     resetParts();
-    P.questionDoc = null; P.schemeDoc = null; P.docs = {}; P.pageTexts = {}; P.page = 1; P.pageCount = 0;
+    P.questionDoc = null; P.schemeDoc = null; P.docs = {}; P.pageTexts = {}; P.pageSources = {}; P.page = 1; P.pageCount = 0;
     P.answer = ''; P.questionText = ''; P.schemeText = ''; P.schemeLines = []; P.marksAvailable = null; P.marksRaw = '';
     P.schemePage = 0; P.schemePageCount = 0; P.schemeViewPage = 1; P.schemeViewPageCount = 1;
     P.resultSchemeDoc = null; P.resultSchemeDocPath = ''; P.schemeRenderToken += 1;
@@ -153,6 +153,31 @@
     } catch (e) {}
     return '';
   }
+  function pageTextUsable(text) {
+    const s = String(text || '').replace(/\s+/g, ' ').trim();
+    if (s.length < 25) return false;
+    const words = s.match(/[A-Za-z]{2,}/g) || [];
+    return words.length >= 4;
+  }
+  async function ocrPage(page) {
+    try {
+      if (!api || typeof api.readPaperPage !== 'function') return '';
+      const base = page.getViewport({ scale: 1 });
+      // 180 dpi (2.5x) keeps small mark tokens such as "(1)" readable to Tesseract.
+      const scale = Math.max(1.5, Math.min(2.5, 1600 / (base.width || 595)));
+      const vp = page.getViewport({ scale: scale });
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.floor(vp.width));
+      canvas.height = Math.max(1, Math.floor(vp.height));
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      await page.render({ canvasContext: ctx, viewport: vp }).promise;
+      const res = await api.readPaperPage(canvas.toDataURL('image/png'));
+      const text = res && res.text ? String(res.text) : '';
+      return pageTextUsable(text) ? text : '';
+    } catch (e) { return ''; }
+  }
   async function getPageText(docKey, doc, pageNum) {
     const key = docKey + '|' + pageNum;
     if (Object.prototype.hasOwnProperty.call(P.pageTexts, key)) return P.pageTexts[key];
@@ -167,29 +192,48 @@
       try { await page.getOperatorList(); } catch (e) {}
     }
     const fontNames = {};
-    let out = '';
-    let lastY = null;
-    items.forEach(function (it) {
-      if (!it || typeof it.str !== 'string') return;
-      const y = it.transform && it.transform.length >= 6 ? it.transform[5] : null;
-      if (lastY !== null && y !== null && Math.abs(y - lastY) > 2.2) out += '\n';
-      let text = it.str;
-      if (hasPua) {
+    const out = PastPaperMode.pageTextFromItems(items, {
+      normalise: function (it) {
+        let text = it.str;
+        if (!hasPua) return text;
         const fn = it.fontName || '';
         if (!Object.prototype.hasOwnProperty.call(fontNames, fn)) fontNames[fn] = pageFontName(page, fn);
         text = PastPaperMode.normalisePrivateUse(text, fontNames[fn]);
+        return text;
       }
-      out += text;
-      if (it.hasEOL) out += '\n';
-      lastY = y;
     });
-    P.pageTexts[key] = out;
+    if (pageTextUsable(out)) {
+      P.pageTexts[key] = out; P.pageSources[key] = 'text';
+      return out;
+    }
+    // Round 49: photo scans, image-only school trials and PDFs with a broken or
+    // missing text layer are read with the bundled offline OCR.
+    const ocrText = await ocrPage(page);
+    if (ocrText) {
+      P.pageTexts[key] = ocrText; P.pageSources[key] = 'ocr';
+      return ocrText;
+    }
+    P.pageTexts[key] = out; P.pageSources[key] = out.trim() ? 'weak' : 'none';
     return out;
   }
-  async function getAllText(docKey, doc) {
+  async function getAllText(docKey, doc, opts) {
+    const o = opts || {};
     const parts = [];
+    let sawOcr = false;
+    let doneAt = -1;
     for (let i = 1; i <= doc.numPages; i += 1) {
-      parts.push(await getPageText(docKey, doc, i));
+      const text = await getPageText(docKey, doc, i);
+      parts.push(text);
+      if (P.pageSources[docKey + '|' + i] === 'ocr') sawOcr = true;
+      if (o.done && sawOcr) {
+        let ok = false;
+        try { ok = !!o.done(parts, i, doc.numPages); } catch (e) { ok = false; }
+        if (ok && doneAt < 0) doneAt = i;
+        if (doneAt >= 0) {
+          const extra = Number(o.extraAfterDone) || 0;
+          if (i >= doneAt + extra || i >= doc.numPages) break;
+        }
+      }
     }
     return parts;
   }
@@ -224,11 +268,16 @@
     try {
       // Round 48: read every page of the paper so a question and its parts are
       // found across page breaks, even when the next page starts with c) or i).
-      const questionPages = await getAllText('q:' + P.questionFile, P.questionDoc);
+      const questionPages = await getAllText('q:' + P.questionFile, P.questionDoc, {
+        done: function (pages, pageNo, totalPages) {
+          const r = PastPaperMode.extractQuestionPartsFromPages(pages, qNum);
+          return !!r.found && (!!r.stoppedAtNextQuestion || pageNo >= totalPages);
+        }
+      });
       if (token !== P.analysisToken) return;
       if (!PastPaperMode.hasTextLayer(questionPages)) {
         P.textLayerMissing = true; resetParts();
-        P.analysisError = 'This paper has no text layer, so OnTask cannot read the question. It will not guess a mark.';
+        P.analysisError = 'This paper has no readable text layer, and offline OCR could not read any words. OnTask cannot read the question and will not guess a mark.';
         updateInfoDom(); return;
       }
       const partsRes = PastPaperMode.extractQuestionPartsFromPages(questionPages, qNum);
@@ -237,15 +286,27 @@
         P.analysisError = 'Question ' + qNum + ' was not found in this paper. Type the question number as printed in the paper.';
         updateInfoDom(); return;
       }
-      const schemePages = await getAllText('s:' + P.schemeFile, P.schemeDoc);
+      const rawParts = partsRes.parts || [];
+      const schemePages = await getAllText('s:' + P.schemeFile, P.schemeDoc, {
+        done: function (pages) {
+          if (!rawParts.length) return false;
+          return rawParts.every(function (raw) {
+            if (raw.skipped) return true;
+            return PastPaperMode.extractMarkSchemeFromPages(pages, raw.questionNumber || raw.label).found;
+          });
+        },
+        extraAfterDone: 1
+      });
       if (token !== P.analysisToken) return;
       const schemeReadable = PastPaperMode.hasTextLayer(schemePages);
-      const schemePageCount = schemePages.length || P.schemeDoc.numPages || 1;
+      const schemePageCount = P.schemeDoc.numPages || schemePages.length || 1;
       const built = [];
-      (partsRes.parts || []).forEach(function (raw) {
+      rawParts.forEach(function (raw) {
         const prev = prevByLabel[raw.questionNumber];
+        const partLabel = raw.label || raw.questionNumber || '';
         const part = {
-          questionNumber: raw.questionNumber || raw.label, label: raw.label || raw.questionNumber,
+          questionNumber: raw.questionNumber || raw.label, label: partLabel,
+          displayLabel: raw.displayLabel || PastPaperMode.displayLabelForPart(partLabel),
           questionText: raw.questionText || '', marksAvailable: raw.marksAvailable || null, marksRaw: raw.marksRaw || '',
           skipped: !!raw.skipped, skipReason: raw.skipReason || '',
           pageIndex: raw.pageIndex || 0,
@@ -257,7 +318,7 @@
         };
         if (!part.skipped) {
           if (!schemeReadable) {
-            part.error = 'The mark scheme PDF has no text layer, so OnTask cannot read the official wording. Nothing will be marked.';
+            part.error = 'The mark scheme PDF has no readable text layer, and offline OCR could not read the official wording. Nothing will be marked.';
           } else {
             const sRes = PastPaperMode.extractMarkSchemeFromPages(schemePages, part.questionNumber);
             if (!sRes.found) {
@@ -386,6 +447,7 @@
     rows.forEach(function (row) {
       row.text = row.items.sort(function (a, b) { return a.x - b.x; }).map(function (it) { return it.str; }).join(' ').replace(/\s+/g, ' ').trim();
     });
+    rows.sort(function (a, b) { return b.y - a.y; });
     return rows;
   }
   function rowLabelList(rows, main, initialLetter) {
@@ -536,6 +598,7 @@
     rows.forEach(function (row) {
       row.text = row.items.sort(function (a, b) { return a.x - b.x; }).map(function (it) { return it.str; }).join(' ').replace(/\s+/g, ' ').trim();
     });
+    rows.sort(function (a, b) { return b.y - a.y; });
     const info = PastPaperMode.parseQuestionLabel(qNum);
     const baseMatch = String(qNum || '').trim().match(/^(\d{1,2})/);
     const baseNum = info ? info.base : (baseMatch ? baseMatch[1] : '');
@@ -721,10 +784,11 @@
   }
   function partCardHtml(part, idx) {
     const label = part.label || part.questionNumber || '';
+    const shown = part.displayLabel || PastPaperMode.displayLabelForPart(label);
     const active = P.partMode && idx === P.activePart;
     if (part.skipped) {
       return '<article class="pp-part-card is-skipped" data-pp-part="' + attr(label) + '">' +
-        '<div class="pp-part-head"><button type="button" class="pp-part-label" data-action="ppSelectPart" data-part-index="' + idx + '">' + esc(label) + '</button>' +
+        '<div class="pp-part-head"><button type="button" class="pp-part-label" data-action="ppSelectPart" data-part-index="' + idx + '">' + esc(shown) + '</button>' +
         '<span class="badge is-warn">Skipped</span></div>' +
         '<p class="pp-part-reason">' + esc(part.skipReason || PastPaperMode.DRAWING_SKIP_REASON) + '</p>' +
       '</article>';
@@ -733,13 +797,13 @@
     const canMark = !!part.schemeText && hasMarks && !P.marking;
     const result = part.result || null;
     return '<article class="pp-part-card' + (active ? ' is-active' : '') + '" data-pp-part="' + attr(label) + '">' +
-      '<div class="pp-part-head"><button type="button" class="pp-part-label" data-action="ppSelectPart" data-part-index="' + idx + '" aria-pressed="' + (active ? 'true' : 'false') + '">' + esc(label) + '</button>' +
+      '<div class="pp-part-head"><button type="button" class="pp-part-label" data-action="ppSelectPart" data-part-index="' + idx + '" aria-pressed="' + (active ? 'true' : 'false') + '">' + esc(shown) + '</button>' +
       '<span class="pp-part-marks">' + (hasMarks ? esc(part.marksRaw && part.marksRaw !== 'from mark scheme' ? part.marksRaw : part.marksAvailable + ' mark' + (part.marksAvailable === 1 ? '' : 's') + (part.marksRaw === 'from mark scheme' ? ' (from mark scheme)' : '')) : 'Marks not detected') + '</span>' +
       (result ? '<span class="badge is-done">Marked ' + esc(result.marksAwarded) + ' / ' + esc(result.marksAvailable) + '</span>' : '') + '</div>' +
       '<p class="pp-part-text">' + esc(part.questionText || '') + '</p>' +
       (part.error ? '<p class="pp-inline-error" role="alert">' + esc(part.error) + '</p>' : '') +
-      (!part.error ? '<label class="pp-field-label" for="pp-answer-' + idx + '">Your answer for ' + esc(label) + '</label>' +
-      '<textarea id="pp-answer-' + idx + '" class="input pp-answer-box pp-part-answer" data-input="ppPartAnswer" data-part-index="' + idx + '" rows="7" placeholder="Write your answer for ' + attr(label) + ' here.">' + esc(part.answer || '') + '</textarea>' : '') +
+      (!part.error ? '<label class="pp-field-label" for="pp-answer-' + idx + '">Your answer for ' + esc(shown) + '</label>' +
+      '<textarea id="pp-answer-' + idx + '" class="input pp-answer-box pp-part-answer" data-input="ppPartAnswer" data-part-index="' + idx + '" rows="7" placeholder="Write your answer for ' + attr(shown) + ' here.">' + esc(part.answer || '') + '</textarea>' : '') +
       '<p id="pp-mark-error-' + idx + '" class="pp-inline-error" role="alert"' + (part.markError ? '' : ' hidden') + '>' + esc(part.markError || '') + '</p>' +
       '<div class="pp-part-actions">' +
         (!part.error ? '<button type="button" class="btn btn-primary pp-mark-btn" data-action="ppMarkPart" data-part-index="' + idx + '"' + (canMark ? '' : ' disabled') + '>' + (P.marking && P.markingPart === idx ? 'Marking…' : (result ? 'Mark this part again' : 'Mark this part')) + '</button>' : '') +
@@ -759,8 +823,8 @@
     }
     const note = document.querySelector('.pp-active-part-note');
     if (note) {
-      if (active && active.skipped) note.textContent = (active.label || '') + ' is skipped because it needs a drawing.';
-      else note.textContent = 'Highlighted on the page: ' + (active ? (active.label || '') : '');
+      if (active && active.skipped) { const s = active.displayLabel || active.label || ''; note.textContent = s + ' is skipped because it needs a drawing.'; }
+      else note.textContent = 'Highlighted on the page: ' + (active ? (active.displayLabel || active.label || '') : '');
     }
   }
   function workHtml() {
@@ -785,8 +849,8 @@
       const cards = (P.parts || []).map(function (part, i) { return partCardHtml(part, i); }).join('');
       const active = P.parts[P.activePart];
       const activeNote = active && !active.skipped
-        ? '<p class="pp-muted pp-active-part-note">Highlighted on the page: ' + esc(active.label) + '</p>'
-        : (active && active.skipped ? '<p class="pp-muted pp-active-part-note">' + esc(active.label) + ' is skipped because it needs a drawing.</p>' : '');
+        ? '<p class="pp-muted pp-active-part-note">Highlighted on the page: ' + esc(active.displayLabel || active.label) + '</p>'
+        : (active && active.skipped ? '<p class="pp-muted pp-active-part-note">' + esc(active.displayLabel || active.label) + ' is skipped because it needs a drawing.</p>' : '');
       return '<div class="pp-work">' + viewer +
         '<aside class="card pp-answer-card pp-parts-card" aria-label="Answers for each question part">' +
           '<h2 class="section-title">Answer each part</h2>' +
@@ -931,7 +995,7 @@
     P.openBusy = true; P.pdfError = ''; P.analysisError = ''; P.markError = ''; P.result = null; P.reviewing = false; P.saveError = '';
     resetParts();
     P.analysisToken += 1;
-    P.docs = {}; P.pageTexts = {}; P.questionDoc = null; P.schemeDoc = null; P.schemeText = ''; P.schemeLines = []; P.schemePage = 0; P.schemePageCount = 0; P.questionText = ''; P.marksAvailable = null; P.marksRaw = ''; P.page = 1; P.pageCount = 0; P.zoom = 1; P.fitWidth = true; P.answer = ''; P.qNum = '1';
+    P.docs = {}; P.pageTexts = {}; P.pageSources = {}; P.questionDoc = null; P.schemeDoc = null; P.schemeText = ''; P.schemeLines = []; P.schemePage = 0; P.schemePageCount = 0; P.questionText = ''; P.marksAvailable = null; P.marksRaw = ''; P.page = 1; P.pageCount = 0; P.zoom = 1; P.fitWidth = true; P.answer = ''; P.qNum = '1';
     P.resultSchemeDoc = null; P.resultSchemeDocPath = ''; P.schemeViewPage = 1; P.schemeViewPageCount = 1; P.schemeRenderToken += 1;
     try { renderApp(); } catch (e) {}
     try {
@@ -966,7 +1030,7 @@
     P.questionFile = el.value || '';
     P.schemeFile = '';
     resetParts();
-    P.questionDoc = null; P.schemeDoc = null; P.docs = {}; P.pageTexts = {}; P.result = null; P.reviewing = false; P.pdfError = ''; P.markError = '';
+    P.questionDoc = null; P.schemeDoc = null; P.docs = {}; P.pageTexts = {}; P.pageSources = {}; P.result = null; P.reviewing = false; P.pdfError = ''; P.markError = '';
     P.schemeText = ''; P.schemeLines = []; P.schemePage = 0; P.schemePageCount = 0; P.questionText = ''; P.marksAvailable = null; P.marksRaw = ''; P.analysisError = '';
     P.resultSchemeDoc = null; P.resultSchemeDocPath = ''; P.schemeViewPage = 1; P.schemeViewPageCount = 1; P.schemeRenderToken += 1;
     if (P.questionFile) {
@@ -992,7 +1056,7 @@
   function changeSchemeFile(el) {
     P.schemeFile = el.value || '';
     resetParts();
-    P.schemeDoc = null; P.questionDoc = null; P.docs = {}; P.pageTexts = {}; P.result = null; P.reviewing = false; P.pdfError = ''; P.markError = '';
+    P.schemeDoc = null; P.questionDoc = null; P.docs = {}; P.pageTexts = {}; P.pageSources = {}; P.result = null; P.reviewing = false; P.pdfError = ''; P.markError = '';
     P.schemeText = ''; P.schemeLines = []; P.schemePage = 0; P.schemePageCount = 0; P.questionText = ''; P.marksAvailable = null; P.marksRaw = ''; P.analysisError = '';
     P.resultSchemeDoc = null; P.resultSchemeDocPath = ''; P.schemeViewPage = 1; P.schemeViewPageCount = 1; P.schemeRenderToken += 1;
     P.pairMessage = pairInfo().message;
